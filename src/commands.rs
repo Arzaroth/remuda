@@ -1453,6 +1453,18 @@ mod tests {
     }
 
     #[test]
+    fn an_active_login_a_run_session_holds_is_never_renewed() {
+        let e = env(&OFFLINE);
+        e.stored("work", "u-work", HOUR);
+        let (_held, _, _) = session::start(&e.store, &e.claude, "work").unwrap();
+        e.stored("work", "u-work", -HOUR);
+        e.sign_in(oauth("a-work", "r-work", -HOUR), account("u-work"));
+
+        assert!(!ops::refresh_active(&e.store, &e.claude, "work", 0).unwrap());
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-work"));
+    }
+
+    #[test]
     fn an_unreadable_cli_is_listed_as_such_and_never_refreshed() {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", -HOUR);
