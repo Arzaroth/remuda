@@ -341,7 +341,8 @@ fn note_refresh(store: &Store, entry: &Entry, done: &Result<()>) {
 /// go to the store and then into the CLI's files, over the login read under
 /// the lock. A store holding newer tokens than the CLI's expired login, left
 /// by a write that failed, is installed without refreshing again. Waits out a
-/// CLI that keeps its login in memory ([`Provider::sessions`]). False when
+/// CLI that keeps its login in memory ([`Provider::sessions`]) and a
+/// `remuda run` session on the login, which holds a copy. False when
 /// there was nothing to do.
 pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64) -> Result<bool> {
     let _live = p.lock_live()?;
@@ -351,6 +352,7 @@ pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64
         return Ok(false);
     };
     if creds_expired_for_ms(p, &outgoing).is_none_or(|ms| ms < after_ms)
+        || crate::session::in_use(store, p.id(), name)
         || crate::auto::sessions_open(p).is_some()
     {
         return Ok(false);
