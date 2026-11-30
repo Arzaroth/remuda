@@ -9,7 +9,9 @@
   tokens and writing them into the CLI's files. A closed CLI or a sleeping
   machine no longer leaves that login expired until you start the CLI or
   switch away and back. `[refresh] active_after` in config.toml sets the
-  minutes, and `[refresh] active = false` turns it off.
+  minutes, and `[refresh] active = false` turns it off. Codex's login waits
+  until no `codex` session is open, since a running Codex keeps its tokens in
+  memory.
 
 ## [0.43.1] - 2026-11-18
 
