@@ -1284,6 +1284,10 @@ fn main() -> Result<()> {
                     only: only.as_ref().map(|(p, name)| (*p, name.as_str())),
                     force,
                     within_min: within,
+                    active_after_ms: config::load(&paths::config_file())
+                        .map(|l| l.config.refresh)
+                        .unwrap_or_default()
+                        .active_after_ms(),
                 };
                 commands::refresh(&store, &lives, scope, out, &mut io::stderr(), &mut report)
             })();

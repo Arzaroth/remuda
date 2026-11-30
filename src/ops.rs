@@ -320,6 +320,39 @@ pub fn refresh_entry(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Resu
     Ok(())
 }
 
+/// How long the access token has been expired, if it has.
+pub fn expired_for_ms(p: &dyn Provider, entry: &Entry) -> Option<i64> {
+    expires_in_ms(p, entry).filter(|ms| *ms <= 0).map(|ms| -ms)
+}
+
+/// Renews the login `name` the CLI is on, once its access token has been
+/// expired for `after_ms`: a CLI in use renews its own well before then, so
+/// nothing else is spending that refresh token. The new tokens are saved to
+/// the store before they go into the CLI's files, and only over the login
+/// read under the lock. False when it was not due by then.
+pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64) -> Result<bool> {
+    let _live = p.lock_live()?;
+    let (live, outgoing) = sync_live_read(store, p)?;
+    let Some(outgoing) = outgoing.filter(|_| live.active_name() == Some(name)) else {
+        return Ok(false);
+    };
+    let mut entry = store
+        .get(p.id(), name)?
+        .with_context(|| format!("no credential named {}/{name}", p.id()))?;
+    if !entry.verified || expired_for_ms(p, &entry).is_none_or(|ms| ms < after_ms) {
+        return Ok(false);
+    }
+    refresh_saved(store, p, &mut entry)?;
+    match p.install(&entry, Some(&outgoing)) {
+        Err(e) if e.is::<crate::fsx::Changed>() => bail!(
+            "{} changed its login while remuda renewed it; the new tokens are in the store",
+            p.name()
+        ),
+        result => result?,
+    }
+    Ok(true)
+}
+
 /// Takes the live login out of the CLI's files once it is safe in the store,
 /// so every login is remuda's to refresh and sign in again.
 pub fn sign_out(store: &Store, p: &dyn Provider, discard: bool, by: By) -> Result<String> {

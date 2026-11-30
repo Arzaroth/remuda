@@ -607,6 +607,8 @@ pub struct RefreshScope<'a> {
     pub only: Option<(&'a dyn Provider, &'a str)>,
     pub force: bool,
     pub within_min: i64,
+    /// `config::Refresh::active_after_ms`.
+    pub active_after_ms: Option<i64>,
 }
 
 #[derive(Debug, Default)]
@@ -673,13 +675,22 @@ pub fn refresh(
                 continue;
             }
             if live.state.active_name() == Some(entry.name.as_str()) {
-                if scope.only.is_some() {
-                    writeln!(
+                let due = scope
+                    .active_after_ms
+                    .filter(|after| ops::expired_for_ms(p, &entry).is_some_and(|ms| ms >= *after));
+                match due.map(|after| ops::refresh_active(store, p, &entry.name, after)) {
+                    Some(Ok(true)) => {
+                        writeln!(out, "{}: refreshed while active", entry.qualified())?;
+                        report.refreshed.push(entry.qualified());
+                    }
+                    Some(Err(e)) => report.problem(err, format!("{}: {e:#}", entry.qualified()))?,
+                    Some(Ok(false)) | None if scope.only.is_some() => writeln!(
                         out,
                         "{}: active, {} refreshes it",
                         entry.qualified(),
                         p.name()
-                    )?;
+                    )?,
+                    Some(Ok(false)) | None => {}
                 }
                 continue;
             }
@@ -1282,6 +1293,7 @@ mod tests {
                 only: None,
                 force: false,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
@@ -1332,6 +1344,7 @@ mod tests {
                 only: None,
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut Vec::new(),
             &mut err,
@@ -1387,6 +1400,7 @@ mod tests {
                 only: Some((&e.claude, "work")),
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
@@ -1426,6 +1440,7 @@ mod tests {
                 only: None,
                 force: false,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
@@ -1450,6 +1465,7 @@ mod tests {
                 only: Some((&e.claude, "active")),
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
@@ -1481,6 +1497,7 @@ mod tests {
                 only: Some((&e.claude, "dead")),
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut Vec::new(),
             &mut err,
@@ -1985,6 +2002,7 @@ mod tests {
                 only: None,
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut Vec::new(),
             &mut err,
@@ -2134,6 +2152,7 @@ mod tests {
                     only: Some((&e.claude, "dead")),
                     force: true,
                     within_min: 60,
+                    active_after_ms: None,
                 },
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -2274,6 +2293,7 @@ mod tests {
                 only: Some((&e.claude, "work")),
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
