@@ -1182,6 +1182,30 @@ reserve = { work = "workday" }
     }
 
     #[test]
+    fn renewing_the_active_login_is_on_after_fifteen_minutes_and_can_be_moved_or_turned_off() {
+        let c = Config::default();
+        assert_eq!(c.refresh.active_after_ms(), Some(15 * 60_000));
+        assert_eq!(written("", &c), "");
+
+        let text = "[refresh]\nactive_after = 120\n";
+        let c: Config = toml_edit::de::from_str(text).unwrap();
+        assert_eq!(c.refresh.active_after_ms(), Some(120 * 60_000));
+        assert_eq!(written(text, &c), text);
+
+        let text = "[refresh]\nactive = false\n";
+        let c: Config = toml_edit::de::from_str(text).unwrap();
+        assert_eq!(c.refresh.active_after_ms(), None);
+        assert_eq!(written(text, &c), text);
+
+        let text = "[refresh]\nactive = true # mine\nactive_after = 15\n";
+        let c: Config = toml_edit::de::from_str(text).unwrap();
+        assert!(c.refresh.is_default());
+        assert_eq!(written(text, &c), text);
+
+        assert!(toml_edit::de::from_str::<Config>("[refresh]\nafter = 1\n").is_err());
+    }
+
+    #[test]
     fn setting_where_sign_ins_open_starts_the_file_and_keeps_the_rest() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("remuda/config.toml");

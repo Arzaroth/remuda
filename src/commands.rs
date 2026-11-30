@@ -1323,6 +1323,94 @@ mod tests {
         );
     }
 
+    fn renewing(server: &mut mockito::Server, expect: usize) -> mockito::Mock {
+        server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(ops::testing::profile_body("u-work"))
+            .create();
+        server
+            .mock("POST", "/v1/oauth/token")
+            .match_body(Matcher::PartialJson(
+                json!({"grant_type": "refresh_token", "refresh_token": "r-work"}),
+            ))
+            .with_body(
+                json!({
+                    "access_token": "a-new", "refresh_token": "r-new", "expires_in": 28800,
+                    "account": {"uuid": "u-work"}
+                })
+                .to_string(),
+            )
+            .expect(expect)
+            .create()
+    }
+
+    fn refresh_live(e: &Env, active_after_ms: Option<i64>) -> (String, Report) {
+        let providers: [&dyn Provider; 1] = [&e.claude];
+        let lives = sync_all(&e.store, &providers).unwrap();
+        assert_eq!(lives[0].state.active_name(), Some("work"));
+        let (mut out, mut report) = (Vec::new(), Report::default());
+        refresh(
+            &e.store,
+            &lives,
+            RefreshScope {
+                only: None,
+                force: false,
+                within_min: 60,
+                active_after_ms,
+            },
+            &mut out,
+            &mut Vec::new(),
+            &mut report,
+        )
+        .unwrap();
+        (text(out), report)
+    }
+
+    #[test]
+    fn an_active_login_expired_past_the_grace_is_renewed_in_the_store_and_the_cli() {
+        let mut server = mockito::Server::new();
+        let token = renewing(&mut server, 1);
+        let e = env(&server.url());
+        e.stored("work", "u-work", -HOUR);
+        e.sign_in(oauth("a-work", "r-work", -HOUR), account("u-work"));
+
+        let (out, report) = refresh_live(&e, Some(15 * 60_000));
+
+        token.assert();
+        assert_eq!(out, "claude/work: refreshed while active\n");
+        assert_eq!(report.refreshed, ["claude/work"]);
+        assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-new"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-new"));
+        let file = crate::fsx::read_json(&e.tmp.path().join(".credentials.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(file["mcpOAuth"], json!({"srv": {"t": 1}}));
+        let providers: [&dyn Provider; 1] = [&e.claude];
+        let lives = sync_all(&e.store, &providers).unwrap();
+        assert_eq!(lives[0].state.active_name(), Some("work"));
+    }
+
+    #[test]
+    fn an_active_login_inside_the_grace_or_with_renewal_off_is_left_to_its_cli() {
+        let mut server = mockito::Server::new();
+        let token = renewing(&mut server, 0);
+        let e = env(&server.url());
+        e.stored("work", "u-work", -5 * 60_000);
+        e.sign_in(oauth("a-work", "r-work", -5 * 60_000), account("u-work"));
+        assert_eq!(refresh_live(&e, Some(15 * 60_000)).0, "");
+
+        e.stored("work", "u-work", -HOUR);
+        e.sign_in(oauth("a-work", "r-work", -HOUR), account("u-work"));
+        assert_eq!(refresh_live(&e, None).0, "");
+
+        e.stored("work", "u-work", 10 * 60_000);
+        e.sign_in(oauth("a-work", "r-work", 10 * 60_000), account("u-work"));
+        assert_eq!(refresh_live(&e, Some(0)).0, "");
+
+        token.assert();
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-work"));
+    }
+
     #[test]
     fn an_unreadable_cli_is_listed_as_such_and_never_refreshed() {
         let e = env(&OFFLINE);
