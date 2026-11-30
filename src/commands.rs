@@ -675,10 +675,10 @@ pub fn refresh(
                 continue;
             }
             if live.state.active_name() == Some(entry.name.as_str()) {
-                let due = scope
+                let renewed = scope
                     .active_after_ms
-                    .filter(|after| ops::expired_for_ms(p, &entry).is_some_and(|ms| ms >= *after));
-                match due.map(|after| ops::refresh_active(store, p, &entry.name, after)) {
+                    .map(|after| ops::refresh_active(store, p, &entry.name, after));
+                match renewed {
                     Some(Ok(true)) => {
                         writeln!(out, "{}: refreshed while active", entry.qualified())?;
                         report.refreshed.push(entry.qualified());
