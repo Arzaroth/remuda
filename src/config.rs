@@ -30,6 +30,60 @@ pub struct Config {
     pub warm: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "Login::is_default")]
     pub login: Login,
+    #[serde(default, skip_serializing_if = "Refresh::is_default")]
+    pub refresh: Refresh,
+}
+
+/// When the login a CLI is on is renewed by remuda rather than by the CLI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Refresh {
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub active: bool,
+    /// Minutes the access token must have been expired for.
+    #[serde(
+        default = "default_active_after",
+        skip_serializing_if = "is_default_active_after"
+    )]
+    pub active_after: u64,
+}
+
+impl Default for Refresh {
+    fn default() -> Self {
+        Refresh {
+            active: true,
+            active_after: default_active_after(),
+        }
+    }
+}
+
+impl Refresh {
+    fn is_default(&self) -> bool {
+        *self == Refresh::default()
+    }
+
+    /// How long the active login's access token must have been expired before
+    /// remuda renews it; none when it never does.
+    pub fn active_after_ms(&self) -> Option<i64> {
+        self.active
+            .then(|| i64::try_from(self.active_after.saturating_mul(60_000)).unwrap_or(i64::MAX))
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+fn default_active_after() -> u64 {
+    15
+}
+
+fn is_default_active_after(m: &u64) -> bool {
+    *m == default_active_after()
 }
 
 /// Where a sign-in opens.
@@ -616,6 +670,17 @@ impl Config {
             }
             doc["login"] = Item::Table(t);
         }
+        if !self.refresh.is_default() {
+            let mut t = Table::new();
+            if !self.refresh.active {
+                t["active"] = toml_edit::value(false);
+            }
+            if !is_default_active_after(&self.refresh.active_after) {
+                t["active_after"] =
+                    toml_edit::value(i64::try_from(self.refresh.active_after).unwrap_or(i64::MAX));
+            }
+            doc["refresh"] = Item::Table(t);
+        }
         doc
     }
 }
@@ -909,6 +974,27 @@ fn plain(item: &Item) -> Option<serde_json::Value> {
 /// A key the file sets to its default stays, rather than going because the
 /// config leaves defaults out.
 fn keep_defaults(old: &DocumentMut, new: &mut DocumentMut) {
+    if let Some(had) = old.get("refresh").and_then(Item::as_table_like) {
+        let defaults = [
+            ("active", toml_edit::value(true)),
+            (
+                "active_after",
+                toml_edit::value(default_active_after() as i64),
+            ),
+        ];
+        for (k, v) in defaults {
+            if had.contains_key(k) {
+                let section = new
+                    .entry("refresh")
+                    .or_insert_with(|| Item::Table(Table::new()));
+                if let Some(t) = section.as_table_mut()
+                    && !t.contains_key(k)
+                {
+                    t.insert(k, v);
+                }
+            }
+        }
+    }
     let Some(auto) = new.get_mut("auto").and_then(Item::as_table_mut) else {
         return;
     };
@@ -1093,6 +1179,30 @@ reserve = { work = "workday" }
         assert_eq!(odd.check(&stored)[0].at, "login.browser");
         assert!(toml_edit::de::from_str::<Config>("[login]\nwindow = \"tab\"\n").is_err());
         assert!(toml_edit::de::from_str::<Config>("[login]\ncolour = 1\n").is_err());
+    }
+
+    #[test]
+    fn renewing_the_active_login_is_on_after_fifteen_minutes_and_can_be_moved_or_turned_off() {
+        let c = Config::default();
+        assert_eq!(c.refresh.active_after_ms(), Some(15 * 60_000));
+        assert_eq!(written("", &c), "");
+
+        let text = "[refresh]\nactive_after = 120\n";
+        let c: Config = toml_edit::de::from_str(text).unwrap();
+        assert_eq!(c.refresh.active_after_ms(), Some(120 * 60_000));
+        assert_eq!(written(text, &c), text);
+
+        let text = "[refresh]\nactive = false\n";
+        let c: Config = toml_edit::de::from_str(text).unwrap();
+        assert_eq!(c.refresh.active_after_ms(), None);
+        assert_eq!(written(text, &c), text);
+
+        let text = "[refresh]\nactive = true # mine\nactive_after = 15\n";
+        let c: Config = toml_edit::de::from_str(text).unwrap();
+        assert!(c.refresh.is_default());
+        assert_eq!(written(text, &c), text);
+
+        assert!(toml_edit::de::from_str::<Config>("[refresh]\nafter = 1\n").is_err());
     }
 
     #[test]

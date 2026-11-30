@@ -272,15 +272,7 @@ pub fn expires_in_ms(p: &dyn Provider, entry: &Entry) -> Option<i64> {
 /// [`refresh_entry`], then the save, logged either way.
 pub fn refresh_saved(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Result<()> {
     let done = refresh_entry(store, p, entry).and_then(|()| store.save(entry));
-    let event = match &done {
-        Ok(()) => Event::new(Kind::Refresh, true, "refreshed"),
-        Err(e) => Event::new(Kind::Refresh, false, format!("{e:#}")),
-    }
-    .about(&entry.provider, Some(&entry.name));
-    match done {
-        Ok(()) => logbook::note(store, event),
-        Err(_) => logbook::note_once(store, event),
-    }
+    note_refresh(store, entry, &done);
     done
 }
 
@@ -318,6 +310,95 @@ pub fn refresh_entry(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Resu
         ),
     }
     Ok(())
+}
+
+/// How long the access token has been expired, if it has.
+pub fn expired_for_ms(p: &dyn Provider, entry: &Entry) -> Option<i64> {
+    creds_expired_for_ms(p, &entry.creds)
+}
+
+fn creds_expired_for_ms(p: &dyn Provider, creds: &Value) -> Option<i64> {
+    p.expires_at(creds)
+        .map(|at| now_ms() - at)
+        .filter(|ms| *ms >= 0)
+}
+
+fn note_refresh(store: &Store, entry: &Entry, done: &Result<()>) {
+    let event = match done {
+        Ok(()) => Event::new(Kind::Refresh, true, "refreshed"),
+        Err(e) => Event::new(Kind::Refresh, false, format!("{e:#}")),
+    }
+    .about(&entry.provider, Some(&entry.name));
+    match done {
+        Ok(()) => logbook::note(store, event),
+        Err(_) => logbook::note_once(store, event),
+    }
+}
+
+/// Renews the login `name` the CLI is on, once its access token has been
+/// expired for `after_ms`: a CLI in use renews its own well before then, so
+/// nothing else is likely to be spending that refresh token. The new tokens
+/// go to the store and then into the CLI's files, over the login read under
+/// the lock. A store holding newer tokens than the CLI's expired login, left
+/// by a write that failed, is installed without refreshing again. Waits out a
+/// CLI that keeps its login in memory ([`Provider::sessions`]) and a
+/// `remuda run` session on the login, which holds a copy. False when
+/// there was nothing to do.
+pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64) -> Result<bool> {
+    let _live = p.lock_live()?;
+    let (live, outgoing) = sync_live_read(store, p)?;
+    let confirmed = matches!(&live, LiveState::Stored { name: n, synced: true } if n == name);
+    let Some(outgoing) = outgoing.filter(|_| confirmed) else {
+        return Ok(false);
+    };
+    if creds_expired_for_ms(p, &outgoing).is_none_or(|ms| ms < after_ms)
+        || crate::session::in_use(store, p.id(), name)
+        || crate::auto::sessions_open(p).is_some()
+    {
+        return Ok(false);
+    }
+    let mut entry = store
+        .get(p.id(), name)?
+        .with_context(|| format!("no credential named {}/{name}", p.id()))?;
+    if !entry.verified {
+        return Ok(false);
+    }
+    let pending = p.refresh_token(&entry.creds) != p.refresh_token(&outgoing)
+        && expired_for_ms(p, &entry).is_none();
+    let saved = if pending {
+        Ok(())
+    } else {
+        let rotated = refresh_entry(store, p, &mut entry);
+        if rotated.is_err() {
+            note_refresh(store, &entry, &rotated);
+        }
+        rotated?;
+        let saved = store.save(&entry);
+        note_refresh(store, &entry, &saved);
+        saved
+    };
+    let installed = match p.install(&entry, Some(&outgoing)) {
+        Err(e) if e.is::<crate::fsx::Changed>() => Err(anyhow::anyhow!(
+            "{} changed its login while remuda renewed it",
+            p.name()
+        )),
+        result => result,
+    };
+    match (saved, installed) {
+        (Ok(()), Ok(())) => Ok(true),
+        (Ok(()), Err(e)) => Err(e.context(format!(
+            "the new tokens are in the store, and go into {} on the next refresh",
+            p.name()
+        ))),
+        (Err(e), Ok(())) => Err(e.context(format!(
+            "the new tokens are in {}'s files, and come back to the store on its next sync",
+            p.name()
+        ))),
+        (Err(e), Err(_)) => {
+            let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
+            Err(e.context(format!("the new tokens are in {}", kept.display())))
+        }
+    }
 }
 
 /// Takes the live login out of the CLI's files once it is safe in the store,

@@ -607,6 +607,8 @@ pub struct RefreshScope<'a> {
     pub only: Option<(&'a dyn Provider, &'a str)>,
     pub force: bool,
     pub within_min: i64,
+    /// `config::Refresh::active_after_ms`.
+    pub active_after_ms: Option<i64>,
 }
 
 #[derive(Debug, Default)]
@@ -673,13 +675,22 @@ pub fn refresh(
                 continue;
             }
             if live.state.active_name() == Some(entry.name.as_str()) {
-                if scope.only.is_some() {
-                    writeln!(
+                let renewed = scope
+                    .active_after_ms
+                    .map(|after| ops::refresh_active(store, p, &entry.name, after));
+                match renewed {
+                    Some(Ok(true)) => {
+                        writeln!(out, "{}: refreshed while active", entry.qualified())?;
+                        report.refreshed.push(entry.qualified());
+                    }
+                    Some(Err(e)) => report.problem(err, format!("{}: {e:#}", entry.qualified()))?,
+                    Some(Ok(false)) | None if scope.only.is_some() => writeln!(
                         out,
                         "{}: active, {} refreshes it",
                         entry.qualified(),
                         p.name()
-                    )?;
+                    )?,
+                    Some(Ok(false)) | None => {}
                 }
                 continue;
             }
@@ -1282,6 +1293,7 @@ mod tests {
                 only: None,
                 force: false,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
@@ -1311,6 +1323,147 @@ mod tests {
         );
     }
 
+    fn renewing(server: &mut mockito::Server, expect: usize) -> mockito::Mock {
+        server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(ops::testing::profile_body("u-work"))
+            .create();
+        server
+            .mock("POST", "/v1/oauth/token")
+            .match_body(Matcher::PartialJson(
+                json!({"grant_type": "refresh_token", "refresh_token": "r-work"}),
+            ))
+            .with_body(
+                json!({
+                    "access_token": "a-new", "refresh_token": "r-new", "expires_in": 28800,
+                    "account": {"uuid": "u-work"}
+                })
+                .to_string(),
+            )
+            .expect(expect)
+            .create()
+    }
+
+    fn refresh_live(e: &Env, active_after_ms: Option<i64>) -> (String, Report) {
+        let providers: [&dyn Provider; 1] = [&e.claude];
+        let lives = sync_all(&e.store, &providers).unwrap();
+        assert_eq!(lives[0].state.active_name(), Some("work"));
+        let (mut out, mut report) = (Vec::new(), Report::default());
+        refresh(
+            &e.store,
+            &lives,
+            RefreshScope {
+                only: None,
+                force: false,
+                within_min: 60,
+                active_after_ms,
+            },
+            &mut out,
+            &mut Vec::new(),
+            &mut report,
+        )
+        .unwrap();
+        (text(out), report)
+    }
+
+    #[test]
+    fn an_active_login_expired_past_the_grace_is_renewed_in_the_store_and_the_cli() {
+        let mut server = mockito::Server::new();
+        let token = renewing(&mut server, 1);
+        let e = env(&server.url());
+        e.stored("work", "u-work", -HOUR);
+        e.sign_in(oauth("a-work", "r-work", -HOUR), account("u-work"));
+
+        let (out, report) = refresh_live(&e, Some(15 * 60_000));
+
+        token.assert();
+        assert_eq!(out, "claude/work: refreshed while active\n");
+        assert_eq!(report.refreshed, ["claude/work"]);
+        assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-new"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-new"));
+        let file = crate::fsx::read_json(&e.tmp.path().join(".credentials.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(file["mcpOAuth"], json!({"srv": {"t": 1}}));
+        let providers: [&dyn Provider; 1] = [&e.claude];
+        let lives = sync_all(&e.store, &providers).unwrap();
+        assert_eq!(lives[0].state.active_name(), Some("work"));
+    }
+
+    #[test]
+    fn an_active_login_inside_the_grace_or_with_renewal_off_is_left_to_its_cli() {
+        let mut server = mockito::Server::new();
+        let token = renewing(&mut server, 0);
+        let e = env(&server.url());
+        e.stored("work", "u-work", -5 * 60_000);
+        e.sign_in(oauth("a-work", "r-work", -5 * 60_000), account("u-work"));
+        assert_eq!(refresh_live(&e, Some(15 * 60_000)).0, "");
+
+        e.stored("work", "u-work", -HOUR);
+        e.sign_in(oauth("a-work", "r-work", -HOUR), account("u-work"));
+        assert_eq!(refresh_live(&e, None).0, "");
+
+        e.stored("work", "u-work", 10 * 60_000);
+        e.sign_in(oauth("a-work", "r-work", 10 * 60_000), account("u-work"));
+        assert_eq!(refresh_live(&e, Some(0)).0, "");
+
+        token.assert();
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-work"));
+    }
+
+    #[test]
+    fn newer_tokens_left_in_the_store_go_into_an_expired_live_login_without_refreshing() {
+        let mut server = mockito::Server::new();
+        let token = renewing(&mut server, 0);
+        let e = env(&server.url());
+        e.store
+            .save(&Entry::new(
+                "claude",
+                "work",
+                oauth("a-new", "r-new", 7 * HOUR),
+                identity("u-work"),
+                1,
+            ))
+            .unwrap();
+        e.sign_in(oauth("a-work", "r-work", -HOUR), account("u-work"));
+
+        let (out, report) = refresh_live(&e, Some(15 * 60_000));
+
+        token.assert();
+        assert_eq!(out, "claude/work: refreshed while active\n");
+        assert_eq!(report.refreshed, ["claude/work"]);
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-new"));
+    }
+
+    #[test]
+    fn a_live_login_that_could_not_be_confirmed_is_never_renewed() {
+        let e = env(&OFFLINE);
+        e.stored("work", "u-work", -HOUR);
+        e.sign_in(oauth("a-other", "r-other", -HOUR), account("u-work"));
+        let providers: [&dyn Provider; 1] = [&e.claude];
+        let lives = sync_all(&e.store, &providers).unwrap();
+        assert!(matches!(
+            &lives[0].state,
+            LiveState::Stored { name, synced: false } if name == "work"
+        ));
+
+        assert!(!ops::refresh_active(&e.store, &e.claude, "work", 0).unwrap());
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-other"));
+        assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-work"));
+    }
+
+    #[test]
+    fn an_active_login_a_run_session_holds_is_never_renewed() {
+        let e = env(&OFFLINE);
+        e.stored("work", "u-work", HOUR);
+        let (_held, _, _) = session::start(&e.store, &e.claude, "work").unwrap();
+        e.stored("work", "u-work", -HOUR);
+        e.sign_in(oauth("a-work", "r-work", -HOUR), account("u-work"));
+
+        assert!(!ops::refresh_active(&e.store, &e.claude, "work", 0).unwrap());
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-work"));
+    }
+
     #[test]
     fn an_unreadable_cli_is_listed_as_such_and_never_refreshed() {
         let e = env(&OFFLINE);
@@ -1332,6 +1485,7 @@ mod tests {
                 only: None,
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut Vec::new(),
             &mut err,
@@ -1387,6 +1541,7 @@ mod tests {
                 only: Some((&e.claude, "work")),
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
@@ -1426,6 +1581,7 @@ mod tests {
                 only: None,
                 force: false,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
@@ -1450,6 +1606,7 @@ mod tests {
                 only: Some((&e.claude, "active")),
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),
@@ -1481,6 +1638,7 @@ mod tests {
                 only: Some((&e.claude, "dead")),
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut Vec::new(),
             &mut err,
@@ -1985,6 +2143,7 @@ mod tests {
                 only: None,
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut Vec::new(),
             &mut err,
@@ -2134,6 +2293,7 @@ mod tests {
                     only: Some((&e.claude, "dead")),
                     force: true,
                     within_min: 60,
+                    active_after_ms: None,
                 },
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -2274,6 +2434,7 @@ mod tests {
                 only: Some((&e.claude, "work")),
                 force: true,
                 within_min: 60,
+                active_after_ms: None,
             },
             &mut out,
             &mut Vec::new(),

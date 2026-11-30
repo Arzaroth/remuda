@@ -36,8 +36,9 @@ is the only way to reach opencode Go, whose models carry other makers' names
 The request spends that provider's active login, the one `remuda use` made
 live, read again on every request, so a switch switches the proxy too. The
 proxy never refreshes it ([decisions](../decisions.md)): an expired access
-token answers 401 and says to run the CLI once or switch, and a signed-out
-CLI answers 503.
+token answers 401 and says to run the CLI once or switch, until `refresh`
+renews it past its grace ([refresh.md](refresh.md#the-active-login)), and a
+signed-out CLI answers 503.
 
 Any client format reaches any provider. Each provider's endpoint speaks
 some formats; a request in another is translated on the way in and its answer

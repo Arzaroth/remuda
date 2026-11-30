@@ -50,12 +50,26 @@ A refresh whose answer names another account than the credential's cannot be
 saved there, but the server has already spent the old refresh token, so the
 new tokens are the only copy. They go to a hidden `.set-aside-...` file.
 
-## Never refresh the active credential
+## Refresh the active credential only once it has been expired a while
 
 The CLI refreshes its own login on its own schedule. If remuda refreshed it too,
 the two would race on one rotating refresh token and one of them would lock the
-other out. `refresh` skips the active credential; `use` refreshes the target
-only when it is about to go live.
+other out. `refresh` skips the active credential while its access token is
+fresh; `use` refreshes the target only when it is about to go live.
+
+That race needs a CLI spending the token, and a CLI in use renews it before it
+expires. So an access token expired for `[refresh] active_after` minutes (15)
+is most likely one nobody is renewing (a heuristic: the write over the login
+read is what catches a CLI that renewed it after all, and Codex, which keeps
+its login in memory, is waited out as auto mode waits for it), and leaving it there only made the user switch away,
+refresh, and switch back, which is the same refresh and the same write with
+two switches around it. `refresh` now renews it through `use`'s path: re-read
+under the live lock, saved to the store, written over the login read, which a
+running CLI adopts on the file change. Rejected: refreshing at expiry with no
+grace, which races an idle CLI waking at that moment; and spawning the CLI to
+refresh itself, which ties the timer to each CLI's command line and starts
+whatever a CLI does on launch. `[refresh] active =
+false` restores the old rule.
 
 ## Swap only the login's keys
 
@@ -297,10 +311,11 @@ no `codex` process runs.
 A request through the proxy uses the login `remuda use` made live, read again
 on every request, so switching a CLI switches its clients too and there is no
 second "active" login to keep in step. Refreshing it is the CLI's job, as
-everywhere else in remuda ("Never refresh the active credential"): the CLI
-holds that refresh token, and a refresh behind its back would leave it
-holding a dead one. So an expired access token is refused with a 401 that
-says to run the CLI or switch, rather than renewed. Pinning the proxy to a
+everywhere else in remuda ("Refresh the active credential only once it has
+been expired a while"): the CLI holds that refresh token, and a refresh behind
+its back would leave it holding a dead one. So an expired access token is
+refused with a 401 that says to run the CLI or switch, rather than renewed on
+the request; `refresh` renews it once the grace has passed. Pinning the proxy to a
 stored, inactive login it could refresh was turned down: it never stalls,
 but it is a second active login per CLI to manage.
 

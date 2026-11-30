@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `remuda refresh`, its timer and the page's refresh renew the login a CLI is
+  on once its access token has been expired for 15 minutes, saving the new
+  tokens and writing them into the CLI's files. A closed CLI or a sleeping
+  machine no longer leaves that login expired until you start the CLI or
+  switch away and back. `[refresh] active_after` in config.toml sets the
+  minutes, and `[refresh] active = false` turns it off.
+
 ## [0.43.1] - 2026-11-18
 
 ### Fixed

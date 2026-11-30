@@ -54,7 +54,8 @@ check refuses it.
 Which credentials (`warm::creds`):
 
 - the login the CLI is on: the CLI's live file, never refreshed; once its
-  access token has expired the ping fails until the CLI renews it;
+  access token has expired the ping fails until the CLI renews it, or
+  `refresh` does once the grace has passed ([refresh.md](refresh.md#the-active-login));
 - any other: the stored copy, refreshed and saved first when it has under five
   minutes left, under the store lock. The lock is never held across the ping.
 

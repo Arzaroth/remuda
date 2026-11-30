@@ -60,6 +60,19 @@ and the session say.
 The page sets it from the Add a login dialog (`config::set_login`, which
 starts the file when there is none).
 
+When the login a CLI is on is renewed by remuda
+([features/refresh.md](../features/refresh.md#the-active-login)):
+
+```toml
+[refresh]
+active       = true   # default; false leaves the active login to its CLI
+active_after = 15     # minutes its access token must have been expired for
+```
+
+`Refresh::active_after_ms` is what `refresh` reads; the command and the page
+read the file each run, and one that does not parse reads as the defaults, so
+a typo cannot stop the timer.
+
 Unknown keys are refused. A key at its default is left out when remuda writes
 it anew, and kept when the file already sets it.
 

@@ -1107,6 +1107,10 @@ impl App {
                     only: only.as_ref().map(|(p, name)| (*p, name.as_str())),
                     force: flag("force"),
                     within_min: 60,
+                    active_after_ms: config::load(&self.places.config)
+                        .map(|l| l.config.refresh)
+                        .unwrap_or_default()
+                        .active_after_ms(),
                 };
                 let (mut out, mut err) = (Vec::new(), Vec::new());
                 let result = commands::refresh(

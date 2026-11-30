@@ -78,7 +78,7 @@ the provider whose tokens the entry holds, refreshing them first if the access
 token has expired, and rewrites the sidecar. When the refresh names no account
 and the provider still cannot say whose the new tokens are, they are kept in a
 `.set-aside-...` file and the entry stays unverified. It never refreshes an entry holding the CLI's live login, which would
-sign the CLI out. Until an entry is identified it is not refreshed, switched
+sign the CLI out; `refresh` renews that one only through `ops::refresh_active`, which writes the CLI's files too. Until an entry is identified it is not refreshed, switched
 to, labelled or matched by account, `ls` marks it `[unverified]` and the page
 disables it; if it holds the live login, that login is reported as the
 unconfirmed active one, so nothing overwrites it without `--discard`. A digest
