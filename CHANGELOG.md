@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-11-30
+
 ### Changed
 
 - `remuda refresh`, its timer and the page's refresh renew the login a CLI is
