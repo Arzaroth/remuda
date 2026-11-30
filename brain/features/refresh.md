@@ -65,8 +65,8 @@ place (`ops::refresh_active`), so the next start of the CLI does not have to,
 and TokenGauge has figures for it meanwhile. Under the live lock it syncs the live login again and reads
 the entry again, and only goes on when that login is still this credential,
 confirmed (`synced: true`; one `identify` could not confirm is never
-overwritten), its tokens in the CLI's files still that long expired, and no
-session of a CLI that keeps its login in memory is open (Codex, through
+overwritten), its tokens in the CLI's files still that long expired, no
+`remuda run` session holds it ([run.md](run.md)), and no session of a CLI that keeps its login in memory is open (Codex, through
 `auto::sessions_open`, as auto mode waits for). The new tokens are saved to the store first, then
 written into the CLI's files with `Provider::install` over the login it read,
 the way `use` installs one; a running CLI adopts the file change. When the CLI's
