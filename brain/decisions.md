@@ -59,7 +59,9 @@ fresh; `use` refreshes the target only when it is about to go live.
 
 That race needs a CLI spending the token, and a CLI in use renews it before it
 expires. So an access token expired for `[refresh] active_after` minutes (15)
-is one nobody is renewing, and leaving it there only made the user switch away,
+is most likely one nobody is renewing (a heuristic: the write over the login
+read is what catches a CLI that renewed it after all, and Codex, which keeps
+its login in memory, is waited out as auto mode waits for it), and leaving it there only made the user switch away,
 refresh, and switch back, which is the same refresh and the same write with
 two switches around it. `refresh` now renews it through `use`'s path: re-read
 under the live lock, saved to the store, written over the login read, which a

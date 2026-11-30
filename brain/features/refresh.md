@@ -57,16 +57,24 @@ asks, since someone is looking at it.
 
 A CLI in use renews its login before the access token runs out, so a token
 that has been expired for `[refresh] active_after` minutes (15 by default,
-[config.md](../architecture/config.md)) shows no CLI is spending that refresh
-token: the CLI was closed or the machine asleep. `refresh` then renews it in
+[config.md](../architecture/config.md)) most likely belongs to a CLI that was
+closed or a machine that slept. It is a heuristic, not a proof: a CLI started
+in the same moment would renew it too, and the write over the login read
+below is what catches that. `refresh` then renews it in
 place (`ops::refresh_active`), so the next start of the CLI does not have to,
 and TokenGauge has figures for it meanwhile. Under the live lock it syncs the live login again and reads
-the entry again, and only goes on when that login is still this credential and
-still that long expired. The new tokens are saved to the store first, then
+the entry again, and only goes on when that login is still this credential,
+confirmed (`synced: true`; one `identify` could not confirm is never
+overwritten), its tokens in the CLI's files still that long expired, and no
+session of a CLI that keeps its login in memory is open (Codex, through
+`auto::sessions_open`, as auto mode waits for). The new tokens are saved to the store first, then
 written into the CLI's files with `Provider::install` over the login it read,
 the way `use` installs one; a running CLI adopts the file change. When the CLI's
-login moved in between, the write is refused, the tokens stay in the store, and
-the credential is listed as failed. It prints `refreshed while active`.
+login moved in between, or the write fails, the tokens stay in the store and
+the credential is listed as failed; the next run finds the store newer than
+the CLI's expired login and installs it without refreshing again. When the
+store write fails instead, the tokens are in the CLI's files and sync back;
+when both fail they go to a `.set-aside-...` file. It prints `refreshed while active`.
 `--force` does not reach the active login, and `[refresh] active = false`
 leaves it to the CLI as before. The proxy and keep-warm still never refresh
 it ([decisions](../decisions.md)).
