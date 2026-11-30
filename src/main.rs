@@ -198,7 +198,8 @@ enum Cmd {
         #[arg(long)]
         discard: bool,
     },
-    /// Refresh the tokens of the inactive credentials that are close to expiring.
+    /// Refresh the tokens of the inactive credentials that are close to expiring,
+    /// and of an active one expired for `[refresh] active_after` minutes.
     Refresh {
         name: Option<String>,
         /// Refresh even when the access token is still fresh.

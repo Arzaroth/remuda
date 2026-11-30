@@ -25,7 +25,8 @@ follow, and each has tests:
   `oauthAccount`; Codex's `auth.json` whole). Never rewrite a file from a
   reconstructed object.
 - Never lose a refresh token: sync the live login back before anything reads
-  the store, never refresh the active credential, never file tokens under a
+  the store, never refresh the active credential until its access token has
+  been expired for `[refresh] active_after` (`ops::refresh_active`), never file tokens under a
   credential whose account was not confirmed (`Provider::identify`, never the
   CLI's files alone), never drop tokens a refresh already rotated.
 - Never put a token, state or verifier on a command line; open the browser

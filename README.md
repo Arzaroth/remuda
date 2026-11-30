@@ -133,7 +133,7 @@ take `-p <cli>`: `claude` (the default), `codex`, `copilot`, `cursor`,
 | `remuda env <name>` | Print the `export` line that selects a stored API key in a shell |
 | `remuda` | Show every stored login, the one each CLI uses (`●`), and when its credential file was last written |
 | `remuda ls [--json]` | List stored credentials, marking the active ones |
-| `remuda refresh [name] [--force] [--within MIN]` | Refresh the inactive credentials expiring within `MIN` minutes (default 60) |
+| `remuda refresh [name] [--force] [--within MIN]` | Refresh the inactive credentials expiring within `MIN` minutes (default 60), and an active one expired for `[refresh] active_after` minutes (default 15) |
 | `remuda label <name> [text]` | Set the label shown beside a credential, or clear it |
 | `remuda rename <name> <new>` | Rename a stored credential |
 | `remuda rm <name>` | Delete a stored credential |
@@ -471,7 +471,10 @@ to. It matches on the tokens first and falls back to the account id. Claude's
 account id lives in a different file from its tokens, so remuda confirms it
 with the provider before trusting it; Codex keeps both in `auth.json`. remuda
 refuses to switch away from a login that is not stored (`--discard` overrides),
-and it never refreshes an active credential: the CLI owns that one.
+and it leaves an active credential to the CLI that owns it until its access
+token has been expired for 15 minutes (the CLI was closed or the machine
+asleep); `remuda refresh` and its timer then renew it in place. `[refresh]
+active_after` in config.toml moves that, and `active = false` turns it off.
 
 ## The store
 
