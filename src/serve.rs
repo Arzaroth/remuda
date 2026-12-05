@@ -140,8 +140,8 @@ pub struct Desktop;
 
 impl Opener for Desktop {
     fn opens_in(&self, login: &config::Login) -> Option<String> {
-        browser::displayed()
-            .then(|| browser::choose(login.browser.as_deref(), login.window).describe())
+        let choice = browser::choose(login.browser.as_deref(), login.window);
+        choice.displayed().then(|| choice.describe())
     }
 
     fn open(&self, url: &str, profile: &Path, login: &config::Login) -> bool {
@@ -3376,7 +3376,10 @@ mod tests {
     #[test]
     fn the_desktop_names_no_browser_without_a_display() {
         let login = config::Login::default();
-        assert_eq!(Desktop.opens_in(&login).is_some(), browser::displayed());
+        assert_eq!(
+            Desktop.opens_in(&login).is_some(),
+            browser::choose(None, login.window).displayed()
+        );
     }
 
     #[test]

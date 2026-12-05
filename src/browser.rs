@@ -312,12 +312,6 @@ pub fn remote(set: &dyn Fn(&str) -> bool) -> bool {
         || (cfg!(target_os = "linux") && !set("DISPLAY") && !set("WAYLAND_DISPLAY"))
 }
 
-/// Whether a window can be shown here: on Linux `DISPLAY` or
-/// `WAYLAND_DISPLAY` set, on macOS anything but an SSH login.
-pub fn displayed() -> bool {
-    shows(&|v| env::var_os(v).is_some_and(|v| !v.is_empty()))
-}
-
 fn shows(set: &dyn Fn(&str) -> bool) -> bool {
     match cfg!(target_os = "macos") {
         true => !set("SSH_CONNECTION") && !set("SSH_TTY"),
@@ -332,6 +326,12 @@ pub fn profile_dir(store: &Path, provider: &str, name: &str) -> PathBuf {
 }
 
 impl Choice {
+    /// Whether a window can be shown here: on Linux `DISPLAY` or
+    /// `WAYLAND_DISPLAY` set, on macOS anything but an SSH login.
+    pub fn displayed(&self) -> bool {
+        shows(&|v| env::var_os(v).is_some_and(|v| !v.is_empty()))
+    }
+
     pub fn describe(&self) -> String {
         match &self.browser {
             None => "the default browser".to_owned(),
@@ -345,7 +345,7 @@ impl Choice {
 
     /// False when there is no display or nothing could be started.
     pub fn open(&self, url: &str, profile: &Path) -> bool {
-        if !displayed() {
+        if !self.displayed() {
             return false;
         }
         let Some(page) = redirect_file(url) else {
