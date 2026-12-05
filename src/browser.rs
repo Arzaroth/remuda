@@ -730,6 +730,13 @@ mod tests {
             Some("brave-browser.desktop\n")
         );
 
+        let mut large = Command::new("sh");
+        large.args(["-c", "head -c 200000 /dev/zero | tr '\\0' a"]);
+        assert_eq!(
+            output_within(large, Duration::from_secs(5)).map(|out| out.len()),
+            Some(200_000)
+        );
+
         let mut failing = Command::new("sh");
         failing.args(["-c", "echo x; exit 1"]);
         assert_eq!(output_within(failing, Duration::from_secs(5)), None);
