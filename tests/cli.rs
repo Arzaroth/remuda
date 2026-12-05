@@ -589,6 +589,7 @@ fn codex_signs_in_by_device_code_over_ssh() {
     assert!(said.contains("Enter the code WXYZ-9876 there."), "{said}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_service_started_before_the_desktop_opens_sign_ins_on_its_display() {
     use std::os::unix::fs::PermissionsExt;
