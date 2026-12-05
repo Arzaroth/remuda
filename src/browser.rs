@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use crate::{fsx, paths, pkce};
+use crate::{dirs, fsx, paths, pkce};
 
 /// Long enough for a browser to have read its redirect page.
 const REDIRECT_KEPT: Duration = Duration::from_secs(600);
@@ -214,9 +214,10 @@ fn redirect_file_in(dir: &Path, url: &str, now: SystemTime) -> Option<PathBuf> {
     Some(page)
 }
 
-fn spawn(program: &Path, args: &[&OsStr]) -> bool {
+fn spawn(program: &Path, args: &[&OsStr], session: &[(String, String)]) -> bool {
     let child = Command::new(program)
         .args(args)
+        .envs(session.iter().map(|(k, v)| (k, v)))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
@@ -236,7 +237,7 @@ const OPENER: &str = if cfg!(target_os = "macos") {
 
 pub fn open(url: &str) {
     if let Some(page) = redirect_file(url) {
-        spawn(Path::new(OPENER), &[page.as_os_str()]);
+        spawn(Path::new(OPENER), &[page.as_os_str()], &[]);
     }
 }
 
@@ -277,16 +278,67 @@ impl std::str::FromStr for Window {
 pub struct Choice {
     browser: Option<(&'static Browser, PathBuf)>,
     window: Window,
+    session: Vec<(String, String)>,
 }
 
 /// `named` when it is installed, else the desktop's default browser when
 /// remuda knows it.
 pub fn choose(named: Option<&str>, window: Window) -> Choice {
+    let session = desktop_session();
     let path = env::var_os("PATH");
     let browser = named
         .and_then(|id| installed_as(id, path.as_deref()))
-        .or_else(|| default_browser().and_then(|desktop| launcher(&desktop, path.as_deref())));
-    Choice { browser, window }
+        .or_else(|| {
+            default_browser(&session).and_then(|desktop| launcher(&desktop, path.as_deref()))
+        });
+    Choice {
+        browser,
+        window,
+        session,
+    }
+}
+
+/// What a window needs, which the desktop exports when its session starts.
+const SESSION: &[&str] = &[
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE",
+];
+
+/// The desktop session's variables this process lacks. A service started
+/// before the desktop keeps the environment it started with, so it asks the
+/// service manager, which the desktop tells once it is up.
+fn desktop_session() -> Vec<(String, String)> {
+    let own = |v: &str| env::var_os(v).is_some_and(|v| !v.is_empty());
+    if cfg!(target_os = "macos") || shows(&own) || !dirs::is_service(false) {
+        return Vec::new();
+    }
+    let mut ask = Command::new(systemctl());
+    ask.args(["--user", "show-environment"]);
+    output_within(ask, ASK_DESKTOP)
+        .map(|printed| missing(&printed, &own))
+        .unwrap_or_default()
+}
+
+fn systemctl() -> std::ffi::OsString {
+    #[cfg(debug_assertions)]
+    if let Some(program) = env::var_os("REMUDA_TEST_SYSTEMCTL") {
+        return program;
+    }
+    "systemctl".into()
+}
+
+/// The session's variables in `systemctl show-environment`'s output that
+/// `own` lacks; a value it had to quote is left out.
+fn missing(printed: &str, own: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
+    printed
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .filter(|(k, v)| SESSION.contains(k) && !v.is_empty() && !v.starts_with("$'") && !own(k))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect()
 }
 
 fn installed_as(id: &str, path: Option<&OsStr>) -> Option<(&'static Browser, PathBuf)> {
@@ -327,9 +379,13 @@ pub fn profile_dir(store: &Path, provider: &str, name: &str) -> PathBuf {
 
 impl Choice {
     /// Whether a window can be shown here: on Linux `DISPLAY` or
-    /// `WAYLAND_DISPLAY` set, on macOS anything but an SSH login.
+    /// `WAYLAND_DISPLAY` set, in this process or in the desktop session, on
+    /// macOS anything but an SSH login.
     pub fn displayed(&self) -> bool {
-        shows(&|v| env::var_os(v).is_some_and(|v| !v.is_empty()))
+        shows(&|v| {
+            env::var_os(v).is_some_and(|v| !v.is_empty())
+                || self.session.iter().any(|(k, _)| k == v)
+        })
     }
 
     pub fn describe(&self) -> String {
@@ -352,14 +408,14 @@ impl Choice {
             return false;
         };
         match &self.browser {
-            None => spawn(Path::new(OPENER), &[page.as_os_str()]),
+            None => spawn(Path::new(OPENER), &[page.as_os_str()], &self.session),
             Some((b, program)) => {
                 if self.window == Window::Profile && fsx::create_private_dir(profile).is_err() {
                     return false;
                 }
                 let args = arguments(b, self.window, profile, &page);
                 let args: Vec<&OsStr> = args.iter().map(|a| a.as_os_str()).collect();
-                spawn(program, &args)
+                spawn(program, &args, &self.session)
             }
         }
     }
@@ -386,12 +442,13 @@ fn arguments(b: &Browser, window: Window, profile: &Path, page: &Path) -> Vec<st
     args
 }
 
-fn default_browser() -> Option<String> {
+fn default_browser(session: &[(String, String)]) -> Option<String> {
     if cfg!(target_os = "macos") {
         return None;
     }
     let mut ask = Command::new("xdg-settings");
-    ask.args(["get", "default-web-browser"]);
+    ask.args(["get", "default-web-browser"])
+        .envs(session.iter().map(|(k, v)| (k, v)));
     let id = output_within(ask, ASK_DESKTOP)?.trim().to_owned();
     (!id.is_empty()).then_some(id)
 }
@@ -577,6 +634,7 @@ mod tests {
         let choice = |window| Choice {
             browser: installed_as("vivaldi", Some(path)),
             window,
+            session: Vec::new(),
         };
         assert_eq!(
             choice(Window::Private).describe(),
@@ -590,6 +648,7 @@ mod tests {
         let desktop = Choice {
             browser: None,
             window: Window::Profile,
+            session: Vec::new(),
         };
         assert_eq!(desktop.describe(), "the default browser");
         assert_eq!(
