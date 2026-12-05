@@ -524,6 +524,31 @@ mod tests {
     }
 
     #[test]
+    fn a_service_takes_the_desktop_session_it_lacks_from_the_manager() {
+        let printed = "HOME=/home/u\nDISPLAY=:0\nWAYLAND_DISPLAY=wayland-1\n\
+                       XDG_CURRENT_DESKTOP=$'Hy\\tprland'\nXAUTHORITY=\nPATH=/usr/bin\n";
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        assert_eq!(
+            missing(printed, &|_| false),
+            [pair("DISPLAY", ":0"), pair("WAYLAND_DISPLAY", "wayland-1")]
+        );
+        assert_eq!(
+            missing(printed, &|v| v == "DISPLAY"),
+            [pair("WAYLAND_DISPLAY", "wayland-1")]
+        );
+        assert!(missing("", &|_| false).is_empty());
+
+        if cfg!(target_os = "linux") {
+            let choice = Choice {
+                browser: None,
+                window: Window::Private,
+                session: vec![pair("WAYLAND_DISPLAY", "wayland-1")],
+            };
+            assert!(choice.displayed());
+        }
+    }
+
+    #[test]
     fn the_redirect_page_quotes_the_url_for_both_of_its_uses() {
         let page = redirect_page("http://127.0.0.1:1/#a&b\"<c");
         assert!(page.contains("url=http://127.0.0.1:1/#a&amp;b&quot;&lt;c\""));

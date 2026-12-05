@@ -142,7 +142,8 @@ impl Home {
             .env("REMUDA_TEST_KIMI_API", self.api.borrow().url())
             .env("REMUDA_TEST_CURSOR_API", self.api.borrow().url())
             .env("REMUDA_TEST_GH", self.path("bin/gh"))
-            .env("REMUDA_TEST_SECURITY", self.path("bin/security"));
+            .env("REMUDA_TEST_SECURITY", self.path("bin/security"))
+            .env("REMUDA_TEST_SYSTEMCTL", "/bin/false");
         // Coverage runs record the binary's own profile through this.
         if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
             cmd.env("LLVM_PROFILE_FILE", profile);
@@ -586,6 +587,44 @@ fn codex_signs_in_by_device_code_over_ssh() {
     assert!(said.contains("in any browser:"), "{said}");
     assert!(said.contains("/codex/device"), "{said}");
     assert!(said.contains("Enter the code WXYZ-9876 there."), "{said}");
+}
+
+#[test]
+fn a_service_started_before_the_desktop_opens_sign_ins_on_its_display() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    let script = |name: &str, body: &str| {
+        let path = home.path(&format!("bin/{name}"));
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    script("brave", "exit 0");
+    let manager = script(
+        "systemctl",
+        r#"[ "$*" = "--user show-environment" ] && printf 'HOME=/h\nWAYLAND_DISPLAY=wayland-1\n'"#,
+    );
+    let login = |service: bool| {
+        let mut cmd = home.command(&["login", "perso", "--browser", "brave"]);
+        cmd.env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", home.path("bin").display()),
+        )
+        .env("REMUDA_TEST_SYSTEMCTL", &manager)
+        .stdin(std::process::Stdio::null());
+        if service {
+            cmd.env("REMUDA_SERVICE", "1");
+        }
+        String::from_utf8(cmd.output().unwrap().stdout).unwrap()
+    };
+
+    let said = login(true);
+    assert!(
+        said.contains("press Enter to open it in a private window of Brave"),
+        "{said}"
+    );
+    let said = login(false);
+    assert!(!said.contains("press Enter"), "{said}");
 }
 
 #[test]
