@@ -461,6 +461,11 @@ fn output_within(mut cmd: Command, limit: Duration) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = String::new();
+        std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out)
+    });
     let deadline = std::time::Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
@@ -475,8 +480,7 @@ fn output_within(mut cmd: Command, limit: Duration) -> Option<String> {
             }
         }
     };
-    let mut out = String::new();
-    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
+    let out = reader.join().ok()?.ok()?;
     status.success().then_some(out)
 }
 
