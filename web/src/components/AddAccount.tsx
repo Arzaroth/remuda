@@ -3,7 +3,7 @@ import { api } from '../api';
 import { createConfirm } from '../confirm';
 import { load, store, toast } from '../state';
 import { closeSheet } from '../sheet';
-import { answers, heading, seeded, type Field } from '../signin';
+import { answers, heading, opening, seeded, type Field } from '../signin';
 import { overwrite, taken } from '../windows';
 import { ProviderIcon } from './ProviderIcon';
 
@@ -137,14 +137,19 @@ export function AddAccount(props: { provider?: string; again?: string }) {
   };
 
   const open = async (l: Login) => {
-    if (l.opensIn) {
+    const how = opening(l.opensIn, settings()?.window);
+    if (how.by === 'hand') return;
+    if (how.by === 'remuda') {
       try {
         const r = await api<{ opened: boolean }>('/api/login/open', { id: l.id });
-        if (r.opened) return toast(`Opened it in ${l.opensIn}`);
-        toast(`Could not open ${l.opensIn}; use the link above if no tab opens`, true);
+        if (r.opened) return toast(`Opened it in ${how.place}`);
       } catch (e) {
         return toast((e as Error).message, true);
       }
+      if (opening(null, settings()?.window).by === 'hand') {
+        return toast(`Could not open ${how.place}; open the link above in a private window`, true);
+      }
+      toast(`Could not open ${how.place}; use the link above if no tab opens`, true);
     }
     window.open(l.url, '_blank', 'noopener');
   };
@@ -256,13 +261,21 @@ export function AddAccount(props: { provider?: string; again?: string }) {
                 )}
               </Show>
               <div class="inline">
-                <button type="button" class="btn go" onClick={() => open(l())}>
-                  {l().opensIn ? `Open in ${l().opensIn}` : 'Open in a new tab'}
-                </button>
+                <Show when={opening(l().opensIn, settings()?.window).by !== 'hand'}>
+                  <button type="button" class="btn go" onClick={() => open(l())}>
+                    {l().opensIn ? `Open in ${l().opensIn}` : 'Open in a new tab'}
+                  </button>
+                </Show>
                 <button type="button" class="btn" onClick={() => copy(l().url)}>
                   Copy the link
                 </button>
               </div>
+              <Show when={opening(l().opensIn, settings()?.window).by === 'hand'}>
+                <div class="aside">
+                  remuda cannot open a window where it runs: open the link in a private window, so this
+                  browser's own session stays as it is.
+                </div>
+              </Show>
               <Show
                 when={l().needsCode}
                 fallback={
