@@ -46,7 +46,7 @@ at a mock through `REMUDA_TEST_CLAUDE_API`, `REMUDA_TEST_OPENAI_API`,
 `REMUDA_TEST_XAI_API`, `REMUDA_TEST_KIMI_API` and `REMUDA_TEST_CURSOR_API`,
 at a stand-in `gh` through `REMUDA_TEST_GH`, and at a stand-in `security`
 (the macOS Keychain) through `REMUDA_TEST_SECURITY` and a stand-in `launchctl`
-through `REMUDA_TEST_LAUNCHCTL`, which exist in debug builds only. A release build has no way to redirect an OAuth
+through `REMUDA_TEST_LAUNCHCTL`, and at a stand-in `systemctl` (the desktop session a service asks for its display) through `REMUDA_TEST_SYSTEMCTL`, which exist in debug builds only. A release build has no way to redirect an OAuth
 endpoint; keep it that way. The suite must pass with no network and an empty
 `HOME`; `brain/architecture/testing.md` has the command. Manual smoke tests use
 `REMUDA_STORE` pointed at a scratch directory.

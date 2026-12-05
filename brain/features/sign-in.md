@@ -46,10 +46,18 @@ The browser is handed a private redirect file, never the URL, whose state
 would otherwise be on a command line. With a browser not in the table (Snap
 and Flatpak ones included), no such executable on `PATH` or no answer in time,
 it falls back to `xdg-open` (`open` on macOS, [macos.md](../architecture/macos.md#browser)), which cannot be asked for a window, and the
-prompt says "the default browser". With no display (`browser::displayed`: on
+prompt says "the default browser". With no display (`Choice::displayed`: on
 Linux neither `DISPLAY` nor `WAYLAND_DISPLAY`, on macOS an SSH login) nothing
 is opened: `login` does not
 offer Enter, and the link is to be opened by hand.
+
+A service (`dirs::is_service`, so `remuda-serve.service` behind the page)
+started before the desktop session keeps the environment it started with,
+which has no display. When it lacks one, `browser::choose` reads the
+session's `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `XDG_CURRENT_DESKTOP`
+and `XDG_SESSION_TYPE` from `systemctl --user show-environment`, where the
+desktop puts them once it is up, and hands them to `xdg-settings` and to the
+browser it starts.
 
 ## Per CLI
 
@@ -109,7 +117,7 @@ The page offers the same flow in two calls; see [web-page.md](web-page.md).
 
 ## Sources
 
-- [src/browser.rs](../../src/browser.rs) `choose`, `Choice`, `BROWSERS`, `profile_dir`
+- [src/browser.rs](../../src/browser.rs) `choose`, `Choice`, `desktop_session`, `BROWSERS`, `profile_dir`
 - [src/commands.rs](../../src/commands.rs) `login`, `save_login`
 - [src/claude.rs](../../src/claude.rs) `begin_login`, `start_login`, `finish_login`, `ClaudePending`
 - [src/callback.rs](../../src/callback.rs) `Callback`

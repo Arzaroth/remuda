@@ -161,11 +161,16 @@ secret input that always starts empty (OpenRouter's management key). Nothing ope
 shows the provider's link, with Copy the link, and Open in, which asks the
 server to open it where `[login]` says, as `login` does on Enter (see
 [sign-in.md](sign-in.md); `POST /api/login/open`). When the server has no
-display (`browser::displayed`) or runs with `--no-browser`, Open opens a new
-tab of the page's own browser instead, which also serves a page viewed through
+display (`Choice::displayed`, which takes a service's from the desktop
+session, see [sign-in.md](sign-in.md#where-it-opens)) or runs with
+`--no-browser`, a new tab of the page's own browser would carry the session
+a private window or the login's profile keeps apart, so Open is there only
+when `[login] window` is `normal`; otherwise the dialog says to open the link
+in a private window by hand (`opening` in
+[signin.ts](../../web/src/signin.ts)). Either serves a page viewed through
 a tunnel from another machine. When the server tried and could not open it,
-Open says so and tries the tab too, which the browser may block since it
-follows the server's answer rather than the click. Two selects above the box set where sign-ins open, the browser (the
+Open says so, and with a normal window tries the tab too, which the browser
+may block since it follows the server's answer rather than the click. Two selects above the box set where sign-ins open, the browser (the
 desktop's default or one installed) and the window (private, the login's own
 profile, normal), saved to `[login]` (`GET`/`POST /api/login/settings`); for
 Claude and Codex, a checkbox saves `paste`. The box says whether any browser

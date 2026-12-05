@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The page's sign-ins open in a private window again when remuda runs as a
+  service. A service started before the desktop session found no display,
+  and the page then opened the sign-in in a tab of its own browser, in your
+  normal profile, where it could replace the claude.ai or ChatGPT session
+  already there. The service now gets the display from
+  `systemctl --user show-environment`. When remuda still can't open a private
+  window, the page tells you to open the link in one yourself, and only opens
+  a tab of its own when `[login] window` is `normal`.
+
 ## [0.44.0] - 2026-11-30
 
 ### Changed

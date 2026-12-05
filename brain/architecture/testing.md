@@ -24,6 +24,9 @@ own logins.
   (`securestorage::testing::Fake`). The one test that writes the real login
   Keychain is ignored by default: `cargo test -- --ignored the_real_keychain`
   on a Mac, from its own session or after `security unlock-keychain`.
+  `REMUDA_TEST_SYSTEMCTL` names the `systemctl` a service asks for the
+  desktop session's display; `tests/cli.rs` sets it to `/bin/false`, and a
+  test that wants a session writes a stand-in printing one.
 - **Offline is a bound port nobody listens on** (`ops::testing::OFFLINE`):
   bound once and kept for the whole run without listening, so connecting is
   refused at once and no other test's server can be given the port. It serves
