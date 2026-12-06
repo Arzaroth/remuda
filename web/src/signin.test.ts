@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answers, heading, seeded, type Field } from './signin';
+import { answers, heading, opening, seeded, type Field } from './signin';
 
 const region: Field = { name: 'region', label: 'the region', choices: ['global', 'cn'] };
 const management: Field = {
@@ -35,5 +35,18 @@ describe('a sign-in asking for more than the key', () => {
   it('heads a field with its label, capitalised and without the sentence around it', () => {
     expect(heading(region)).toBe('Region');
     expect(heading(management)).toBe('Management key');
+  });
+});
+
+describe('where a sign-in opens', () => {
+  it('opens where remuda says it does', () => {
+    expect(opening('a private window of Brave', 'private')).toEqual({ by: 'remuda', place: 'a private window of Brave' });
+  });
+
+  it("opens in the page's own tab only for a normal window", () => {
+    expect(opening(null, 'normal')).toEqual({ by: 'tab' });
+    expect(opening(null, 'private')).toEqual({ by: 'hand' });
+    expect(opening(null, 'profile')).toEqual({ by: 'hand' });
+    expect(opening(null, undefined)).toEqual({ by: 'hand' });
   });
 });

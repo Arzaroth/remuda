@@ -594,7 +594,7 @@ fn sign_in_again(
         let p = commands::find(providers, &login.provider)?;
         let prompt = commands::Prompt {
             open: &open,
-            opens_in: browser::displayed().then(|| choice.describe()),
+            opens_in: choice.displayed().then(|| choice.describe()),
             lines: &lines,
             paste: pastes(again.paste, again.no_paste, &set),
             expect: Some((&login.account_id, &login.email)),
@@ -1148,7 +1148,7 @@ fn main() -> Result<()> {
         let open = |url: &str, profile: &Path| choice.open(url, profile);
         let prompt = commands::Prompt {
             open: &open,
-            opens_in: (!no_browser && browser::displayed()).then(|| choice.describe()),
+            opens_in: (!no_browser && choice.displayed()).then(|| choice.describe()),
             lines: &lines,
             paste: pastes(*paste, *no_paste, &set),
             expect: None,

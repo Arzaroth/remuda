@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use crate::{fsx, paths, pkce};
+use crate::{dirs, fsx, paths, pkce};
 
 /// Long enough for a browser to have read its redirect page.
 const REDIRECT_KEPT: Duration = Duration::from_secs(600);
@@ -214,9 +214,10 @@ fn redirect_file_in(dir: &Path, url: &str, now: SystemTime) -> Option<PathBuf> {
     Some(page)
 }
 
-fn spawn(program: &Path, args: &[&OsStr]) -> bool {
+fn spawn(program: &Path, args: &[&OsStr], session: &[(String, String)]) -> bool {
     let child = Command::new(program)
         .args(args)
+        .envs(session.iter().map(|(k, v)| (k, v)))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
@@ -236,7 +237,7 @@ const OPENER: &str = if cfg!(target_os = "macos") {
 
 pub fn open(url: &str) {
     if let Some(page) = redirect_file(url) {
-        spawn(Path::new(OPENER), &[page.as_os_str()]);
+        spawn(Path::new(OPENER), &[page.as_os_str()], &[]);
     }
 }
 
@@ -277,16 +278,108 @@ impl std::str::FromStr for Window {
 pub struct Choice {
     browser: Option<(&'static Browser, PathBuf)>,
     window: Window,
+    session: Vec<(String, String)>,
 }
 
 /// `named` when it is installed, else the desktop's default browser when
 /// remuda knows it.
 pub fn choose(named: Option<&str>, window: Window) -> Choice {
+    let session = desktop_session();
     let path = env::var_os("PATH");
     let browser = named
         .and_then(|id| installed_as(id, path.as_deref()))
-        .or_else(|| default_browser().and_then(|desktop| launcher(&desktop, path.as_deref())));
-    Choice { browser, window }
+        .or_else(|| {
+            default_browser(&session).and_then(|desktop| launcher(&desktop, path.as_deref()))
+        });
+    Choice {
+        browser,
+        window,
+        session,
+    }
+}
+
+/// What a window needs, which the desktop exports when its session starts.
+const SESSION: &[&str] = &[
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE",
+];
+
+/// The desktop session's variables this process lacks. A service started
+/// before the desktop keeps the environment it started with, so it asks the
+/// service manager, which the desktop tells once it is up.
+fn desktop_session() -> Vec<(String, String)> {
+    let own = |v: &str| env::var_os(v).is_some_and(|v| !v.is_empty());
+    if cfg!(target_os = "macos") || shows(&own) || !dirs::is_service(false) {
+        return Vec::new();
+    }
+    let mut ask = Command::new(systemctl());
+    ask.args(["--user", "show-environment"]);
+    output_within(ask, ASK_DESKTOP)
+        .map(|printed| missing(&printed, &own))
+        .unwrap_or_default()
+}
+
+fn systemctl() -> std::ffi::OsString {
+    #[cfg(debug_assertions)]
+    if let Some(program) = env::var_os("REMUDA_TEST_SYSTEMCTL") {
+        return program;
+    }
+    "systemctl".into()
+}
+
+/// The session's variables in `systemctl show-environment`'s output that
+/// `own` lacks; a quoted value it cannot read back is left out.
+fn missing(printed: &str, own: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
+    printed
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .filter(|(k, _)| SESSION.contains(k) && !own(k))
+        .filter_map(|(k, v)| Some((k.to_owned(), unquoted(v)?)))
+        .filter(|(_, v)| !v.is_empty())
+        .collect()
+}
+
+/// A value as `systemctl show-environment` prints it: as it is, or in
+/// `$'...'` with C escapes when it holds whitespace or shell characters.
+fn unquoted(value: &str) -> Option<String> {
+    let Some(inner) = value.strip_prefix("$'") else {
+        return Some(value.to_owned());
+    };
+    let inner = inner.strip_suffix('\'')?;
+    let mut bytes = Vec::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            let mut buf = [0; 4];
+            bytes.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            continue;
+        }
+        let byte = match chars.next()? {
+            'a' => 0x07,
+            'b' => 0x08,
+            'e' => 0x1b,
+            'f' => 0x0c,
+            'n' => b'\n',
+            'r' => b'\r',
+            't' => b'\t',
+            'v' => 0x0b,
+            c @ ('\\' | '\'' | '"') => c as u8,
+            'x' => {
+                let hex: String = chars.by_ref().take(2).collect();
+                u8::from_str_radix(&hex, 16).ok()?
+            }
+            d @ '0'..='7' => {
+                let rest: String = chars.by_ref().take(2).collect();
+                u8::from_str_radix(&format!("{d}{rest}"), 8).ok()?
+            }
+            _ => return None,
+        };
+        bytes.push(byte);
+    }
+    String::from_utf8(bytes).ok()
 }
 
 fn installed_as(id: &str, path: Option<&OsStr>) -> Option<(&'static Browser, PathBuf)> {
@@ -312,12 +405,6 @@ pub fn remote(set: &dyn Fn(&str) -> bool) -> bool {
         || (cfg!(target_os = "linux") && !set("DISPLAY") && !set("WAYLAND_DISPLAY"))
 }
 
-/// Whether a window can be shown here: on Linux `DISPLAY` or
-/// `WAYLAND_DISPLAY` set, on macOS anything but an SSH login.
-pub fn displayed() -> bool {
-    shows(&|v| env::var_os(v).is_some_and(|v| !v.is_empty()))
-}
-
 fn shows(set: &dyn Fn(&str) -> bool) -> bool {
     match cfg!(target_os = "macos") {
         true => !set("SSH_CONNECTION") && !set("SSH_TTY"),
@@ -332,6 +419,16 @@ pub fn profile_dir(store: &Path, provider: &str, name: &str) -> PathBuf {
 }
 
 impl Choice {
+    /// Whether a window can be shown here: on Linux `DISPLAY` or
+    /// `WAYLAND_DISPLAY` set, in this process or in the desktop session, on
+    /// macOS anything but an SSH login.
+    pub fn displayed(&self) -> bool {
+        shows(&|v| {
+            env::var_os(v).is_some_and(|v| !v.is_empty())
+                || self.session.iter().any(|(k, _)| k == v)
+        })
+    }
+
     pub fn describe(&self) -> String {
         match &self.browser {
             None => "the default browser".to_owned(),
@@ -345,21 +442,21 @@ impl Choice {
 
     /// False when there is no display or nothing could be started.
     pub fn open(&self, url: &str, profile: &Path) -> bool {
-        if !displayed() {
+        if !self.displayed() {
             return false;
         }
         let Some(page) = redirect_file(url) else {
             return false;
         };
         match &self.browser {
-            None => spawn(Path::new(OPENER), &[page.as_os_str()]),
+            None => spawn(Path::new(OPENER), &[page.as_os_str()], &self.session),
             Some((b, program)) => {
                 if self.window == Window::Profile && fsx::create_private_dir(profile).is_err() {
                     return false;
                 }
                 let args = arguments(b, self.window, profile, &page);
                 let args: Vec<&OsStr> = args.iter().map(|a| a.as_os_str()).collect();
-                spawn(program, &args)
+                spawn(program, &args, &self.session)
             }
         }
     }
@@ -386,24 +483,39 @@ fn arguments(b: &Browser, window: Window, profile: &Path, page: &Path) -> Vec<st
     args
 }
 
-fn default_browser() -> Option<String> {
+fn default_browser(session: &[(String, String)]) -> Option<String> {
     if cfg!(target_os = "macos") {
         return None;
     }
     let mut ask = Command::new("xdg-settings");
-    ask.args(["get", "default-web-browser"]);
+    ask.args(["get", "default-web-browser"])
+        .envs(session.iter().map(|(k, v)| (k, v)));
     let id = output_within(ask, ASK_DESKTOP)?.trim().to_owned();
     (!id.is_empty()).then_some(id)
 }
 
-/// The standard output of a command that succeeded within `limit`.
+/// The standard output of a command that succeeded within `limit`. The
+/// command runs in its own process group, so giving up on it also stops
+/// whatever it started that still holds its output open.
 fn output_within(mut cmd: Command, limit: Duration) -> Option<String> {
-    let mut child = cmd
+    let mut child = std::os::unix::process::CommandExt::process_group(&mut cmd, 0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (read, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = read.send(std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out));
+    });
+    let stop = |child: &mut std::process::Child| {
+        if let Ok(group) = libc::pid_t::try_from(child.id()) {
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        let _ = child.wait();
+    };
     let deadline = std::time::Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
@@ -412,14 +524,16 @@ fn output_within(mut cmd: Command, limit: Duration) -> Option<String> {
                 std::thread::sleep(Duration::from_millis(10));
             }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 return None;
             }
         }
     };
-    let mut out = String::new();
-    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    let Ok(Ok(out)) = answer.recv_timeout(left) else {
+        stop(&mut child);
+        return None;
+    };
     status.success().then_some(out)
 }
 
@@ -464,6 +578,43 @@ mod tests {
         assert!(shows(&only(&["WAYLAND_DISPLAY"])));
         assert!(!shows(&only(&["SSH_TTY"])));
         assert_eq!(shows(&only(&["SSH_CONNECTION", "DISPLAY"])), !mac);
+    }
+
+    #[test]
+    fn a_service_takes_the_desktop_session_it_lacks_from_the_manager() {
+        let printed = "HOME=/home/u\nDISPLAY=:0\nWAYLAND_DISPLAY=wayland-1\n\
+                       XDG_CURRENT_DESKTOP=$'Hy\\qprland'\nXAUTHORITY=\nPATH=/usr/bin\n";
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        assert_eq!(
+            missing(printed, &|_| false),
+            [pair("DISPLAY", ":0"), pair("WAYLAND_DISPLAY", "wayland-1")]
+        );
+        assert_eq!(
+            missing(printed, &|v| v == "DISPLAY"),
+            [pair("WAYLAND_DISPLAY", "wayland-1")]
+        );
+        assert!(missing("", &|_| false).is_empty());
+        assert_eq!(
+            missing("XAUTHORITY=$'/home/a b/.Xauthority'\n", &|_| false),
+            [pair("XAUTHORITY", "/home/a b/.Xauthority")]
+        );
+        assert_eq!(unquoted("wayland-1").as_deref(), Some("wayland-1"));
+        assert_eq!(
+            unquoted(r"$'it\'s\t\x41\101\\'").as_deref(),
+            Some("it's\tAA\\")
+        );
+        assert_eq!(unquoted("$'caf\\303\\251'").as_deref(), Some("café"));
+        assert_eq!(unquoted("$'unterminated"), None);
+        assert_eq!(unquoted(r"$'\q'"), None);
+
+        if cfg!(target_os = "linux") {
+            let choice = Choice {
+                browser: None,
+                window: Window::Private,
+                session: vec![pair("WAYLAND_DISPLAY", "wayland-1")],
+            };
+            assert!(choice.displayed());
+        }
     }
 
     #[test]
@@ -577,6 +728,7 @@ mod tests {
         let choice = |window| Choice {
             browser: installed_as("vivaldi", Some(path)),
             window,
+            session: Vec::new(),
         };
         assert_eq!(
             choice(Window::Private).describe(),
@@ -590,6 +742,7 @@ mod tests {
         let desktop = Choice {
             browser: None,
             window: Window::Profile,
+            session: Vec::new(),
         };
         assert_eq!(desktop.describe(), "the default browser");
         assert_eq!(
@@ -642,9 +795,37 @@ mod tests {
             Some("brave-browser.desktop\n")
         );
 
+        let mut large = Command::new("sh");
+        large.args(["-c", "head -c 200000 /dev/zero | tr '\\0' a"]);
+        assert_eq!(
+            output_within(large, Duration::from_secs(5)).map(|out| out.len()),
+            Some(200_000)
+        );
+
         let mut failing = Command::new("sh");
         failing.args(["-c", "echo x; exit 1"]);
         assert_eq!(output_within(failing, Duration::from_secs(5)), None);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let pid_file = tmp.path().join("pid");
+        let mut forked = Command::new("sh");
+        forked
+            .args(["-c", "sleep 30 & echo $! > \"$1\"; echo x", "sh"])
+            .arg(&pid_file);
+        let started = std::time::Instant::now();
+        assert_eq!(output_within(forked, Duration::from_millis(200)), None);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let alive = || unsafe { libc::kill(pid, 0) } == 0;
+        let killed = std::time::Instant::now();
+        while alive() && killed.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(), "the forked sleep {pid} outlived the timeout");
 
         let mut stuck = Command::new("sleep");
         stuck.arg("30");
