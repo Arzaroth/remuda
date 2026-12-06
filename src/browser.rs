@@ -820,7 +820,13 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        let alive = || unsafe { libc::kill(pid, 0) } == 0;
+        let zombie = || {
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|stat| Some(stat.rsplit_once(')')?.1.trim_start().starts_with('Z')))
+                .unwrap_or(false)
+        };
+        let alive = || unsafe { libc::kill(pid, 0) } == 0 && !zombie();
         let killed = std::time::Instant::now();
         while alive() && killed.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(20));
