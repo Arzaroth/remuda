@@ -594,6 +594,18 @@ mod tests {
             [pair("WAYLAND_DISPLAY", "wayland-1")]
         );
         assert!(missing("", &|_| false).is_empty());
+        assert_eq!(
+            missing("XAUTHORITY=$'/home/a b/.Xauthority'\n", &|_| false),
+            [pair("XAUTHORITY", "/home/a b/.Xauthority")]
+        );
+        assert_eq!(unquoted("wayland-1").as_deref(), Some("wayland-1"));
+        assert_eq!(
+            unquoted(r"$'it\'s\t\x41\101\\'").as_deref(),
+            Some("it's\tAA\\")
+        );
+        assert_eq!(unquoted("$'caf\\303\\251'").as_deref(), Some("café"));
+        assert_eq!(unquoted("$'unterminated"), None);
+        assert_eq!(unquoted(r"$'\q'"), None);
 
         if cfg!(target_os = "linux") {
             let choice = Choice {
@@ -793,6 +805,12 @@ mod tests {
         let mut failing = Command::new("sh");
         failing.args(["-c", "echo x; exit 1"]);
         assert_eq!(output_within(failing, Duration::from_secs(5)), None);
+
+        let mut forked = Command::new("sh");
+        forked.args(["-c", "sleep 30 & echo x"]);
+        let started = std::time::Instant::now();
+        assert_eq!(output_within(forked, Duration::from_millis(200)), None);
+        assert!(started.elapsed() < Duration::from_secs(5));
 
         let mut stuck = Command::new("sleep");
         stuck.arg("30");
