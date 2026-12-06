@@ -331,14 +331,55 @@ fn systemctl() -> std::ffi::OsString {
 }
 
 /// The session's variables in `systemctl show-environment`'s output that
-/// `own` lacks; a value it had to quote is left out.
+/// `own` lacks; a quoted value it cannot read back is left out.
 fn missing(printed: &str, own: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
     printed
         .lines()
         .filter_map(|line| line.split_once('='))
-        .filter(|(k, v)| SESSION.contains(k) && !v.is_empty() && !v.starts_with("$'") && !own(k))
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .filter(|(k, _)| SESSION.contains(k) && !own(k))
+        .filter_map(|(k, v)| Some((k.to_owned(), unquoted(v)?)))
+        .filter(|(_, v)| !v.is_empty())
         .collect()
+}
+
+/// A value as `systemctl show-environment` prints it: as it is, or in
+/// `$'...'` with C escapes when it holds whitespace or shell characters.
+fn unquoted(value: &str) -> Option<String> {
+    let Some(inner) = value.strip_prefix("$'") else {
+        return Some(value.to_owned());
+    };
+    let inner = inner.strip_suffix('\'')?;
+    let mut bytes = Vec::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            let mut buf = [0; 4];
+            bytes.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            continue;
+        }
+        let byte = match chars.next()? {
+            'a' => 0x07,
+            'b' => 0x08,
+            'e' => 0x1b,
+            'f' => 0x0c,
+            'n' => b'\n',
+            'r' => b'\r',
+            't' => b'\t',
+            'v' => 0x0b,
+            c @ ('\\' | '\'' | '"') => c as u8,
+            'x' => {
+                let hex: String = chars.by_ref().take(2).collect();
+                u8::from_str_radix(&hex, 16).ok()?
+            }
+            d @ '0'..='7' => {
+                let rest: String = chars.by_ref().take(2).collect();
+                u8::from_str_radix(&format!("{d}{rest}"), 8).ok()?
+            }
+            _ => return None,
+        };
+        bytes.push(byte);
+    }
+    String::from_utf8(bytes).ok()
 }
 
 fn installed_as(id: &str, path: Option<&OsStr>) -> Option<(&'static Browser, PathBuf)> {
@@ -530,7 +571,7 @@ mod tests {
     #[test]
     fn a_service_takes_the_desktop_session_it_lacks_from_the_manager() {
         let printed = "HOME=/home/u\nDISPLAY=:0\nWAYLAND_DISPLAY=wayland-1\n\
-                       XDG_CURRENT_DESKTOP=$'Hy\\tprland'\nXAUTHORITY=\nPATH=/usr/bin\n";
+                       XDG_CURRENT_DESKTOP=$'Hy\\qprland'\nXAUTHORITY=\nPATH=/usr/bin\n";
         let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
         assert_eq!(
             missing(printed, &|_| false),
