@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-06
+
 ### Fixed
 
 - The page's sign-ins open in a private window again when remuda runs as a
