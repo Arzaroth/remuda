@@ -806,11 +806,26 @@ mod tests {
         failing.args(["-c", "echo x; exit 1"]);
         assert_eq!(output_within(failing, Duration::from_secs(5)), None);
 
+        let tmp = tempfile::tempdir().unwrap();
+        let pid_file = tmp.path().join("pid");
         let mut forked = Command::new("sh");
-        forked.args(["-c", "sleep 30 & echo x"]);
+        forked
+            .args(["-c", "sleep 30 & echo $! > \"$1\"; echo x", "sh"])
+            .arg(&pid_file);
         let started = std::time::Instant::now();
         assert_eq!(output_within(forked, Duration::from_millis(200)), None);
         assert!(started.elapsed() < Duration::from_secs(5));
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let alive = || unsafe { libc::kill(pid, 0) } == 0;
+        let killed = std::time::Instant::now();
+        while alive() && killed.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(), "the forked sleep {pid} outlived the timeout");
 
         let mut stuck = Command::new("sleep");
         stuck.arg("30");
