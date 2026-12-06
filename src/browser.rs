@@ -494,19 +494,28 @@ fn default_browser(session: &[(String, String)]) -> Option<String> {
     (!id.is_empty()).then_some(id)
 }
 
-/// The standard output of a command that succeeded within `limit`.
+/// The standard output of a command that succeeded within `limit`. The
+/// command runs in its own process group, so giving up on it also stops
+/// whatever it started that still holds its output open.
 fn output_within(mut cmd: Command, limit: Duration) -> Option<String> {
-    let mut child = cmd
+    let mut child = std::os::unix::process::CommandExt::process_group(&mut cmd, 0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
+    let (read, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut out = String::new();
-        std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out)
+        let _ = read.send(std::io::Read::read_to_string(&mut stdout, &mut out).map(|_| out));
     });
+    let stop = |child: &mut std::process::Child| {
+        if let Ok(group) = libc::pid_t::try_from(child.id()) {
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        let _ = child.wait();
+    };
     let deadline = std::time::Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
@@ -515,13 +524,16 @@ fn output_within(mut cmd: Command, limit: Duration) -> Option<String> {
                 std::thread::sleep(Duration::from_millis(10));
             }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 return None;
             }
         }
     };
-    let out = reader.join().ok()?.ok()?;
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    let Ok(Ok(out)) = answer.recv_timeout(left) else {
+        stop(&mut child);
+        return None;
+    };
     status.success().then_some(out)
 }
 
