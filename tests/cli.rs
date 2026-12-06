@@ -600,7 +600,10 @@ fn a_service_started_before_the_desktop_opens_sign_ins_on_its_display() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
     };
-    script("brave", "exit 0");
+    script(
+        "brave",
+        r#"printf '%s %s\n' "$WAYLAND_DISPLAY" "$1" > "$HOME/opened""#,
+    );
     let manager = script(
         "systemctl",
         r#"[ "$*" = "--user show-environment" ] && printf 'HOME=/h\nWAYLAND_DISPLAY=wayland-1\n'"#,
@@ -612,11 +615,15 @@ fn a_service_started_before_the_desktop_opens_sign_ins_on_its_display() {
             format!("{}:/usr/bin:/bin", home.path("bin").display()),
         )
         .env("REMUDA_TEST_SYSTEMCTL", &manager)
-        .stdin(std::process::Stdio::null());
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
         if service {
             cmd.env("REMUDA_SERVICE", "1");
         }
-        String::from_utf8(cmd.output().unwrap().stdout).unwrap()
+        let mut child = cmd.spawn().unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"\n").unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
 
     let said = login(true);
@@ -624,8 +631,27 @@ fn a_service_started_before_the_desktop_opens_sign_ins_on_its_display() {
         said.contains("press Enter to open it in a private window of Brave"),
         "{said}"
     );
-    let said = login(false);
-    assert!(!said.contains("press Enter"), "{said}");
+    assert!(
+        said.contains("Opened it in a private window of Brave."),
+        "{said}"
+    );
+    let opened = home.path("opened");
+    let started = std::time::Instant::now();
+    while !opened.exists() && started.elapsed() < std::time::Duration::from_secs(5) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let seen = std::fs::read_to_string(&opened).unwrap();
+    assert!(seen.starts_with("wayland-1 --incognito"), "{seen}");
+
+    let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let in_remuda_unit = cgroup.lines().any(|line| {
+        let unit = line.rsplit('/').next().unwrap_or_default();
+        unit.starts_with("remuda-") && unit.ends_with(".service")
+    });
+    if !in_remuda_unit {
+        let said = login(false);
+        assert!(!said.contains("press Enter"), "{said}");
+    }
 }
 
 #[test]
