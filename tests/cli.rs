@@ -602,7 +602,7 @@ fn a_service_started_before_the_desktop_opens_sign_ins_on_its_display() {
     };
     script(
         "brave",
-        r#"printf '%s %s\n' "$WAYLAND_DISPLAY" "$1" > "$HOME/opened""#,
+        r#"printf '%s %s\n' "$WAYLAND_DISPLAY" "$1" > "$HOME/.opened" && mv "$HOME/.opened" "$HOME/opened""#,
     );
     let manager = script(
         "systemctl",
