@@ -2,7 +2,8 @@
 
 ## [Unreleased]
 
-## [0.44.1] - 2026-12-06
+0.44.1 was tagged but never published: its Arch package's tests failed in a
+container. This release carries its fix.
 
 ### Fixed
 
