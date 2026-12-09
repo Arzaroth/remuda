@@ -2587,6 +2587,9 @@ mod tests {
             &body["logins"][selvedge::usage::account_digest(&crate::ops::testing::id("u-work"))];
         assert_eq!(work["name"], "work");
         assert!(work.get("removed").is_none());
+        let before_organizations = &body["logins"][selvedge::usage::account_digest("u-work")];
+        assert_eq!(before_organizations["name"], "work");
+        assert!(before_organizations.get("removed").is_none());
     }
 
     #[test]

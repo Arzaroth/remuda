@@ -101,12 +101,25 @@ fn login(store: &Store, p: &dyn Provider, name: &str) -> Result<Option<Login>> {
     }))
 }
 
+/// An owner written down before Claude logins were keyed on their
+/// organization names the bare account, which is its login while the account
+/// has only one.
 fn owner_login(store: &Store, p: &dyn Provider, account: &str) -> Result<Option<String>> {
-    Ok(store
+    let verified: Vec<_> = store
         .list(p.id())?
         .into_iter()
-        .find(|e| e.verified && e.meta.account_id == account)
-        .map(|e| e.name))
+        .filter(|e| e.verified)
+        .collect();
+    if let Some(e) = verified.iter().find(|e| e.meta.account_id == account) {
+        return Ok(Some(e.name.clone()));
+    }
+    let mut before = verified
+        .iter()
+        .filter(|e| selvedge::accounts::claude_account(&e.meta.account_id) == account);
+    Ok(match (before.next(), before.next()) {
+        (Some(e), None) => Some(e.name.clone()),
+        _ => None,
+    })
 }
 
 fn said(event: &str, text: String) -> Value {
@@ -422,7 +435,10 @@ mod tests {
 
     fn on(e: &Env, name: &str) {
         let entry = e.store.get("claude", name).unwrap().unwrap();
-        e.sign_in(entry.creds, account(&entry.meta.account_id));
+        e.sign_in(
+            entry.creds,
+            account(selvedge::accounts::claude_account(&entry.meta.account_id)),
+        );
     }
 
     fn active(e: &Env) -> String {
@@ -438,6 +454,30 @@ mod tests {
         e.stored("perso", "u-perso", HOUR);
         on(&e, "perso");
         e
+    }
+
+    #[test]
+    fn an_owner_written_down_by_account_alone_is_its_only_login() {
+        let e = two();
+        assert_eq!(
+            owner_login(&e.store, &e.claude, "u-work")
+                .unwrap()
+                .as_deref(),
+            Some("work")
+        );
+        let mut team = identity("u-work");
+        team.account_id = "u-work__o-team".into();
+        let creds = oauth("a-team", "r-team", HOUR);
+        e.store
+            .save(&crate::store::Entry::new("claude", "team", creds, team, 1))
+            .unwrap();
+        assert_eq!(owner_login(&e.store, &e.claude, "u-work").unwrap(), None);
+        assert_eq!(
+            owner_login(&e.store, &e.claude, "u-work__o-team")
+                .unwrap()
+                .as_deref(),
+            Some("team")
+        );
     }
 
     fn run(e: &Env, raw: &str) -> Option<Value> {
