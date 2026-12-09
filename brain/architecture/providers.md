@@ -71,9 +71,15 @@ refresh token into "sign this credential in again".
     meanwhile is dated when remuda notices it.
   - Debug builds take another `security` from `REMUDA_TEST_SECURITY`, on any
     system.
-- Identity: `oauthAccount.accountUuid` in `.claude.json`, which is a different
-  file from the tokens and can lag them, hence `identify` calls the profile
-  endpoint.
+- Identity: one account in one organization,
+  `selvedge::accounts::claude(accountUuid, organizationUuid)`:
+  `<accountUuid>__<organizationUuid>`, or the bare `accountUuid` when no
+  organization is named. An account on a personal plan that also holds a Team
+  seat is two logins. Read from `oauthAccount` in `.claude.json`, which is a
+  different file from the tokens and can lag them, hence `identify` calls the
+  profile endpoint. A refresh's answer names `account` and `organization`; one
+  naming the account alone answers for each of its logins
+  (`ops::answers_for`), and the profile asked next tells them apart.
 - Plan: on a `max` subscription, the plan `rateLimitTier` names
   (`selvedge::plans::max_plan`: `_5x` is "max", `_20x` "ultra"). A Team
   login is its seat ("team premium"), never its tier's multiplier. Anything

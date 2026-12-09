@@ -45,7 +45,9 @@ learnt the first time its account lists it.
 **PreToolUse.** The call's artifact is its `url`, else the session's file for
 its `file_path`. With no owner on record, or the owner's account live, nothing
 happens. Otherwise the stored login of that account (verified, matched by
-`accountId`) is switched to through `ops::switch_when`, by `By::Hook`, which the
+`accountId`; an owner recorded under a bare `accountUuid`, before logins
+were keyed on their organization, matches that account's only login, and none
+once it has two) is switched to through `ops::switch_when`, by `By::Hook`, which the
 log shows as `[artifact hook]`, and the restore is noted. Consecutive calls
 keep the first `back`, so a run of calls returns to the login before the
 first; a restore whose `on` is no longer live was left by a call that never
