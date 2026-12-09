@@ -195,7 +195,10 @@ mod tests {
         sync_live(&e.store, &e.claude).unwrap();
         sync_live(&e.store, &e.claude).unwrap();
         assert_eq!(lines(&e).len(), 1);
-        assert_eq!(account(&lines(&e)[0]), Some("u-work"));
+        assert_eq!(
+            account(&lines(&e)[0]),
+            Some(crate::ops::testing::id("u-work").as_str())
+        );
         assert!(lines(&e)[0].at() >= before);
 
         switch(&e.store, &e.claude, "perso", false).unwrap();
@@ -208,12 +211,15 @@ mod tests {
             Line::Live {
                 at: written[1].at(),
                 provider: "claude".into(),
-                account_id: Some("u-perso".into()),
+                account_id: Some(crate::ops::testing::id("u-perso")),
                 name: Some("perso".into()),
             }
         );
         let ledger = Ledger::load(e.store.root()).unwrap();
-        assert_eq!(ledger.login_at("claude", None, now_ms()), Some("u-perso"));
+        assert_eq!(
+            ledger.login_at("claude", None, now_ms()),
+            Some(crate::ops::testing::id("u-perso").as_str())
+        );
     }
 
     #[test]
@@ -247,7 +253,10 @@ mod tests {
 
         let written = lines(&e);
         assert_eq!(written.len(), 2);
-        assert_eq!(account(&written[1]), Some("u-perso"));
+        assert_eq!(
+            account(&written[1]),
+            Some(crate::ops::testing::id("u-perso").as_str())
+        );
         let at = changed
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -340,12 +349,15 @@ mod tests {
         assert_eq!(
             sessions,
             vec![
-                ("s-1".to_string(), "u-work".to_string()),
-                ("s-2".to_string(), "u-work".to_string())
+                ("s-1".to_string(), crate::ops::testing::id("u-work")),
+                ("s-2".to_string(), crate::ops::testing::id("u-work"))
             ]
         );
         let ledger = Ledger::load(e.store.root()).unwrap();
-        assert_eq!(ledger.login_at("claude", Some("s-2"), 0), Some("u-work"));
+        assert_eq!(
+            ledger.login_at("claude", Some("s-2"), 0),
+            Some(crate::ops::testing::id("u-work").as_str())
+        );
     }
 
     #[test]

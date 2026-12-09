@@ -276,9 +276,18 @@ pub fn refresh_saved(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Resu
     done
 }
 
+/// A token endpoint that names the account but not the organization answers
+/// for every login of that account; the profile asked next tells them apart.
+fn answers_for(answered: &str, stored: &str) -> bool {
+    answered == stored
+        || stored
+            .strip_prefix(answered)
+            .is_some_and(|rest| rest.starts_with("__"))
+}
+
 pub fn refresh_entry(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Result<()> {
     if let Some(account) = p.refresh(&mut entry.creds)?
-        && account != entry.meta.account_id
+        && !answers_for(&account, &entry.meta.account_id)
     {
         let kept = store.set_aside(p.id(), &account, &entry.creds)?;
         bail!(
@@ -632,12 +641,17 @@ pub mod testing {
     }
 
     pub fn account(uuid: &str) -> Value {
-        json!({"accountUuid": uuid, "emailAddress": format!("{uuid}@example.com")})
+        json!({"accountUuid": uuid, "emailAddress": format!("{uuid}@example.com"), "organizationUuid": "o-1"})
+    }
+
+    /// The id [`profile_body`]'s login of `uuid` is keyed on.
+    pub fn id(uuid: &str) -> String {
+        format!("{uuid}__o-1")
     }
 
     pub fn identity(uuid: &str) -> Identity {
         Identity {
-            account_id: uuid.into(),
+            account_id: id(uuid),
             email: format!("{uuid}@example.com"),
             oauth_account: Some(account(uuid)),
         }
@@ -805,7 +819,7 @@ mod tests {
 
         let work = e.store.get("claude", "work").unwrap().unwrap();
         assert!(work.verified);
-        assert_eq!(work.meta.account_id, "u-real");
+        assert_eq!(work.meta.account_id, super::testing::id("u-real"));
         assert_eq!(work.meta.email, "u-real@example.com");
     }
 
@@ -922,7 +936,7 @@ mod tests {
 
         let work = e.store.get("claude", "work").unwrap().unwrap();
         assert!(work.verified);
-        assert_eq!(work.meta.account_id, "u-other");
+        assert_eq!(work.meta.account_id, super::testing::id("u-other"));
         assert_eq!(work.meta.email, "u-other@example.com");
         assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-new"));
     }
@@ -1253,6 +1267,39 @@ mod tests {
         assert_eq!(e.store.list("claude").unwrap().len(), 1);
     }
 
+    #[test]
+    fn a_refresh_that_answers_for_the_account_on_another_team_is_refused() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", "/v1/oauth/token")
+            .with_body(
+                json!({"access_token": "x", "expires_in": 60, "account": {"uuid": "u-work"},
+                       "organization": {"uuid": "o-team"}})
+                .to_string(),
+            )
+            .create();
+        let e = env(&server.url());
+        e.stored("work", "u-work", HOUR);
+        let mut entry = e.store.get("claude", "work").unwrap().unwrap();
+        let err = refresh_entry(&e.store, &e.claude, &mut entry).unwrap_err();
+        assert!(err.to_string().contains("u-work__o-team"), "{err}");
+        let kept = std::fs::read_dir(e.store.root().join("claude"))
+            .unwrap()
+            .filter_map(|f| f.ok()?.file_name().into_string().ok())
+            .filter(|f| f.starts_with(".set-aside-u-work__o-team-"))
+            .count();
+        assert_eq!(kept, 1);
+    }
+
+    #[test]
+    fn a_refresh_that_names_no_organization_answers_for_its_account() {
+        assert!(answers_for("u-work", "u-work__o-1"));
+        assert!(answers_for("u-work__o-1", "u-work__o-1"));
+        assert!(!answers_for("u-work__o-2", "u-work__o-1"));
+        assert!(!answers_for("u-wor", "u-work__o-1"));
+        assert!(!answers_for("u-work", "u-workshop"));
+    }
+
     fn refreshing(server: &mut mockito::Server) {
         server
             .mock("POST", "/v1/oauth/token")
@@ -1335,7 +1382,7 @@ mod tests {
         let kept = std::fs::read_dir(e.store.root().join("claude"))
             .unwrap()
             .filter_map(|f| f.ok()?.file_name().into_string().ok())
-            .filter(|f| f.starts_with(".set-aside-u-someone-"))
+            .filter(|f| f.starts_with(".set-aside-u-someone__o-1-"))
             .count();
         assert_eq!(kept, 1);
     }
