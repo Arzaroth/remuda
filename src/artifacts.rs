@@ -105,19 +105,13 @@ fn login(store: &Store, p: &dyn Provider, name: &str) -> Result<Option<Login>> {
 /// organization names the bare account, which is its login while the account
 /// has only one.
 fn owner_login(store: &Store, p: &dyn Provider, account: &str) -> Result<Option<String>> {
-    let verified: Vec<_> = store
-        .list(p.id())?
-        .into_iter()
-        .filter(|e| e.verified)
-        .collect();
-    if let Some(e) = verified.iter().find(|e| e.meta.account_id == account) {
-        return Ok(Some(e.name.clone()));
-    }
-    let mut before = verified
-        .iter()
-        .filter(|e| selvedge::accounts::claude_account(&e.meta.account_id) == account);
-    Ok(match (before.next(), before.next()) {
-        (Some(e), None) => Some(e.name.clone()),
+    let mut held = store.list(p.id())?.into_iter().filter(|e| {
+        e.verified
+            && (e.meta.account_id == account
+                || selvedge::accounts::claude_account(&e.meta.account_id) == account)
+    });
+    Ok(match (held.next(), held.next()) {
+        (Some(e), None) => Some(e.name),
         _ => None,
     })
 }
@@ -205,7 +199,7 @@ fn before(
             return Ok(Some(said(
                 EVENT,
                 format!(
-                    "remuda: this artifact was published by account {owner}, which remuda does not store, and {} is signed in now: the call is likely refused.",
+                    "remuda: this artifact was published by account {owner}, which no one stored login holds, and {} is signed in now: the call is likely refused.",
                     current.name
                 ),
             )));
@@ -472,6 +466,31 @@ mod tests {
             .save(&crate::store::Entry::new("claude", "team", creds, team, 1))
             .unwrap();
         assert_eq!(owner_login(&e.store, &e.claude, "u-work").unwrap(), None);
+        let mut solo = identity("u-solo");
+        solo.account_id = "u-solo".into();
+        let creds = oauth("a-solo", "r-solo", HOUR);
+        e.store
+            .save(&crate::store::Entry::new("claude", "solo", creds, solo, 1))
+            .unwrap();
+        assert_eq!(
+            owner_login(&e.store, &e.claude, "u-solo")
+                .unwrap()
+                .as_deref(),
+            Some("solo")
+        );
+        let mut team = identity("u-solo");
+        team.account_id = "u-solo__o-team".into();
+        let creds = oauth("a-solo-team", "r-solo-team", HOUR);
+        e.store
+            .save(&crate::store::Entry::new(
+                "claude",
+                "solo-team",
+                creds,
+                team,
+                1,
+            ))
+            .unwrap();
+        assert_eq!(owner_login(&e.store, &e.claude, "u-solo").unwrap(), None);
         assert_eq!(
             owner_login(&e.store, &e.claude, "u-work__o-team")
                 .unwrap()
