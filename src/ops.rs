@@ -43,6 +43,7 @@ impl LiveState {
 /// tokens actually there. One that cannot be identified yet stays unverified,
 /// and nothing refreshes, switches to or matches it.
 pub fn heal(store: &Store, p: &dyn Provider, live: Option<&Value>) -> Result<()> {
+    store.rekey(p.id())?;
     let live_refresh = live.and_then(|l| p.refresh_token(l));
     for mut entry in store.list(p.id())?.into_iter().filter(|e| !e.verified) {
         let identified = match p.identify(&entry.creds) {
