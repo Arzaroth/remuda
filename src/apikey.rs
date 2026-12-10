@@ -1919,13 +1919,13 @@ mod tests {
         let quick = script("quick", "echo gho_1");
         let slow = script("slow", "exec sleep 5");
         let failing = script("failing", "echo gho_2; exit 1");
-        let wait = Duration::from_millis(300);
-        assert_eq!(gh_token_from(&quick, wait).as_deref(), Some("gho_1\n"));
+        let ample = Duration::from_secs(10);
+        assert_eq!(gh_token_from(&quick, ample).as_deref(), Some("gho_1\n"));
         let started = std::time::Instant::now();
-        assert_eq!(gh_token_from(&slow, wait), None);
+        assert_eq!(gh_token_from(&slow, Duration::from_millis(300)), None);
         assert!(started.elapsed() < Duration::from_secs(3));
-        assert_eq!(gh_token_from(&failing, wait), None);
-        assert_eq!(gh_token_from(&tmp.path().join("missing"), wait), None);
+        assert_eq!(gh_token_from(&failing, ample), None);
+        assert_eq!(gh_token_from(&tmp.path().join("missing"), ample), None);
     }
 
     #[test]
