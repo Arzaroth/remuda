@@ -101,19 +101,20 @@ fn login(store: &Store, p: &dyn Provider, name: &str) -> Result<Option<Login>> {
     }))
 }
 
-/// An owner written down before Claude logins were keyed on their
-/// organization names the bare account, which is its login while the account
-/// has only one.
-fn owner_login(store: &Store, p: &dyn Provider, account: &str) -> Result<Option<String>> {
-    let mut held = store.list(p.id())?.into_iter().filter(|e| {
-        e.verified
-            && (e.meta.account_id == account
-                || selvedge::accounts::claude_account(&e.meta.account_id) == account)
-    });
-    Ok(match (held.next(), held.next()) {
-        (Some(e), None) => Some(e.name),
-        _ => None,
-    })
+/// The stored logins that may hold `account`. An owner written down before
+/// Claude logins were keyed on their organization names the bare account,
+/// which every login of that account may hold.
+fn owner_logins(store: &Store, p: &dyn Provider, account: &str) -> Result<Vec<String>> {
+    Ok(store
+        .list(p.id())?
+        .into_iter()
+        .filter(|e| {
+            e.verified
+                && (e.meta.account_id == account
+                    || selvedge::accounts::claude_account(&e.meta.account_id) == account)
+        })
+        .map(|e| e.name)
+        .collect())
 }
 
 fn said(event: &str, text: String) -> Value {
@@ -178,7 +179,10 @@ fn before(
             if here.is_some_and(|l| l.account == owner) {
                 return Ok(None);
             }
-            let whose = owner_login(store, p, &owner)?.unwrap_or_else(|| owner.clone());
+            let whose = match owner_logins(store, p, &owner)?.as_slice() {
+                [one] => one.clone(),
+                _ => owner.clone(),
+            };
             return Ok(Some(said(
                 EVENT,
                 format!(
@@ -194,15 +198,33 @@ fn before(
             save(store, &ledger);
             return Ok(None);
         }
-        let Some(to) = owner_login(store, p, &owner)? else {
-            save(store, &ledger);
-            return Ok(Some(said(
-                EVENT,
-                format!(
-                    "remuda: this artifact was published by account {owner}, which no one stored login holds, and {} is signed in now: the call is likely refused.",
-                    current.name
-                ),
-            )));
+        let to = match owner_logins(store, p, &owner)?.as_slice() {
+            [one] => one.clone(),
+            [] => {
+                save(store, &ledger);
+                return Ok(Some(said(
+                    EVENT,
+                    format!(
+                        "remuda: this artifact was published by account {owner}, which remuda does not store, and {} is signed in now: the call is likely refused.",
+                        current.name
+                    ),
+                )));
+            }
+            several if several.contains(&current.name) => {
+                save(store, &ledger);
+                return Ok(None);
+            }
+            several => {
+                save(store, &ledger);
+                return Ok(Some(said(
+                    EVENT,
+                    format!(
+                        "remuda: this artifact was published by account {owner}, which {} each hold in a different organization, and remuda cannot tell which one published it; {} is signed in now, and the call is likely refused if it is not that one.",
+                        several.join(" and "),
+                        current.name
+                    ),
+                )));
+            }
         };
         let busy = ledger.sessions.iter().any(|(id, s)| {
             *id != input.session_id && s.restore.as_ref().is_some_and(|r| r.on == current.name)
@@ -450,56 +472,52 @@ mod tests {
         e
     }
 
+    fn store_login(e: &Env, name: &str, account_id: &str, oauth_account: Value) {
+        let mut id = identity("u-x");
+        id.account_id = account_id.into();
+        id.oauth_account = Some(oauth_account);
+        let creds = oauth(&format!("a-{name}"), &format!("r-{name}"), HOUR);
+        e.store
+            .save(&crate::store::Entry::new("claude", name, creds, id, 1))
+            .unwrap();
+    }
+
     #[test]
     fn an_owner_written_down_by_account_alone_is_its_only_login() {
         let e = two();
-        assert_eq!(
-            owner_login(&e.store, &e.claude, "u-work")
-                .unwrap()
-                .as_deref(),
-            Some("work")
-        );
-        let mut team = identity("u-work");
-        team.account_id = "u-work__o-team".into();
-        let creds = oauth("a-team", "r-team", HOUR);
-        e.store
-            .save(&crate::store::Entry::new("claude", "team", creds, team, 1))
-            .unwrap();
-        assert_eq!(owner_login(&e.store, &e.claude, "u-work").unwrap(), None);
-        let mut solo = identity("u-solo");
-        solo.account_id = "u-solo".into();
-        solo.oauth_account = Some(json!({"accountUuid": "u-solo"}));
-        let creds = oauth("a-solo", "r-solo", HOUR);
-        e.store
-            .save(&crate::store::Entry::new("claude", "solo", creds, solo, 1))
-            .unwrap();
+        let owners = |account: &str| owner_logins(&e.store, &e.claude, account).unwrap();
+        assert_eq!(owners("u-work"), ["work"]);
+        store_login(&e, "team", "u-work__o-team", account("u-work"));
+        assert_eq!(owners("u-work"), ["team", "work"]);
+        assert_eq!(owners("u-work__o-team"), ["team"]);
+
+        store_login(&e, "solo", "u-solo", json!({"accountUuid": "u-solo"}));
         let stored = e.store.get("claude", "solo").unwrap().unwrap();
         assert_eq!(stored.meta.account_id, "u-solo");
-        assert_eq!(
-            owner_login(&e.store, &e.claude, "u-solo")
-                .unwrap()
-                .as_deref(),
-            Some("solo")
-        );
-        let mut team = identity("u-solo");
-        team.account_id = "u-solo__o-team".into();
-        let creds = oauth("a-solo-team", "r-solo-team", HOUR);
-        e.store
-            .save(&crate::store::Entry::new(
-                "claude",
-                "solo-team",
-                creds,
-                team,
-                1,
-            ))
-            .unwrap();
-        assert_eq!(owner_login(&e.store, &e.claude, "u-solo").unwrap(), None);
-        assert_eq!(
-            owner_login(&e.store, &e.claude, "u-work__o-team")
-                .unwrap()
-                .as_deref(),
-            Some("team")
-        );
+        assert_eq!(owners("u-solo"), ["solo"]);
+        store_login(&e, "solo-team", "u-solo__o-team", account("u-solo"));
+        assert_eq!(owners("u-solo"), ["solo", "solo-team"]);
+        assert!(owners("u-nobody").is_empty());
+    }
+
+    #[test]
+    fn an_owner_two_logins_may_be_is_named_and_not_switched_to() {
+        let e = two();
+        store_login(&e, "team", "u-work__o-team", account("u-work"));
+        let mut ledger = load(&e.store);
+        ledger.owners.insert("Abc".into(), "u-work".into());
+        save(&e.store, &ledger);
+        let call = json!({"url": "https://claude.ai/artifact/Abc"});
+
+        let said = run(&e, &event("PreToolUse", "s1", call.clone(), Value::Null));
+        assert_eq!(active(&e), "perso");
+        let said = context(&said);
+        assert!(said.contains("team and work"), "{said}");
+        assert!(said.contains("cannot tell which"), "{said}");
+
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        assert!(run(&e, &event("PreToolUse", "s2", call, Value::Null)).is_none());
+        assert_eq!(active(&e), "work");
     }
 
     fn run(e: &Env, raw: &str) -> Option<Value> {
