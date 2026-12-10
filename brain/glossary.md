@@ -52,8 +52,8 @@ restore sign-in that turned out to be another account.
 **Sidecar**: `<name>.meta.json` beside a credential: account id, email, capture
 time, label, and for Claude the `oauthAccount` block.
 
-**Account id**: the stable identity of a login. Claude's `accountUuid`, Codex's
-seat. Tokens rotate; this does not.
+**Account id**: the stable identity of a login. Claude's `accountUuid` in one
+organization (`<accountUuid>__<organizationUuid>`), Codex's seat. Tokens rotate; this does not.
 
 **Pending login**: a sign-in the browser has been sent to and that has not
 finished (`provider::PendingLogin`). Claude's finishes with a callback or a

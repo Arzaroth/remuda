@@ -101,12 +101,20 @@ fn login(store: &Store, p: &dyn Provider, name: &str) -> Result<Option<Login>> {
     }))
 }
 
-fn owner_login(store: &Store, p: &dyn Provider, account: &str) -> Result<Option<String>> {
+/// The stored logins that may hold `account`. An owner written down before
+/// Claude logins were keyed on their organization names the bare account,
+/// which every login of that account may hold.
+fn owner_logins(store: &Store, p: &dyn Provider, account: &str) -> Result<Vec<String>> {
     Ok(store
         .list(p.id())?
         .into_iter()
-        .find(|e| e.verified && e.meta.account_id == account)
-        .map(|e| e.name))
+        .filter(|e| {
+            e.verified
+                && (e.meta.account_id == account
+                    || selvedge::accounts::claude_account(&e.meta.account_id) == account)
+        })
+        .map(|e| e.name)
+        .collect())
 }
 
 fn said(event: &str, text: String) -> Value {
@@ -165,13 +173,17 @@ fn before(
             save(store, &ledger);
             return Ok(None);
         };
+        let owns = |owners: &[String], l: &Login| l.account == owner || owners.contains(&l.name);
         if let Seat::Run(name) = seat {
             save(store, &ledger);
-            let here = login(store, p, name)?;
-            if here.is_some_and(|l| l.account == owner) {
+            let owners = owner_logins(store, p, &owner)?;
+            if login(store, p, name)?.is_some_and(|l| owns(&owners, &l)) {
                 return Ok(None);
             }
-            let whose = owner_login(store, p, &owner)?.unwrap_or_else(|| owner.clone());
+            let whose = match owners.as_slice() {
+                [one] => one.clone(),
+                _ => owner.clone(),
+            };
             return Ok(Some(said(
                 EVENT,
                 format!(
@@ -183,19 +195,34 @@ fn before(
             save(store, &ledger);
             return Ok(None);
         };
-        if current.account == owner {
+        let owners = owner_logins(store, p, &owner)?;
+        if owns(&owners, &current) {
             save(store, &ledger);
             return Ok(None);
         }
-        let Some(to) = owner_login(store, p, &owner)? else {
-            save(store, &ledger);
-            return Ok(Some(said(
-                EVENT,
-                format!(
-                    "remuda: this artifact was published by account {owner}, which remuda does not store, and {} is signed in now: the call is likely refused.",
-                    current.name
-                ),
-            )));
+        let to = match owners.as_slice() {
+            [one] => one.clone(),
+            [] => {
+                save(store, &ledger);
+                return Ok(Some(said(
+                    EVENT,
+                    format!(
+                        "remuda: this artifact was published by account {owner}, which remuda does not store, and {} is signed in now: the call is likely refused.",
+                        current.name
+                    ),
+                )));
+            }
+            several => {
+                save(store, &ledger);
+                return Ok(Some(said(
+                    EVENT,
+                    format!(
+                        "remuda: this artifact was published by account {owner}, which {} each hold in a different organization, and remuda cannot tell which one published it; {} is signed in now, and the call is likely refused if it is not that one.",
+                        several.join(" and "),
+                        current.name
+                    ),
+                )));
+            }
         };
         let busy = ledger.sessions.iter().any(|(id, s)| {
             *id != input.session_id && s.restore.as_ref().is_some_and(|r| r.on == current.name)
@@ -422,7 +449,10 @@ mod tests {
 
     fn on(e: &Env, name: &str) {
         let entry = e.store.get("claude", name).unwrap().unwrap();
-        e.sign_in(entry.creds, account(&entry.meta.account_id));
+        e.sign_in(
+            entry.creds,
+            account(selvedge::accounts::claude_account(&entry.meta.account_id)),
+        );
     }
 
     fn active(e: &Env) -> String {
@@ -438,6 +468,54 @@ mod tests {
         e.stored("perso", "u-perso", HOUR);
         on(&e, "perso");
         e
+    }
+
+    fn store_login(e: &Env, name: &str, account_id: &str, oauth_account: Value) {
+        let mut id = identity("u-x");
+        id.account_id = account_id.into();
+        id.oauth_account = Some(oauth_account);
+        let creds = oauth(&format!("a-{name}"), &format!("r-{name}"), HOUR);
+        e.store
+            .save(&crate::store::Entry::new("claude", name, creds, id, 1))
+            .unwrap();
+    }
+
+    #[test]
+    fn an_owner_written_down_by_account_alone_is_its_only_login() {
+        let e = two();
+        let owners = |account: &str| owner_logins(&e.store, &e.claude, account).unwrap();
+        assert_eq!(owners("u-work"), ["work"]);
+        store_login(&e, "team", "u-work__o-team", account("u-work"));
+        assert_eq!(owners("u-work"), ["team", "work"]);
+        assert_eq!(owners("u-work__o-team"), ["team"]);
+
+        store_login(&e, "solo", "u-solo", json!({"accountUuid": "u-solo"}));
+        let stored = e.store.get("claude", "solo").unwrap().unwrap();
+        assert_eq!(stored.meta.account_id, "u-solo");
+        assert_eq!(owners("u-solo"), ["solo"]);
+        store_login(&e, "solo-team", "u-solo__o-team", account("u-solo"));
+        assert_eq!(owners("u-solo"), ["solo", "solo-team"]);
+        assert!(owners("u-nobody").is_empty());
+    }
+
+    #[test]
+    fn an_owner_two_logins_may_be_is_named_and_not_switched_to() {
+        let e = two();
+        store_login(&e, "team", "u-work__o-team", account("u-work"));
+        let mut ledger = load(&e.store);
+        ledger.owners.insert("Abc".into(), "u-work".into());
+        save(&e.store, &ledger);
+        let call = json!({"url": "https://claude.ai/artifact/Abc"});
+
+        let said = run(&e, &event("PreToolUse", "s1", call.clone(), Value::Null));
+        assert_eq!(active(&e), "perso");
+        let said = context(&said);
+        assert!(said.contains("team and work"), "{said}");
+        assert!(said.contains("cannot tell which"), "{said}");
+
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        assert!(run(&e, &event("PreToolUse", "s2", call, Value::Null)).is_none());
+        assert_eq!(active(&e), "work");
     }
 
     fn run(e: &Env, raw: &str) -> Option<Value> {
@@ -672,6 +750,61 @@ mod tests {
         .unwrap();
         assert_eq!(active(&e), "perso");
         assert!(context(&said).contains("perso published"), "{said:?}");
+    }
+
+    #[test]
+    fn a_bare_owner_is_the_login_it_matches_once_it_is_in_use() {
+        let e = two();
+        let mut ledger = load(&e.store);
+        ledger.owners.insert("Abc".into(), "u-work".into());
+        save(&e.store, &ledger);
+        let call = json!({"url": "https://claude.ai/artifact/Abc"});
+
+        let said = hook(
+            &e.store,
+            &e.claude,
+            Seat::Run("work"),
+            &event("PreToolUse", "s1", call.clone(), Value::Null),
+            &|| panic!(),
+            &|| panic!(),
+        )
+        .unwrap();
+        assert!(said.is_none(), "{said:?}");
+
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        assert!(run(&e, &event("PreToolUse", "s2", call, Value::Null)).is_none());
+        assert!(load(&e.store).sessions["s2"].restore.is_none());
+        let by_hook = crate::logbook::read(&e.store)
+            .into_iter()
+            .filter(|ev| ev.by == Some(By::Hook))
+            .count();
+        assert_eq!(by_hook, 0);
+    }
+
+    #[test]
+    fn the_live_login_healed_before_the_call_is_among_a_bare_owner_s_logins() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("u-work"))
+            .create();
+        let e = env(&server.url());
+        e.stored("work", "u-work", HOUR);
+        e.stored("perso", "u-perso", HOUR);
+        store_login(&e, "team", "u-work__o-team", account("u-work"));
+        on(&e, "work");
+        let meta = e.store.root().join("claude/work.meta.json");
+        let mut torn = crate::fsx::read_json(&meta).unwrap().unwrap();
+        torn["credsDigest"] = json!("0".repeat(64));
+        crate::fsx::write_json(&meta, &torn).unwrap();
+        assert!(!e.store.get("claude", "work").unwrap().unwrap().verified);
+        let mut ledger = load(&e.store);
+        ledger.owners.insert("Abc".into(), "u-work".into());
+        save(&e.store, &ledger);
+
+        let call = json!({"url": "https://claude.ai/artifact/Abc"});
+        assert!(run(&e, &event("PreToolUse", "s1", call, Value::Null)).is_none());
+        assert_eq!(active(&e), "work");
     }
 
     #[test]

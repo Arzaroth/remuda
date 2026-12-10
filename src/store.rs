@@ -73,6 +73,21 @@ pub(crate) fn digest(text: &str) -> String {
         .collect()
 }
 
+/// The id a Claude sidecar written before logins were keyed on their
+/// organization has to move to, read from its own `oauthAccount`.
+fn rekeyed(provider: &str, meta: &Meta) -> Option<String> {
+    if provider != "claude" {
+        return None;
+    }
+    let account = meta.oauth_account.as_ref()?;
+    let uuid = account.get("accountUuid")?.as_str()?;
+    let id = selvedge::accounts::claude(
+        uuid,
+        account.get("organizationUuid").and_then(Value::as_str),
+    );
+    (meta.account_id == uuid && id != meta.account_id).then_some(id)
+}
+
 pub fn validate_name(name: &str) -> Result<()> {
     let ok = !name.is_empty()
         && !name.starts_with('.')
@@ -128,8 +143,11 @@ impl Store {
             .with_context(|| format!("{} is not valid JSON", path.display()))?;
         let meta = read_json(&self.meta_path(provider, name))?
             .with_context(|| format!("{provider}/{name} has no {name}.meta.json"))?;
-        let meta: Meta = serde_json::from_value(meta)
+        let mut meta: Meta = serde_json::from_value(meta)
             .with_context(|| format!("{provider}/{name}.meta.json is malformed"))?;
+        if let Some(id) = rekeyed(provider, &meta) {
+            meta.account_id = id;
+        }
         let verified = meta
             .creds_digest
             .as_ref()
@@ -201,6 +219,26 @@ impl Store {
         }
         write_private(&creds_path, creds)?;
         write_json(&meta_path, meta)
+    }
+
+    /// Writes the id [`Store::get`] reads an older Claude sidecar under into
+    /// the sidecar itself, for TokenGauge, which reads the file. Only the
+    /// sidecar changes, so its digest still holds.
+    pub fn rekey(&self, provider: &str) -> Result<()> {
+        for entry in self.list(provider)? {
+            let path = self.meta_path(provider, &entry.name);
+            let Some(mut meta) = read_json(&path)? else {
+                continue;
+            };
+            let Some(stored) = meta.get("accountId").and_then(Value::as_str) else {
+                continue;
+            };
+            if entry.verified && stored != entry.meta.account_id {
+                meta["accountId"] = Value::String(entry.meta.account_id.clone());
+                write_json(&path, &meta)?;
+            }
+        }
+        Ok(())
     }
 
     /// An entry's credential file as it is, and its sidecar.
@@ -299,6 +337,84 @@ mod tests {
             },
             1,
         )
+    }
+
+    fn before_organizations(tmp: &Path, store: &Store, provider: &str) -> Value {
+        let mut old = entry("work", "u-1");
+        old.provider = provider.into();
+        old.meta.oauth_account = Some(json!({"accountUuid": "u-1", "organizationUuid": "o-team"}));
+        store.save(&old).unwrap();
+        read_json(&tmp.join(provider).join("work.meta.json"))
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_claude_sidecar_keyed_before_organizations_is_read_and_rewritten_under_its_organization() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path());
+        let before = before_organizations(tmp.path(), &store, "claude");
+        let meta_path = tmp.path().join("claude/work.meta.json");
+        let creds = fs::read(tmp.path().join("claude/work.json")).unwrap();
+
+        let work = store.get("claude", "work").unwrap().unwrap();
+        assert_eq!(work.meta.account_id, "u-1__o-team");
+        assert_eq!(read_json(&meta_path).unwrap().unwrap(), before);
+
+        store.rekey("claude").unwrap();
+        let mut after = before.clone();
+        after["accountId"] = json!("u-1__o-team");
+        assert_eq!(read_json(&meta_path).unwrap().unwrap(), after);
+        assert_eq!(
+            fs::read(tmp.path().join("claude/work.json")).unwrap(),
+            creds
+        );
+        assert!(store.get("claude", "work").unwrap().unwrap().verified);
+    }
+
+    #[test]
+    fn only_a_claude_sidecar_naming_its_organization_is_rekeyed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path());
+        let before = before_organizations(tmp.path(), &store, "codex");
+        store.rekey("codex").unwrap();
+        assert_eq!(
+            store.get("codex", "work").unwrap().unwrap().meta.account_id,
+            "u-1"
+        );
+        assert_eq!(
+            read_json(&tmp.path().join("codex/work.meta.json"))
+                .unwrap()
+                .unwrap(),
+            before
+        );
+
+        store.save(&entry("perso", "u-2")).unwrap();
+        store.rekey("claude").unwrap();
+        assert_eq!(
+            store
+                .get("claude", "perso")
+                .unwrap()
+                .unwrap()
+                .meta
+                .account_id,
+            "u-2"
+        );
+    }
+
+    #[test]
+    fn a_sidecar_whose_tokens_are_not_its_own_keeps_its_id_on_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path());
+        let before = before_organizations(tmp.path(), &store, "claude");
+        fs::write(tmp.path().join("claude/work.json"), "{}\n").unwrap();
+        store.rekey("claude").unwrap();
+        assert_eq!(
+            read_json(&tmp.path().join("claude/work.meta.json"))
+                .unwrap()
+                .unwrap(),
+            before
+        );
     }
 
     #[test]

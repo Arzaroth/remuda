@@ -1132,7 +1132,7 @@ mod tests {
         let row = &v["credentials"][0];
         assert_eq!(row["provider"], "claude");
         assert_eq!(row["name"], "work");
-        assert_eq!(row["accountId"], "u-work");
+        assert_eq!(row["accountId"], crate::ops::testing::id("u-work"));
         assert_eq!(row["plan"], "max");
         assert_eq!(row["active"], true);
         assert!(row["expiresAt"].is_i64());
@@ -1206,6 +1206,44 @@ mod tests {
     }
 
     #[test]
+    fn the_same_account_on_another_team_is_another_login() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(
+                json!({"account": {"uuid": "u-perso", "email": "u-perso@example.com"},
+                       "organization": {"uuid": "o-team", "organization_type": "claude_team"}})
+                .to_string(),
+            )
+            .create();
+        let e = env(&server.url());
+        e.stored("perso", "u-perso", HOUR);
+        let mut team = account("u-perso");
+        team["organizationUuid"] = json!("o-team");
+        e.sign_in(oauth("new", "new", HOUR), team);
+
+        let unstored = LiveState::Unstored { email: None };
+        import(
+            &e.store,
+            &e.claude,
+            &unstored,
+            "team",
+            false,
+            &mut Vec::new(),
+        )
+        .unwrap();
+
+        let ids: Vec<String> = e
+            .store
+            .list("claude")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.meta.account_id)
+            .collect();
+        assert_eq!(ids, ["u-perso__o-1", "u-perso__o-team"]);
+    }
+
+    #[test]
     fn import_needs_a_signed_in_cli_that_says_who_it_is() {
         let e = env(&OFFLINE);
         let run = |state: LiveState| {
@@ -1239,7 +1277,7 @@ mod tests {
         )
         .unwrap();
         let stored = e.store.get("claude", "work").unwrap().unwrap();
-        assert_eq!(stored.meta.account_id, "u-real");
+        assert_eq!(stored.meta.account_id, crate::ops::testing::id("u-real"));
         assert_eq!(stored.meta.oauth_account.unwrap()["accountUuid"], "u-real");
     }
 
@@ -1973,7 +2011,7 @@ mod tests {
             .unwrap();
             assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-login"));
             let stored = e.store.get("claude", "work").unwrap().unwrap();
-            assert_eq!(stored.meta.account_id, uuid);
+            assert_eq!(stored.meta.account_id, crate::ops::testing::id(uuid));
             stored.meta.label
         };
         assert_eq!(again("u-work").as_deref(), Some("day job"));

@@ -2473,7 +2473,7 @@ mod tests {
         let export = json!({
             "schemaVersion": 1, "generatedAt": 5, "currency": "USD",
             "rows": [{"date": "2026-10-30", "provider": "claude", "model": "claude-x",
-                      "login": selvedge::usage::account_digest("u-work"), "source": "cli",
+                      "login": selvedge::usage::account_digest(&crate::ops::testing::id("u-work")), "source": "cli",
                       "tokens": {"o": 3}, "usd": {"input": 0.0, "output": 1.5, "cacheWrite": 0.0, "cacheRead": 0.0}}],
         });
         let app = app_with_tokengauge(
@@ -2485,7 +2485,7 @@ mod tests {
 
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["export"]["rows"][0]["usd"]["output"], 1.5);
-        let digest = selvedge::usage::account_digest("u-work");
+        let digest = selvedge::usage::account_digest(&crate::ops::testing::id("u-work"));
         assert_eq!(body["logins"][&digest]["name"], "work");
         assert_eq!(body["logins"][&digest]["provider"], "claude");
     }
@@ -2494,7 +2494,7 @@ mod tests {
     fn the_value_is_each_login_s_weeks_against_its_spend() {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
-        let digest = selvedge::usage::account_digest("u-work");
+        let digest = selvedge::usage::account_digest(&crate::ops::testing::id("u-work"));
         let export = json!({
             "schemaVersion": 1, "generatedAt": crate::fsx::now_ms(), "currency": "USD", "coversFrom": "2026-01-01",
             "rows": [{"date": "2026-10-06", "provider": "claude", "model": "claude-x",
@@ -2532,7 +2532,7 @@ mod tests {
         let export = json!({
             "schemaVersion": 1, "generatedAt": crate::fsx::now_ms(), "currency": "USD", "coversFrom": "2026-01-01",
             "rows": [{"date": "2026-10-06", "provider": "claude", "model": "claude-x",
-                      "login": selvedge::usage::account_digest("u-work"), "source": "cli",
+                      "login": selvedge::usage::account_digest(&crate::ops::testing::id("u-work")), "source": "cli",
                       "tokens": {"o": 3}, "usd": {"input": 0.0, "output": 20.0, "cacheWrite": 0.0, "cacheRead": 0.0}}],
         });
         std::fs::write(
@@ -2583,9 +2583,13 @@ mod tests {
         let gone = &body["logins"][selvedge::usage::account_digest("u-gone")];
         assert_eq!(gone["name"], "Axeo");
         assert_eq!(gone["removed"], true);
-        let work = &body["logins"][selvedge::usage::account_digest("u-work")];
+        let work =
+            &body["logins"][selvedge::usage::account_digest(&crate::ops::testing::id("u-work"))];
         assert_eq!(work["name"], "work");
         assert!(work.get("removed").is_none());
+        let before_organizations = &body["logins"][selvedge::usage::account_digest("u-work")];
+        assert_eq!(before_organizations["name"], "work");
+        assert!(before_organizations.get("removed").is_none());
     }
 
     #[test]
@@ -2743,7 +2747,7 @@ mod tests {
 
         assert_eq!(
             backend.whose(&claude, &work.creds),
-            Some(("u-work".to_owned(), "work".to_owned()))
+            Some((crate::ops::testing::id("u-work"), "work".to_owned()))
         );
         assert_eq!(
             backend.whose(&claude, &oauth("a-other", "r-other", HOUR)),
@@ -3138,7 +3142,15 @@ mod tests {
     fn a_login_without_an_organization_spends_nothing() {
         let mut server = mockito::Server::new();
         let e = env(&server.url());
-        e.stored("work", "u-work", HOUR);
+        let mut identity = crate::ops::testing::identity("u-work");
+        identity.account_id = "u-work".into();
+        identity.oauth_account = Some(json!({"accountUuid": "u-work"}));
+        let creds = crate::ops::testing::oauth("a-work", "r-work", HOUR);
+        e.store
+            .save(&crate::store::Entry::new(
+                "claude", "work", creds, identity, 1,
+            ))
+            .unwrap();
         let asked = server.mock("GET", mockito::Matcher::Any).expect(0).create();
         let spent = server
             .mock("POST", mockito::Matcher::Any)

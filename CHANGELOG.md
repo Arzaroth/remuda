@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A Claude account on a personal plan that also holds a seat on a Team is two
+  logins. remuda told logins apart by account alone, so signing in to the
+  second filed it as the first. A Claude login's `accountId` in the store is
+  now its account and organization (`<accountUuid>__<organizationUuid>`), and
+  logins stored before are moved to it on the next command that syncs.
+  TokenGauge needs its matching release to tell the two apart; an older one
+  finds the login a CLI is on by its tokens only.
+
 ## [0.44.2] - 2026-12-06
 
 0.44.1 was tagged but never published: its Arch package's tests failed in a

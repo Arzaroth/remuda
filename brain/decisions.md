@@ -30,6 +30,17 @@ switch away (`--discard` overrides). `import` asks the same question before
 storing, and trusts the files offline only while nothing is stored to collide
 with.
 
+## A Claude login is an account in an organization
+
+One Claude account can hold a personal plan and a seat on a Team, each its own
+organization with its own tokens, plan and limits, and `oauthAccount` names
+the same `accountUuid` for both. Keying on it filed the second sign-in as the
+first, so the two shared one entry and TokenGauge one meter. The id is
+`<accountUuid>__<organizationUuid>`, derived in selvedge so TokenGauge finds
+the live login the same way. Older sidecars move to it on the next sync, and
+the usage page still names a login by its bare `accountUuid`'s digest, which
+TokenGauge recorded before.
+
 ## A Codex account is a seat, not a workspace
 
 `auth.json`'s `tokens.account_id` is the ChatGPT workspace, which every seat of

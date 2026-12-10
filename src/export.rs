@@ -832,7 +832,7 @@ mod tests {
         assert_eq!(carried.meta, meta);
         assert_eq!(bundle.sign_in.len(), 1);
         assert_eq!(bundle.sign_in[0].qualified(), "claude/work");
-        assert_eq!(bundle.sign_in[0].account_id, "u-1");
+        assert_eq!(bundle.sign_in[0].account_id, crate::ops::testing::id("u-1"));
         let json = serde_json::to_string(&bundle.sign_in).unwrap();
         assert!(!json.contains("r-work"), "{json}");
         assert!(bundle.config.is_none() && bundle.proxy.is_none());

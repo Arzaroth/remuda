@@ -39,7 +39,10 @@ contract below, for its readers of those providers. Claude's holds only
 The sidecar (`store::Meta`, camelCase): `accountId`, `email`, `capturedAt`
 (ms), optional `label`, `credsDigest`, and for Claude `oauthAccount`, the block restored into
 `.claude.json` on a switch, whose tiers say which Team seat a login holds
-([team seats](../features/team-seats.md)). `accountId` is Claude's `accountUuid`, and for
+([team seats](../features/team-seats.md)). `accountId` is Claude's `accountUuid` and
+`organizationUuid` joined with `__` (`selvedge::accounts::claude`; a sidecar
+written before that keeps the bare `accountUuid` until `Store::get` reads it
+under the joined id and `ops::heal`'s `Store::rekey` writes that into it), and for
 Codex the seat (`chatgpt_account_user_id`), not the workspace id in
 `auth.json`. For Grok it is the access token's `sub`, for Kimi the `user_id`
 kimi.com's `/me` answers, for Cursor the user id in the token's `sub`, and for

@@ -78,6 +78,7 @@ struct TokenResponse {
     refresh_token_expires_in: Option<i64>,
     scope: Option<String>,
     account: Option<TokenAccount>,
+    organization: Option<TokenAccount>,
 }
 
 #[derive(Deserialize)]
@@ -106,7 +107,7 @@ fn apply_tokens(oauth: &mut Map<String, Value>, t: &TokenResponse) {
     }
 }
 
-/// Refreshes in place and returns the account uuid the token endpoint reports.
+/// Refreshes in place and returns the account id the token endpoint reports.
 fn refresh(api: &Api, oauth: &mut Map<String, Value>) -> Result<Option<String>> {
     let refresh_token = oauth
         .get("refreshToken")
@@ -132,7 +133,9 @@ fn refresh(api: &Api, oauth: &mut Map<String, Value>) -> Result<Option<String>> 
     }
     let t = post_token(api, &body)?;
     apply_tokens(oauth, &t);
-    Ok(t.account.map(|a| a.uuid))
+    Ok(t.account.map(|a| {
+        selvedge::accounts::claude(&a.uuid, t.organization.as_ref().map(|o| o.uuid.as_str()))
+    }))
 }
 
 fn profile(api: &Api, access_token: &str) -> Result<Value> {
@@ -456,7 +459,10 @@ fn identity_of(oauth_account: Value) -> Result<Identity> {
             .map(str::to_owned)
     };
     Ok(Identity {
-        account_id: field("accountUuid").context("oauthAccount has no accountUuid")?,
+        account_id: selvedge::accounts::claude(
+            &field("accountUuid").context("oauthAccount has no accountUuid")?,
+            field("organizationUuid").as_deref(),
+        ),
         email: field("emailAddress").unwrap_or_default(),
         oauth_account: Some(oauth_account),
     })
@@ -1050,7 +1056,7 @@ mod tests {
             done.contains(&format!("Location: {SIGNED_IN_URL}")),
             "{done}"
         );
-        assert_eq!(login.identity.account_id, "u-new");
+        assert_eq!(login.identity.account_id, "u-new__o-1");
         assert_eq!(login.creds[OAUTH_KEY]["refreshToken"], "r-new");
     }
 

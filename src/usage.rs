@@ -31,8 +31,10 @@ fn first_day(days: u32) -> String {
         .to_string()
 }
 
-/// Every stored login by the digest TokenGauge names it with, then each
-/// removed one by the last name the ledger wrote down for it.
+/// Every stored login by the digest TokenGauge names it with, then a Claude
+/// login by the digest of its bare account too, which named it before logins
+/// were keyed on their organization, then each removed one by the last name
+/// the ledger wrote down for it.
 pub fn logins(store: &Store, providers: &[&dyn Provider]) -> Value {
     let mut out = serde_json::Map::new();
     for p in providers {
@@ -40,6 +42,14 @@ pub fn logins(store: &Store, providers: &[&dyn Provider]) -> Value {
             out.insert(
                 account_digest(&entry.meta.account_id),
                 json!({"provider": p.id(), "name": entry.name, "label": entry.meta.label}),
+            );
+        }
+    }
+    for p in providers.iter().filter(|p| p.id() == "claude") {
+        for entry in store.list(p.id()).unwrap_or_default() {
+            let account = selvedge::accounts::claude_account(&entry.meta.account_id);
+            out.entry(account_digest(account)).or_insert_with(
+                || json!({"provider": p.id(), "name": entry.name, "label": entry.meta.label}),
             );
         }
     }
