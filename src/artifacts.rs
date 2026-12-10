@@ -468,10 +468,13 @@ mod tests {
         assert_eq!(owner_login(&e.store, &e.claude, "u-work").unwrap(), None);
         let mut solo = identity("u-solo");
         solo.account_id = "u-solo".into();
+        solo.oauth_account = Some(json!({"accountUuid": "u-solo"}));
         let creds = oauth("a-solo", "r-solo", HOUR);
         e.store
             .save(&crate::store::Entry::new("claude", "solo", creds, solo, 1))
             .unwrap();
+        let stored = e.store.get("claude", "solo").unwrap().unwrap();
+        assert_eq!(stored.meta.account_id, "u-solo");
         assert_eq!(
             owner_login(&e.store, &e.claude, "u-solo")
                 .unwrap()
