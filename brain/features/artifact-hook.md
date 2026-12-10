@@ -43,8 +43,9 @@ learnt the first time its account lists it.
 ## A call
 
 **PreToolUse.** The call's artifact is its `url`, else the session's file for
-its `file_path`. With no owner on record, or the owner's account live, nothing
-happens. Otherwise the stored login of that account (verified, matched by
+its `file_path`. With no owner on record, or a login the owner may be live
+(`owner_logins`), nothing happens; a `remuda run` session on such a login hears
+nothing either. Otherwise the stored login of that account (verified, matched by
 `accountId`; an owner recorded under a bare `accountUuid`, before logins
 were keyed on their organization, matches each login of that account,
 `owner_logins`) is switched to through `ops::switch_when`, by `By::Hook`, which the
@@ -52,8 +53,7 @@ log shows as `[artifact hook]`, and the restore is noted. Consecutive calls
 keep the first `back`, so a run of calls returns to the login before the
 first; a restore whose `on` is no longer live was left by a call that never
 returned, and the live login becomes `back` instead. An owner several logins
-may be is never switched to: the hook names them, unless the live login is one
-of them, when it says nothing. The hook says what it did as `additionalContext`, so the session knows.
+may be is never switched to: the hook names them. The hook says what it did as `additionalContext`, so the session knows.
 
 When another session's call is on the login this one must leave (its restore
 has `on` equal to the live login), the hook waits, unlocked, for up to 30

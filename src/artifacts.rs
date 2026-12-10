@@ -173,13 +173,14 @@ fn before(
             save(store, &ledger);
             return Ok(None);
         };
+        let owners = owner_logins(store, p, &owner)?;
+        let owns = |login: &Login| login.account == owner || owners.contains(&login.name);
         if let Seat::Run(name) = seat {
             save(store, &ledger);
-            let here = login(store, p, name)?;
-            if here.is_some_and(|l| l.account == owner) {
+            if login(store, p, name)?.is_some_and(|l| owns(&l)) {
                 return Ok(None);
             }
-            let whose = match owner_logins(store, p, &owner)?.as_slice() {
+            let whose = match owners.as_slice() {
                 [one] => one.clone(),
                 _ => owner.clone(),
             };
@@ -194,11 +195,11 @@ fn before(
             save(store, &ledger);
             return Ok(None);
         };
-        if current.account == owner {
+        if owns(&current) {
             save(store, &ledger);
             return Ok(None);
         }
-        let to = match owner_logins(store, p, &owner)?.as_slice() {
+        let to = match owners.as_slice() {
             [one] => one.clone(),
             [] => {
                 save(store, &ledger);
@@ -209,10 +210,6 @@ fn before(
                         current.name
                     ),
                 )));
-            }
-            several if several.contains(&current.name) => {
-                save(store, &ledger);
-                return Ok(None);
             }
             several => {
                 save(store, &ledger);
@@ -752,6 +749,35 @@ mod tests {
         .unwrap();
         assert_eq!(active(&e), "perso");
         assert!(context(&said).contains("perso published"), "{said:?}");
+    }
+
+    #[test]
+    fn a_bare_owner_is_the_login_it_matches_once_it_is_in_use() {
+        let e = two();
+        let mut ledger = load(&e.store);
+        ledger.owners.insert("Abc".into(), "u-work".into());
+        save(&e.store, &ledger);
+        let call = json!({"url": "https://claude.ai/artifact/Abc"});
+
+        let said = hook(
+            &e.store,
+            &e.claude,
+            Seat::Run("work"),
+            &event("PreToolUse", "s1", call.clone(), Value::Null),
+            &|| panic!(),
+            &|| panic!(),
+        )
+        .unwrap();
+        assert!(said.is_none(), "{said:?}");
+
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        assert!(run(&e, &event("PreToolUse", "s2", call, Value::Null)).is_none());
+        assert!(load(&e.store).sessions["s2"].restore.is_none());
+        let by_hook = crate::logbook::read(&e.store)
+            .into_iter()
+            .filter(|ev| ev.by == Some(By::Hook))
+            .count();
+        assert_eq!(by_hook, 0);
     }
 
     #[test]
