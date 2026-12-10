@@ -493,9 +493,10 @@ deepseek/<name>.json      {"key": ...}
 minimax/<name>.json       {"key": ..., "region": "global" or "cn"}
 openrouter/<name>.json    {"key": ..., "management": ...}, management optional
 copilot/<name>.json       {"key": ...}, a GitHub token
-<cli>/<name>.meta.json    accountId, email, capturedAt, label, the
-                          credential's credsDigest, and Claude's
-                          oauthAccount block
+<cli>/<name>.meta.json    accountId (for Claude, the account and its
+                          organization: <accountUuid>__<organizationUuid>),
+                          email, capturedAt, label, the credential's
+                          credsDigest, and Claude's oauthAccount block
 .dirs.json                where the last interactive command found each
                           CLI's login, for the refresh timer
 .runs/<cli>/<name>/       a `remuda run` session's directory, until its
