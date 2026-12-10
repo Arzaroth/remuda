@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-10
+
 ### Fixed
 
 - A Claude account on a personal plan that also holds a seat on a Team is two
