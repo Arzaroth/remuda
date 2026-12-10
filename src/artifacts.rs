@@ -173,11 +173,11 @@ fn before(
             save(store, &ledger);
             return Ok(None);
         };
-        let owners = owner_logins(store, p, &owner)?;
-        let owns = |login: &Login| login.account == owner || owners.contains(&login.name);
+        let owns = |owners: &[String], l: &Login| l.account == owner || owners.contains(&l.name);
         if let Seat::Run(name) = seat {
             save(store, &ledger);
-            if login(store, p, name)?.is_some_and(|l| owns(&l)) {
+            let owners = owner_logins(store, p, &owner)?;
+            if login(store, p, name)?.is_some_and(|l| owns(&owners, &l)) {
                 return Ok(None);
             }
             let whose = match owners.as_slice() {
@@ -195,7 +195,8 @@ fn before(
             save(store, &ledger);
             return Ok(None);
         };
-        if owns(&current) {
+        let owners = owner_logins(store, p, &owner)?;
+        if owns(&owners, &current) {
             save(store, &ledger);
             return Ok(None);
         }
@@ -778,6 +779,32 @@ mod tests {
             .filter(|ev| ev.by == Some(By::Hook))
             .count();
         assert_eq!(by_hook, 0);
+    }
+
+    #[test]
+    fn the_live_login_healed_before_the_call_is_among_a_bare_owner_s_logins() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("u-work"))
+            .create();
+        let e = env(&server.url());
+        e.stored("work", "u-work", HOUR);
+        e.stored("perso", "u-perso", HOUR);
+        store_login(&e, "team", "u-work__o-team", account("u-work"));
+        on(&e, "work");
+        let meta = e.store.root().join("claude/work.meta.json");
+        let mut torn = crate::fsx::read_json(&meta).unwrap().unwrap();
+        torn["credsDigest"] = json!("0".repeat(64));
+        crate::fsx::write_json(&meta, &torn).unwrap();
+        assert!(!e.store.get("claude", "work").unwrap().unwrap().verified);
+        let mut ledger = load(&e.store);
+        ledger.owners.insert("Abc".into(), "u-work".into());
+        save(&e.store, &ledger);
+
+        let call = json!({"url": "https://claude.ai/artifact/Abc"});
+        assert!(run(&e, &event("PreToolUse", "s1", call, Value::Null)).is_none());
+        assert_eq!(active(&e), "work");
     }
 
     #[test]
