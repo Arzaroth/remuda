@@ -311,7 +311,8 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
     its models. A fitted rate below zero shows as zero.
   - Each rate has a standard error: the scatter of the fit once three
     intervals are spare, never less than what whole-percent readings allow
-    (a difference of two is off by up to a point). With fewer spare the
+    (each is off by up to half a point, and neighbouring intervals share
+    the reading between them). With fewer spare the
     row says "Early estimate"; when twice the error passes a quarter of
     the rate it shows that range as "Rough".
   - What it cannot see: a changing workload, use TokenGauge did not record,
