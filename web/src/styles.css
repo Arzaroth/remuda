@@ -614,7 +614,7 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .v-models caption { text-align: left; font-weight: 640; padding-bottom: 10px; }
 .v-models td:first-child { overflow-wrap: anywhere; min-width: 10ch; }
 .v-draw { display: flex; gap: 10px; align-items: center; justify-content: flex-end; white-space: nowrap; }
-.v-draw span { width: clamp(42px, 10vw, 130px); background: var(--track); height: 6px; border-radius: 3px; margin-right: auto; }
+.v-draw span { width: clamp(42px, 22cqw, 130px); background: var(--track); height: 6px; border-radius: 3px; }
 .v-draw i { display: block; height: 100%; background: var(--meter); border-radius: inherit; }
 .v-models .v-compact { display: none; }
 @container (max-width: 470px) {
@@ -633,7 +633,7 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .v-range input { width: 140px; accent-color: var(--ink); }
 .v-range output { min-width: 4ch; text-align: right; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .v-reset { color: var(--press); font-size: 13.5px; }
-.v-hidden { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
+.v-hidden, .v-note { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
 .u-gap { margin-top: 14px; }
 .u-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .u-detail-head h2 { margin: 0; }

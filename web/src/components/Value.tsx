@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { brand } from '../brand';
+import { plural } from '../format';
 import { money } from '../spend';
 import { now, store } from '../state';
 import { remember, remembered } from '../storage';
@@ -14,6 +15,7 @@ import {
   plans,
   weights,
   type Filters,
+  type ModelRate,
   type Order,
   type Plan,
   type ValueAnswer,
@@ -63,16 +65,26 @@ const ORDERS: [Order, string][] = [
 const weeksText = (n: number) => `${n} week${n === 1 ? '' : 's'}`;
 const names = (ps: Plan[]) => ps.map((p) => p.login).join(', ');
 
+const share = (points: number, digits = 3) => `${points.toLocaleString(undefined, { maximumSignificantDigits: digits })}%`;
+
+function rough(r: ModelRate): string | null {
+  if (r.perDollar == null) return null;
+  if (r.error == null) return 'Early estimate';
+  const spread = 2 * r.error;
+  if (spread <= 0.25 * r.perDollar) return null;
+  return `Rough: ${share(Math.max(0, r.perDollar - spread), 2)} to ${share(r.perDollar + spread, 2)}`;
+}
+
 function ModelValue(props: { weeks: Week[] }) {
   const rows = createMemo(() => modelRates(props.weeks));
   const rated = createMemo(() => rows().filter((r) => r.perDollar != null));
-  const reference = () => rated().length > 1 ? rated()[0] : null;
-  const largest = () => Math.max(...rated().map((r) => r.perDollar!));
+  const reference = () => (rated().length > 1 ? rated().find((r) => r.perDollar! > 0) : undefined);
+  const largest = () => Math.max(...rated().map((r) => r.perDollar!)) || 1;
   return (
     <div class="v-models">
       <Show
         when={rows().length}
-        fallback={<p class="v-hidden">Model estimates need hourly spend and matching shared weekly readings. None overlap in the weeks shown.</p>}
+        fallback={<p class="v-note">Model estimates need hourly spend and matching shared weekly readings. None overlap in the weeks shown.</p>}
       >
         <div class="v-scroll">
           <table class="u-table">
@@ -92,28 +104,24 @@ function ModelValue(props: { weeks: Week[] }) {
                   <tr>
                     <td>
                       {r.model}
-                      <small class="v-compact">{money(r.usd)} in {r.count} interval{r.count === 1 ? '' : 's'}</small>
-                      <Show when={r.perDollar && r.count < 5}><small>Early estimate</small></Show>
+                      <small class="v-compact">{money(r.usd)} in {plural(r.count, 'interval')}</small>
+                      <Show when={rough(r)}>{(note) => <small>{note()}</small>}</Show>
                     </td>
-                    <Show when={r.perDollar} fallback={<td class="u-note" colSpan={reference() ? 3 : 2}>Not enough data</td>}>
-                      {(rate) => (
-                        <>
-                          <td>
-                            <div class="v-draw">
-                              <span aria-hidden="true"><i style={{ width: `${100 * rate() / largest()}%` }} /></span>
-                              {rate().toLocaleString(undefined, { maximumSignificantDigits: 3 })}%
-                            </div>
-                          </td>
-                          <Show when={reference()}>
-                            {(ref) => <td>{r === ref() ? 'Baseline' : factor(rate() / ref().perDollar!)}</td>}
-                          </Show>
-                          <td>{money(1 / rate())}</td>
-                        </>
-                      )}
+                    <Show when={r.perDollar != null} fallback={<td class="u-note" colSpan={reference() ? 3 : 2}>Not enough data</td>}>
+                      <td>
+                        <div class="v-draw">
+                          <span aria-hidden="true"><i style={{ width: `${(100 * r.perDollar!) / largest()}%` }} /></span>
+                          {share(r.perDollar!)}
+                        </div>
+                      </td>
+                      <Show when={reference()}>
+                        {(ref) => <td>{r === ref() ? 'Baseline' : factor(r.perDollar! / ref().perDollar!)}</td>}
+                      </Show>
+                      <td>{r.perDollar! > 0 ? money(1 / r.perDollar!) : '-'}</td>
                     </Show>
                     <td class="v-spend">
                       {money(r.usd)}
-                      <small>{r.count} interval{r.count === 1 ? '' : 's'}</small>
+                      <small>{plural(r.count, 'interval')}</small>
                     </td>
                   </tr>
                 )}
@@ -121,13 +129,16 @@ function ModelValue(props: { weeks: Week[] }) {
             </tbody>
           </table>
         </div>
-        <p class="v-hidden">
-          Lower percentages mean $1 at API prices uses less of this login’s week.{' '}
-          <Show when={reference()}>×2 means twice the baseline’s weekly use for the same $1. </Show>
-          Workload and missed activity can affect estimates. Separate model limits are excluded.
-        </p>
-        <Show when={rows().some((r) => !r.perDollar)}>
-          <p class="v-hidden">A model needs at least two intervals with enough variation to separate its use from other models and rounding.</p>
+        <Show when={rated().length}>
+          <p class="v-note">
+            Lower percentages mean $1 at API prices uses less of this login's week.{' '}
+            <Show when={reference()}>×2 means twice the baseline's weekly use for the same $1. </Show>
+            Workload and activity the record missed move the estimates, and a plan or limit that changed between
+            weeks reads as a difference between the models used in them. Separate model limits are excluded.
+          </p>
+        </Show>
+        <Show when={rows().some((r) => r.perDollar == null)}>
+          <p class="v-note">A model needs two intervals, and enough spend of its own, apart from the models it runs beside, to move the week by two points.</p>
         </Show>
       </Show>
     </div>
