@@ -13,10 +13,12 @@ mod paths;
 mod pins;
 mod project;
 mod proxy;
+mod routing;
 mod runs;
 mod seal;
 mod serve;
 mod served;
+mod shims;
 mod shown;
 mod units;
 mod usage;
@@ -209,6 +211,22 @@ enum Cmd {
     Remove { name: String },
     /// Say which login auto mode puts each CLI on now, and why, without switching.
     Auto,
+    /// Create private Claude and Codex shims and print the directory to prepend to PATH.
+    Shims {
+        /// Remove only links made by this executable.
+        #[arg(long)]
+        remove: bool,
+    },
+    /// Explain a project routing decision without syncing or launching a CLI.
+    Route {
+        provider: String,
+        #[arg(default_value = ".")]
+        path: std::path::PathBuf,
+        #[arg(long)]
+        repository: Option<String>,
+        #[arg(long)]
+        login: Option<String>,
+    },
     /// Check what remuda relies on: the service, the refresh timer,
     /// TokenGauge, the stored and live logins, the CLIs' versions.
     Doctor {
@@ -218,7 +236,7 @@ enum Cmd {
     },
     /// Start a CLI on a stored login without switching the one every other
     /// session uses: NAME, PROVIDER/NAME, or a provider alone for the login
-    /// `.remuda.toml` pins here, else the one it uses now. Anything after `--`
+    /// routing or an allowed `.remuda.toml` chooses. Anything after `--`
     /// goes to the CLI.
     Run {
         name: String,
@@ -312,7 +330,11 @@ impl Cmd {
             Cmd::Auto => Some("checking auto mode"),
             Cmd::Doctor { .. } => Some("checking"),
             Cmd::Log { .. } => Some("reading the log"),
-            Cmd::Run { .. } | Cmd::Cli(_) | Cmd::ShellInit { .. } => None,
+            Cmd::Shims { .. }
+            | Cmd::Route { .. }
+            | Cmd::Run { .. }
+            | Cmd::Cli(_)
+            | Cmd::ShellInit { .. } => None,
             Cmd::Pin { name, .. } => name.as_ref().map(|_| "pinning"),
             Cmd::Serve { .. } => Some("serving"),
             Cmd::Export { .. } => Some("exporting"),
@@ -748,10 +770,9 @@ fn exit_as(status: std::process::ExitStatus) -> ! {
 
 /// The CLI as it is, in place of remuda: nothing to sync back after. Started
 /// from inside a session, it gets the CLI's own directory back.
-fn exec(spec: &provider::RunSpec, args: &[OsString]) -> Result<()> {
+fn exec(spec: &provider::RunSpec, mut cmd: std::process::Command) -> Result<()> {
     use std::os::unix::process::CommandExt;
-    let mut cmd = std::process::Command::new(spec.command);
-    cmd.args(args);
+
     let outer = paths::outer(spec.var);
     if let Some(outside) = std::env::var_os(&outer) {
         if outside.is_empty() {
@@ -837,11 +858,8 @@ fn pin(
 }
 
 fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsString]) -> Result<()> {
-    let (p, name) = match providers.iter().find(|p| p.id() == target) {
-        Some(p) => {
-            let here = std::env::current_dir().unwrap_or_default();
-            (*p, pins::find(store, &here, p.id()).map(|pin| pin.name))
-        }
+    let (p, explicit) = match providers.iter().find(|p| p.id() == target) {
+        Some(p) => (*p, None),
         None => {
             let (p, name) = commands::resolve(store, providers, target)?;
             (p, Some(name))
@@ -850,32 +868,79 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
     let spec = p
         .run_spec()
         .with_context(|| format!("remuda run cannot start {} yet", p.name()))?;
+    let configured = routing::configured(store)?;
+    let (dir, forwarded) = if configured {
+        routing::launch::directory(p.id(), args)?
+    } else {
+        (std::env::current_dir().unwrap_or_default(), vec![])
+    };
+    let lock = if configured {
+        Some(store.lock()?)
+    } else {
+        None
+    };
+    let decision = if configured {
+        let (rules, _) = routing::load(store)?;
+        let location = routing::Location {
+            path: dir.clone(),
+            repository: None,
+            login: explicit.clone(),
+        };
+        Some(rules.preview(
+            store,
+            p.id(),
+            &location,
+            &paths::config_file(),
+            &paths::tokengauge_snapshot(),
+        )?)
+    } else {
+        None
+    };
+    let managed = decision.as_ref().is_some_and(|d| d.managed);
+    let name = if let Some(d) = decision.filter(|d| d.managed) {
+        Some(d.selection()?.to_owned())
+    } else {
+        explicit.or_else(|| pins::find(store, &dir, p.id()).map(|p| p.name))
+    };
+    let mut cmd = shims::command(spec.command, managed)?;
+    if managed {
+        routing::launch::protect(&mut cmd, p.id(), &forwarded)?;
+    }
+    if configured {
+        cmd.current_dir(&dir).args(&forwarded);
+    } else {
+        cmd.args(args);
+    }
     let Some(name) = name else {
-        return exec(&spec, args);
+        drop(lock);
+        return exec(&spec, cmd);
     };
-    let started = {
-        let _lock = store.lock()?;
-        let live = ops::sync_live(store, p)?;
-        if live.active_name() == Some(name.as_str()) {
-            None
-        } else {
-            Some(session::start(store, p, &name)?)
-        }
+    let lock = match lock {
+        Some(lock) => lock,
+        None => store.lock()?,
     };
-    let Some((mut lease, spec, home)) = started else {
-        return exec(&spec, args);
+    let (mut lease, spec, home) = if managed {
+        session::start_managed(store, p, &name)?
+    } else if ops::sync_live(store, p)?.active_name() == Some(&name) {
+        drop(lock);
+        return exec(&spec, cmd);
+    } else {
+        session::start(store, p, &name)?
     };
+    let entry = store.get(p.id(), &name).ok().flatten();
+    drop(lock);
+    if lease.access_only() {
+        eprintln!(
+            "remuda: this session cannot renew the global login; relaunch when its access token expires"
+        );
+    }
     eprintln!("remuda: {} on {name} for this session", p.name());
     let outer = paths::outer(spec.var);
     let outside = std::env::var_os(&outer)
         .or_else(|| std::env::var_os(spec.var))
         .unwrap_or_default();
-    let entry = store.get(p.id(), &name).ok().flatten();
     let status = shielded(
-        std::process::Command::new(spec.command)
-            .args(args)
-            .env(spec.var, &home)
-            .env(&outer, outside),
+        cmd.env(spec.var, &home).env(&outer, outside),
         &mut lease,
         &session::place(store, p.id(), &name),
         &|pid| attribution::RunWatch::start(store, p, entry.as_ref()?, &home, pid),
@@ -949,14 +1014,22 @@ fn hook(store: &Store, claude: &Claude, what: &str) -> Result<()> {
 
 fn main() -> Result<()> {
     let argv: Vec<OsString> = std::env::args_os().collect();
-    let command = match argv.get(1).and_then(|a| a.to_str()) {
-        Some(first) if PROVIDERS.contains(&first) => Cmd::Cli(argv[1..].to_vec()),
-        _ => {
-            let cli = Cli::parse();
-            match cli.command {
-                Some(command) => command,
-                None if cli.update || cli.check_update => return update(cli.check_update),
-                None => Cmd::Status,
+    let invoked = Path::new(&argv[0]).file_name().and_then(|n| n.to_str());
+    let command = if let Some(name @ ("claude" | "codex")) = invoked {
+        Cmd::Run {
+            name: name.to_owned(),
+            args: argv[1..].to_vec(),
+        }
+    } else {
+        match argv.get(1).and_then(|a| a.to_str()) {
+            Some(first) if PROVIDERS.contains(&first) => Cmd::Cli(argv[1..].to_vec()),
+            _ => {
+                let cli = Cli::parse();
+                match cli.command {
+                    Some(command) => command,
+                    None if cli.update || cli.check_update => return update(cli.check_update),
+                    None => Cmd::Status,
+                }
             }
         }
     };
@@ -974,6 +1047,9 @@ fn main() -> Result<()> {
         return help(topic);
     }
     let store = Store::open(&paths::store_root());
+    if let Cmd::Shims { remove } = command {
+        return shims::install(&store, remove);
+    }
     let claude = Claude::from_env()?;
     let codex = Codex::from_env()?;
     let grok = Grok::from_env()?;
@@ -1000,6 +1076,33 @@ fn main() -> Result<()> {
     ];
     if let Cmd::Hook { what } = &command {
         return hook(&store, &claude, what);
+    }
+    if let Cmd::Route {
+        provider,
+        path,
+        repository,
+        login,
+    } = &command
+    {
+        let p = commands::find(&providers, provider)?;
+        let (mut rules, version) = routing::load(&store)?;
+        if version.is_empty() {
+            rules.unmatched = routing::Unmatched::Unmanaged;
+        }
+        let location = routing::Location {
+            path: path.canonicalize()?,
+            repository: repository.clone(),
+            login: login.clone(),
+        };
+        let decision = rules.preview(
+            &store,
+            p.id(),
+            &location,
+            &paths::config_file(),
+            &paths::tokengauge_snapshot(),
+        )?;
+        println!("{}", serde_json::to_string_pretty(&decision)?);
+        return Ok(());
     }
     if let Cmd::Run { name, args } = &command {
         return run(&store, &providers, name, args);
@@ -1347,6 +1450,8 @@ fn main() -> Result<()> {
         Cmd::Login { .. }
         | Cmd::Export { .. }
         | Cmd::Restore { .. }
+        | Cmd::Shims { .. }
+        | Cmd::Route { .. }
         | Cmd::Run { .. }
         | Cmd::Cli(_)
         | Cmd::ShellInit { .. }

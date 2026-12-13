@@ -1,4 +1,5 @@
 pub mod firewall;
+pub mod scoped;
 pub mod settings;
 
 pub use remuda_proxy::{Backend, Control, route};
@@ -133,6 +134,7 @@ mod tests {
                 id: "k".into(),
                 name: "test".into(),
                 key: KEY.into(),
+                scope: None,
                 created: 0,
             }],
         }

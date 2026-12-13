@@ -114,6 +114,7 @@ pub struct App {
     /// `provider/name` to what keep-warm last did for that login.
     warm: Mutex<BTreeMap<String, Value>>,
     proxy: proxy::Control,
+    routes: proxy::scoped::Memory,
     /// Provider to why the proxy last turned its active login down, until
     /// it next spends it.
     refused: Mutex<BTreeMap<String, String>>,
@@ -242,6 +243,7 @@ impl App {
             auto: Mutex::new(BTreeMap::new()),
             warm: Mutex::new(BTreeMap::new()),
             proxy: proxy::Control::default(),
+            routes: Default::default(),
             refused: Mutex::new(BTreeMap::new()),
             spent: Mutex::new(BTreeMap::new()),
             versions: Mutex::new(None),
@@ -944,6 +946,50 @@ impl App {
                 state["proxy"] = self.proxy_state();
                 Ok(state)
             }
+            ("GET", "/api/routing") => crate::routing::state(store, &providers),
+            ("POST", "/api/routing") => {
+                let rules: crate::routing::Routing =
+                    serde_json::from_value(body["routing"].clone())?;
+                for key in self.proxy_file().read()?.keys {
+                    if let Some(scope) = key.scope
+                        && (!rules.policies.iter().any(|p| p.name == scope.policy)
+                            || !rules.aliases.iter().any(|a| a.name == scope.alias))
+                    {
+                        bail!(
+                            "revoke the scoped key {} before removing or renaming its policy or alias",
+                            key.name
+                        );
+                    }
+                }
+                crate::routing::save(
+                    store,
+                    rules,
+                    text("version").context("missing routing version")?,
+                )?;
+                crate::routing::state(store, &providers)
+            }
+            ("POST", "/api/routing/preview") => {
+                let provider =
+                    commands::find(&providers, text("provider").context("missing provider")?)?.id();
+                let mut rules: crate::routing::Routing =
+                    serde_json::from_value(body["routing"].clone())?;
+                rules.validate(true)?;
+                let mut location: crate::routing::Location =
+                    serde_json::from_value(body["location"].clone())?;
+                if location.repository.is_none() {
+                    if !location.path.is_absolute() {
+                        bail!("enter an absolute path");
+                    }
+                    location.path = location.path.canonicalize()?;
+                }
+                Ok(serde_json::to_value(rules.preview(
+                    store,
+                    provider,
+                    &location,
+                    &self.places.config,
+                    &self.places.snapshot,
+                )?)?)
+            }
             ("GET", "/api/config") => self.config(),
             ("GET", "/api/log") => Ok(json!({ "events": logbook::recent(store, None, LOG_SHOWN) })),
             ("POST", "/api/config/check") => {
@@ -1009,7 +1055,19 @@ impl App {
                 Ok(json!({"message": message}))
             }
             ("POST", "/api/proxy/keys") => {
-                let key = self.proxy_file().add_key(spec()?)?;
+                let scope = body
+                    .get("scope")
+                    .map(|v| serde_json::from_value::<proxy::settings::Scope>(v.clone()))
+                    .transpose()?;
+                if let Some(scope) = &scope {
+                    let (rules, _) = crate::routing::load(store)?;
+                    if !rules.policies.iter().any(|p| p.name == scope.policy)
+                        || !rules.aliases.iter().any(|a| a.name == scope.alias)
+                    {
+                        bail!("save the key's policy and alias first");
+                    }
+                }
+                let key = self.proxy_file().add_key(spec()?, scope)?;
                 Ok(json!({"message": format!("added the key {}", key.name), "id": key.id}))
             }
             ("POST", "/api/proxy/keys/remove") => {
@@ -1251,9 +1309,27 @@ impl proxy::Backend for App {
         "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one"
     }
 
-    fn authenticate(&self, presented: &str) -> Option<String> {
+    fn authorize(&self, presented: &str) -> Option<remuda_proxy::Access> {
         let settings = self.proxy_file().read().ok()?;
-        settings.matching(presented).map(|key| key.id.clone())
+        let key = settings.matching(presented)?;
+        Some(remuda_proxy::Access {
+            id: key.id.clone(),
+            alias: key.scope.as_ref().map(|s| s.alias.clone()),
+        })
+    }
+
+    fn select(
+        &self,
+        request: remuda_proxy::RouteRequest<'_>,
+    ) -> Result<remuda_proxy::Selection<'_, Self::Provider>, remuda_proxy::Refusal> {
+        proxy::scoped::Router {
+            store: &self.store,
+            config: &self.places.config,
+            snapshot: &self.places.snapshot,
+            memory: &self.routes,
+            settings: self.proxy_file(),
+        }
+        .choose(proxy::Backend::providers(self), request)
     }
 
     fn providers(&self) -> Vec<&Self::Provider> {
@@ -1448,6 +1524,155 @@ mod tests {
         );
         assert_eq!(status, 200);
         assert_eq!(proxy()["keys"], json!([]));
+    }
+
+    #[test]
+    fn scoped_routing_checks_both_policies_on_every_attempt_and_never_uses_the_live_login() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        e.stored("team", "company", HOUR);
+        e.stored("other", "personal", HOUR);
+        e.sign_in(oauth("a-other", "r-other", HOUR), account("personal"));
+        let app = Arc::new(app(&e, &server.url()));
+        let (_, state) = call(&app, "GET", "/api/routing", Value::Null);
+        let accounts = state["accounts"].as_array().unwrap();
+        let grant = |name: &str| accounts.iter().find(|a| a["name"] == name).unwrap()["id"].clone();
+        let mut rules = json!({
+            "groups":[],"projects":[],"unmatched":"deny",
+            "policies":[
+                {"name":"all","accounts":[grant("other"),grant("team")],"groups":[],"useAuto":false,"requireQuota":false},
+                {"name":"ci","accounts":[grant("team")],"groups":[],"useAuto":false,"requireQuota":false}
+            ],
+            "aliases":[{"name":"ocr","policy":"all","models":["claude/first","claude/second"]}]
+        });
+        let save = |rules: &Value, version: &str| {
+            call(
+                &app,
+                "POST",
+                "/api/routing",
+                json!({"routing":rules,"version":version}),
+            )
+        };
+        let (status, saved) = save(&rules, "");
+        assert_eq!(status, 200, "{saved}");
+        assert_ne!(save(&rules, "").0, 200);
+        let version = saved["version"].as_str().unwrap();
+        let key = app
+            .proxy_file()
+            .add_key(
+                "runner",
+                Some(proxy::settings::Scope {
+                    alias: "ocr".into(),
+                    policy: "ci".into(),
+                }),
+            )
+            .unwrap();
+        app.proxy_file()
+            .edit(|s| {
+                s.port = 0;
+                s.enabled = true;
+                Ok(())
+            })
+            .unwrap();
+        app.start();
+        let url = format!("http://{}", app.proxy.status().0.unwrap());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let request = |model: &str| {
+            client
+                .post(format!("{url}/v1/messages"))
+                .header("x-api-key", &key.key)
+                .header("x-remuda-project", "other")
+                .json(&json!({"model":model,"messages":[]}))
+                .send()
+                .unwrap()
+        };
+        let list = client
+            .get(format!("{url}/v1/models"))
+            .bearer_auth(&key.key)
+            .send()
+            .unwrap()
+            .json::<Value>()
+            .unwrap();
+        assert_eq!(list["data"].as_array().unwrap().len(), 1);
+        assert_eq!(list["data"][0]["id"], "ocr");
+        assert_eq!(request("claude/first").status(), 403);
+        let override_model = client
+            .post(format!("{url}/v1/messages"))
+            .bearer_auth(&key.key)
+            .json(&json!({"model":"ocr","models":["claude/other"],"messages":[]}))
+            .send()
+            .unwrap();
+        assert_eq!(override_model.status(), 403);
+        let mut removed = rules.clone();
+        removed["aliases"] = json!([]);
+        assert_ne!(save(&removed, version).0, 200);
+        let _profile = server
+            .mock("GET", "/api/oauth/profile")
+            .match_header("authorization", "Bearer a-team")
+            .with_body(profile_body("company"))
+            .create();
+        let first = server
+            .mock("POST", "/v1/messages")
+            .match_query(mockito::Matcher::Any)
+            .match_header("authorization", "Bearer a-team")
+            .match_body(mockito::Matcher::PartialJson(json!({"model":"first"})))
+            .with_status(429)
+            .with_header("retry-after", "300")
+            .expect(1)
+            .create();
+        let second = server
+            .mock("POST", "/v1/messages")
+            .match_query(mockito::Matcher::Any)
+            .match_header("authorization", "Bearer a-team")
+            .match_body(mockito::Matcher::PartialJson(json!({"model":"second"})))
+            .with_body("ok")
+            .expect(2)
+            .create();
+        for _ in 0..2 {
+            let response = request("ocr");
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.text().unwrap(), "ok");
+        }
+        first.assert();
+        second.assert();
+        let denied = server
+            .mock("POST", "/v1/messages")
+            .match_query(mockito::Matcher::Any)
+            .match_body(mockito::Matcher::PartialJson(json!({"model":"denied"})))
+            .with_status(401)
+            .with_body("sensitive provider details")
+            .expect(1)
+            .create();
+        let streamed = server.mock("POST", "/v1/messages")
+            .match_query(mockito::Matcher::Any)
+            .match_body(mockito::Matcher::PartialJson(json!({"model":"partial"})))
+            .with_header("content-type", "text/event-stream")
+            .with_body("event: message_start\ndata: {}\n\nevent: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}\n\n")
+            .expect(1).create();
+        rules["aliases"][0]["models"] = json!(["claude/denied", "claude/second"]);
+        let (status, changed) = save(&rules, version);
+        assert_eq!(status, 200);
+        let response = request("ocr");
+        assert_eq!(response.status(), 401);
+        assert!(!response.text().unwrap().contains("sensitive"));
+        denied.assert();
+        rules["aliases"][0]["models"] = json!(["claude/partial", "claude/second"]);
+        let (status, updated) = save(&rules, changed["version"].as_str().unwrap());
+        assert_eq!(status, 200);
+        let response = request("ocr");
+        assert_eq!(response.status(), 200);
+        assert!(response.text().unwrap().contains("message_start"));
+        streamed.assert();
+        second.assert();
+        rules["policies"][0]["accounts"] = json!([grant("other")]);
+        assert_eq!(save(&rules, updated["version"].as_str().unwrap()).0, 200);
+        let refusal = request("ocr");
+        assert_eq!(refusal.status(), 503);
+        assert!(!refusal.text().unwrap().contains("other"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-other"));
     }
 
     #[test]

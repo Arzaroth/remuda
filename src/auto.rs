@@ -14,7 +14,7 @@ use remuda_core::process::sessions_open;
 
 const HOUR_MS: f64 = 3_600_000.0;
 /// Older figures are not acted on: TokenGauge fetches every few minutes.
-const STALE_MS: i64 = 30 * 60_000;
+pub(crate) const STALE_MS: i64 = 30 * 60_000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Window {

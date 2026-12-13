@@ -602,11 +602,9 @@ fn restore_proxy(path: &Path, proxy: &Value, force: bool, out: &mut dyn Write) -
     if force || !path.exists() {
         let mut settings: crate::proxy::settings::Settings =
             serde_json::from_value(proxy.clone()).context("the ones sent are malformed")?;
-        settings.keys = crate::proxy::settings::File::at(path.to_owned())
-            .read()
-            .context("they cannot be read")?
-            .keys;
-        crate::fsx::write_json(path, &serde_json::to_value(&settings)?)?;
+        let file = crate::proxy::settings::File::at(path.to_owned());
+        settings.keys = file.read().context("they cannot be read")?.keys;
+        file.write(&settings)?;
         if settings.keys.is_empty() {
             writeln!(out, "set the proxy up as it was, with no client keys yet")?;
         } else {

@@ -1,0 +1,191 @@
+//! A scoped key can only name its alias. Each attempt rechecks the key,
+//! both grants and the actual account. It never leases a refresh token.
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use super::{Inference, settings};
+use crate::{fsx::now_ms, routing, session, store::Store};
+use remuda_proxy::{Feedback, Format, Refusal, RouteRequest, Selection};
+
+#[derive(Default)]
+pub struct Memory {
+    until: Mutex<BTreeMap<(String, String), Instant>>,
+    preferred: Mutex<BTreeMap<String, (String, String, Instant)>>,
+}
+
+pub struct Router<'a> {
+    pub store: &'a Store,
+    pub config: &'a Path,
+    pub snapshot: &'a Path,
+    pub memory: &'a Memory,
+    pub settings: settings::File,
+}
+
+struct Choice {
+    target: String,
+    account: String,
+    affinity: Option<String>,
+}
+
+fn refuse(status: u16, message: &str) -> Refusal {
+    Refusal {
+        status,
+        message: message.into(),
+    }
+}
+
+fn unavailable() -> Refusal {
+    refuse(503, "no permitted route is available")
+}
+fn forbidden() -> Refusal {
+    refuse(403, "model outside key scope")
+}
+
+impl<'a> Router<'a> {
+    pub fn choose(
+        self,
+        providers: Vec<&'a (dyn Inference + 'static)>,
+        request: RouteRequest<'_>,
+    ) -> Result<Selection<'a, dyn Inference>, Refusal> {
+        let _lock = self.store.lock().map_err(|_| unavailable())?;
+        let settings = self.settings.read().map_err(|_| forbidden())?;
+        let key = settings
+            .matching(request.presented().ok_or_else(forbidden)?)
+            .ok_or_else(forbidden)?;
+        let scope = key.scope.as_ref().ok_or_else(forbidden)?;
+        if !settings.enabled || key.id != request.key_id || scope.alias != request.alias {
+            return Err(forbidden());
+        }
+        let (rules, version) = routing::load(self.store).map_err(|_| unavailable())?;
+        let alias = rules
+            .aliases
+            .iter()
+            .find(|a| a.name == scope.alias)
+            .ok_or_else(forbidden)?;
+        let affinity = request
+            .head
+            .header("x-remuda-review")
+            .filter(|s| !s.is_empty() && s.len() <= 256)
+            .map(|s| {
+                inferfolio::credentials::digest(format!("{}/{version}/{s}", key.id).as_bytes())
+            });
+        let now = Instant::now();
+        let preferred = affinity
+            .as_ref()
+            .and_then(|k| self.memory.preferred.lock().ok()?.get(k).cloned())
+            .filter(|(_, _, until)| *until > now);
+        let mut order = alias.models.iter().collect::<Vec<_>>();
+        order.sort_by_key(|target| !preferred.as_ref().is_some_and(|(m, _, _)| m == *target));
+        for target in order {
+            if request.attempted.contains(target) {
+                continue;
+            }
+            let (provider, model) = target.split_once('/').ok_or_else(forbidden)?;
+            let Some(p) = providers.iter().copied().find(|p| p.id() == provider) else {
+                continue;
+            };
+            let formats = p.formats(model);
+            if formats.is_empty() || (request.count_tokens && !formats.contains(&Format::Messages))
+            {
+                continue;
+            }
+            // Sync under the same lock as refresh. Only the access token
+            // snapshot is spent once the lock is released.
+            crate::ops::sync_live(self.store, p).map_err(|_| unavailable())?;
+            let mut inputs =
+                routing::Inputs::read(self.store, provider, self.config, self.snapshot)
+                    .map_err(|_| unavailable())?;
+            {
+                let cooldown = self.memory.until.lock().map_err(|_| unavailable())?;
+                inputs.retain(|a| {
+                    !session::in_use(self.store, provider, &a.name)
+                        && !cooldown
+                            .get(&(a.id.clone(), target.clone()))
+                            .is_some_and(|t| *t > now)
+                });
+            }
+            let policies = [alias.policy.as_str(), scope.policy.as_str()];
+            let choose = |login| {
+                rules
+                    .decide(provider, &inputs, &policies, login)
+                    .map_err(|_| unavailable())
+            };
+            let mut decision = choose(None)?;
+            if let Some((m, identity, _)) = &preferred
+                && m == target
+                && let Some(name) = inputs.login(identity)
+                && let Some(selected) = choose(Some(name))?.selected
+            {
+                decision.selected = Some(selected);
+            }
+            let Some(name) = decision.selected else {
+                continue;
+            };
+            let entry = self
+                .store
+                .get(provider, &name)
+                .map_err(|_| unavailable())?
+                .ok_or_else(unavailable)?;
+            let account = routing::Account::from(&entry).id;
+            if p.expires_at(&entry.creds).is_some_and(|t| t <= now_ms())
+                || entry.confirm_identity(p, &entry.creds).is_err()
+            {
+                return Err(refuse(401, "upstream login expired or unverified"));
+            }
+            let choice = Choice {
+                target: target.clone(),
+                account,
+                affinity,
+            };
+            let memory = self.memory;
+            return Ok(Selection {
+                provider: p,
+                model: model.into(),
+                login: entry.creds,
+                account_id: entry.meta.account_id,
+                name: entry.name,
+                feedback: Box::new(move |feedback| match feedback {
+                    Feedback::Temporary { retry_after_secs } => {
+                        memory.cooldown(&choice, retry_after_secs.unwrap_or(60))
+                    }
+                    Feedback::Accepted => memory.remember(&choice),
+                }),
+            });
+        }
+        Err(unavailable())
+    }
+}
+
+impl Memory {
+    fn cooldown(&self, choice: &Choice, seconds: u64) {
+        if let Ok(mut until) = self.until.lock() {
+            let now = Instant::now();
+            until.retain(|_, t| *t > now);
+            until.insert(
+                (choice.account.clone(), choice.target.clone()),
+                now + Duration::from_secs(seconds.clamp(1, 86400)),
+            );
+        }
+    }
+
+    fn remember(&self, choice: &Choice) {
+        if let Some(key) = &choice.affinity
+            && let Ok(mut map) = self.preferred.lock()
+        {
+            let now = Instant::now();
+            map.retain(|_, (_, _, until)| *until > now);
+            if map.len() < 1024 {
+                map.insert(
+                    key.clone(),
+                    (
+                        choice.target.clone(),
+                        choice.account.clone(),
+                        now + Duration::from_secs(3600),
+                    ),
+                );
+            }
+        }
+    }
+}

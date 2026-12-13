@@ -45,6 +45,25 @@ pub struct Key {
     pub name: String,
     pub key: String,
     pub created: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scope {
+    pub policy: String,
+    pub alias: String,
+}
+
+// Older versions read only "keys" and ignore unknown fields. They must
+// never see a scoped secret as an unrestricted bearer credential.
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    #[serde(flatten)]
+    settings: Settings,
+    #[serde(default, rename = "scopedKeys", skip_serializing_if = "Vec::is_empty")]
+    scoped: Vec<Key>,
 }
 
 /// The settings file, read again on every use so the page, the listener and
@@ -61,14 +80,29 @@ impl File {
     pub fn read(&self) -> Result<Settings> {
         match read_json(&self.path)? {
             // serde's message quotes the value, which can be a key.
-            Some(v) => serde_json::from_value(v)
-                .map_err(|_| anyhow!("{} is not proxy settings", self.path.display())),
+            Some(v) => {
+                let invalid = || anyhow!("{} is not proxy settings", self.path.display());
+                let mut disk: Stored = serde_json::from_value(v).map_err(|_| invalid())?;
+                if disk.scoped.iter().any(|k| k.scope.is_none())
+                    || disk.settings.keys.iter().any(|k| k.scope.is_some())
+                {
+                    return Err(invalid());
+                }
+                disk.settings.keys.extend(disk.scoped);
+                Ok(disk.settings)
+            }
             None => Ok(Settings::default()),
         }
     }
 
-    fn write(&self, settings: &Settings) -> Result<()> {
-        write_json(&self.path, &serde_json::to_value(settings)?)
+    pub(crate) fn write(&self, settings: &Settings) -> Result<()> {
+        let mut settings = settings.clone();
+        let (scoped, unrestricted) = settings.keys.into_iter().partition(|k| k.scope.is_some());
+        settings.keys = unrestricted;
+        write_json(
+            &self.path,
+            &serde_json::to_value(Stored { settings, scoped })?,
+        )
     }
 
     pub fn edit(&self, change: impl FnOnce(&mut Settings) -> Result<()>) -> Result<Settings> {
@@ -78,7 +112,7 @@ impl File {
         Ok(settings)
     }
 
-    pub fn add_key(&self, name: &str) -> Result<Key> {
+    pub fn add_key(&self, name: &str, scope: Option<Scope>) -> Result<Key> {
         let name = name.trim();
         if name.is_empty() {
             bail!("a key needs a name");
@@ -86,7 +120,12 @@ impl File {
         let key = Key {
             id: pkce::uuid()?,
             name: name.to_owned(),
-            key: format!("{KEY_PREFIX}{}", pkce::random()?),
+            key: format!(
+                "{KEY_PREFIX}{}{}",
+                if scope.is_some() { "scoped-" } else { "" },
+                pkce::random()?
+            ),
+            scope,
             created: now_ms(),
         };
         let added = key.clone();
@@ -125,7 +164,9 @@ impl Settings {
     /// says nothing about how much of a guess was right, or which key it was.
     pub fn matching(&self, presented: &str) -> Option<&Key> {
         self.keys.iter().fold(None, |found, k| {
-            if same(k.key.as_bytes(), presented.as_bytes()) {
+            if same(k.key.as_bytes(), presented.as_bytes())
+                && (k.scope.is_some() || !k.key.starts_with("rmd-scoped-"))
+            {
                 Some(k)
             } else {
                 found
@@ -161,11 +202,11 @@ mod tests {
     #[test]
     fn keys_are_added_named_and_removed() {
         let (_tmp, f) = file();
-        let key = f.add_key(" laptop ").unwrap();
+        let key = f.add_key(" laptop ", None).unwrap();
         assert!(key.key.starts_with("rmd-"));
         assert_eq!(key.name, "laptop");
-        assert!(f.add_key("laptop").is_err());
-        assert!(f.add_key("  ").is_err());
+        assert!(f.add_key("laptop", None).is_err());
+        assert!(f.add_key("  ", None).is_err());
         assert_eq!(f.read().unwrap().keys, vec![key.clone()]);
         let s = f.read().unwrap();
         assert_eq!(s.matching(&key.key).map(|k| &k.id), Some(&key.id));
@@ -177,10 +218,38 @@ mod tests {
     }
 
     #[test]
+    fn older_readers_cannot_spend_scoped_keys_and_missing_scopes_fail_closed() {
+        let (_tmp, f) = file();
+        let plain = f.add_key("local", None).unwrap();
+        let restricted = f
+            .add_key(
+                "ci",
+                Some(Scope {
+                    policy: "work".into(),
+                    alias: "ocr".into(),
+                }),
+            )
+            .unwrap();
+        let mut disk = read_json(&f.path).unwrap().unwrap();
+        let legacy: Settings = serde_json::from_value(disk.clone()).unwrap();
+        assert_eq!(legacy.keys, [plain]);
+        assert_eq!(
+            f.read().unwrap().matching(&restricted.key),
+            Some(&restricted)
+        );
+        disk["scopedKeys"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("scope");
+        write_json(&f.path, &disk).unwrap();
+        assert!(f.read().is_err());
+    }
+
+    #[test]
     fn the_file_is_private() {
         use std::os::unix::fs::PermissionsExt;
         let (_tmp, f) = file();
-        f.add_key("a").unwrap();
+        f.add_key("a", None).unwrap();
         let mode = std::fs::metadata(&f.path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }

@@ -2210,3 +2210,280 @@ fn cursor_login_is_read_from_the_config_home_whatever_cursor_config_dir_says() {
         "{said}"
     );
 }
+
+fn routing_id(provider: &str, account: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{provider}/{:x}", Sha256::digest(account.as_bytes()))
+}
+
+fn write_rules(file: &Path, routing: &Value) {
+    use sha2::{Digest, Sha256};
+    let version = format!("{:x}", Sha256::digest(routing.to_string().as_bytes()));
+    write(file, &json!({"version": version, "routing": routing}));
+}
+
+fn project_rules(home: &Home) -> PathBuf {
+    let store = home.path(".local/share/remuda/credentials");
+    let id = read(&store.join("claude/work.meta.json"))["accountId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let grant = routing_id("claude", &id);
+    let file = store.join(".routing/rules.json");
+    write_rules(
+        &file,
+        &json!({
+            "groups":[{"name":"company","accounts":[grant]}],
+            "policies":[{"name":"work","accounts":[],"groups":["company"],"useAuto":false,"requireQuota":false}],
+            "projects":[{"kind":"directory","pattern":home.dir.path().canonicalize().unwrap(),"policy":"work","exception":false}],
+            "unmatched":"deny","aliases":[]
+        }),
+    );
+    file
+}
+
+#[test]
+fn routing_follows_the_verified_seat_through_rename_and_refuses_a_replacement_or_pin() {
+    let home = Home::new();
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let file = project_rules(&home);
+    home.ok(&["rename", "work", "team"]);
+    home.sign_in("a-personal", "r-personal", "u-personal");
+    home.ok(&["import", "work"]);
+    let path = fake_claude(&home);
+    let invoke = |args: &[&str]| {
+        home.command(args)
+            .current_dir(home.dir.path())
+            .env("PATH", &path)
+            .output()
+            .unwrap()
+    };
+    let route = invoke(&["route", "claude"]);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&route.stdout).unwrap()["selected"],
+        "team"
+    );
+    assert!(!invoke(&["claude", "work"]).status.success());
+    assert!(invoke(&["pin", "claude/work"]).status.success());
+    let refused = invoke(&["run", "claude"]);
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("forbidden"));
+    assert!(!home.path("seen-dir").exists());
+    std::fs::remove_file(file).unwrap();
+    assert!(!invoke(&["run", "claude/team"]).status.success());
+    assert!(!home.path("seen-dir").exists());
+}
+
+#[test]
+fn routing_shim_keeps_active_work_isolated_during_a_global_switch_and_personal_run() {
+    let home = Home::new();
+    home.sign_in("a-personal", "r-personal", "u-personal");
+    home.ok(&["import", "personal"]);
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let file = project_rules(&home);
+    let personal = home.path("personal");
+    std::fs::create_dir(&personal).unwrap();
+    let mut rules = read(&file)["routing"].take();
+    let id = routing_id("claude", "u-personal__o-1");
+    rules["policies"].as_array_mut().unwrap().push(
+        json!({"name":"personal","accounts":[id],"groups":[],"useAuto":false,"requireQuota":false}),
+    );
+    rules["projects"].as_array_mut().unwrap().push(json!({"kind":"directory","pattern":personal.canonicalize().unwrap(),"policy":"personal","exception":true}));
+    write_rules(&file, &rules);
+    let path = fake_claude(&home);
+    std::fs::write(
+        home.path("bin/claude"),
+        r#"#!/bin/sh
+set -eu
+test -z "${ANTHROPIC_API_KEY-}"
+if [ "$PWD" = "$HOME/personal" ]; then
+  cp "$CLAUDE_CONFIG_DIR/.credentials.json" "$HOME/personal-result"
+else
+  touch "$HOME/ready"
+  for i in $(seq 1 200); do [ -f "$HOME/done" ] && break; sleep 0.05; done
+  cp "$CLAUDE_CONFIG_DIR/.credentials.json" "$HOME/work-result"
+fi
+"#,
+    )
+    .unwrap();
+    let shims = home.ok(&["shims"]);
+    let shim = Path::new(shims.trim()).join("claude");
+    let cmd = home.command(&[]);
+    let mut launch = Command::new(&shim);
+    launch
+        .env_clear()
+        .envs(cmd.get_envs().filter_map(|(k, v)| Some((k, v?))))
+        .env("PATH", format!("{}:{path}", shims.trim()))
+        .env("ANTHROPIC_API_KEY", "wrong")
+        .current_dir(home.dir.path());
+    let mut work = launch.spawn().unwrap();
+    for _ in 0..200 {
+        if home.path("ready").exists() {
+            break;
+        }
+        assert!(work.try_wait().unwrap().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(home.path("ready").exists());
+    home.ok(&["use", "personal"]);
+    assert!(launch.current_dir(personal).status().unwrap().success());
+    std::fs::write(home.path("done"), "").unwrap();
+    assert!(work.wait().unwrap().success());
+    for name in ["work", "personal"] {
+        let v = read(&home.path(&format!("{name}-result")));
+        assert_eq!(v["claudeAiOauth"]["accessToken"], format!("a-{name}"));
+        assert_eq!(v["claudeAiOauth"]["refreshToken"], "");
+        let v = read(&home.path(&format!(
+            ".local/share/remuda/credentials/claude/{name}.json"
+        )));
+        assert_eq!(v["claudeAiOauth"]["refreshToken"], format!("r-{name}"));
+    }
+    assert_eq!(
+        read(&home.creds())["claudeAiOauth"]["accessToken"],
+        "a-personal"
+    );
+    home.ok(&["shims", "--remove"]);
+    assert!(!shim.exists());
+}
+
+#[test]
+fn routing_shims_preserve_omarchy_and_nested_launches_resolve_a_new_project() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let bin = fake_claude(&home);
+    let shims = home.ok(&["shims"]);
+    let dispatch = home.path("omarchy/agent-accounts/bin");
+    std::fs::create_dir_all(&dispatch).unwrap();
+    let wrapper = dispatch.join("claude");
+    let script = r#"#!/bin/sh
+set -eu
+case "$PATH" in *".shims"*) exit 42;; esac
+touch "$HOME/dispatched"
+"#;
+    std::fs::write(&wrapper, script).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}:{bin}", shims.trim(), dispatch.display());
+    let invoke = || {
+        home.command(&["run", "claude"])
+            .current_dir(home.dir.path())
+            .env("PATH", &path)
+            .output()
+            .unwrap()
+    };
+    assert!(invoke().status.success());
+    assert!(home.path("dispatched").exists());
+    std::fs::remove_file(home.path("dispatched")).unwrap();
+    let file = project_rules(&home);
+    let mut rules = read(&file)["routing"].take();
+    let blocked = home.path("blocked");
+    std::fs::create_dir(&blocked).unwrap();
+    rules["policies"].as_array_mut().unwrap().push(
+        json!({"name":"blocked","accounts":[],"groups":[],"useAuto":false,"requireQuota":false}),
+    );
+    rules["projects"].as_array_mut().unwrap().push(json!({
+        "kind":"directory","pattern":blocked.canonicalize().unwrap(),"policy":"blocked","exception":false
+    }));
+    write_rules(&file, &rules);
+    std::fs::write(
+        home.path("bin/claude"),
+        r#"#!/bin/sh
+set -eu
+test -n "$CLAUDE_CONFIG_DIR"
+test -z "${NESTED-}"
+cd "$HOME/blocked"
+if NESTED=1 claude 2>"$HOME/denial"; then exit 43; fi
+grep -q 'routing refused' "$HOME/denial"
+"#,
+    )
+    .unwrap();
+    let out = invoke();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(home.path("denial").exists());
+    assert!(!home.path("dispatched").exists());
+    home.ok(&["shims", "--remove"]);
+    assert_eq!(std::fs::read_to_string(wrapper).unwrap(), script);
+}
+
+#[test]
+fn routing_codex_uses_the_effective_directory_and_rejects_ambiguous_launches() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    let mut auth = codex_auth("seat", "refresh");
+    auth["tokens"]["access_token"] = json!(jwt(json!({
+        "exp":now_ms()/1000+3600,
+        "https://api.openai.com/auth":{"chatgpt_account_user_id":"seat","chatgpt_account_id":"workspace"}
+    })));
+    auth["tokens"]["account_id"] = json!("workspace");
+    write(&home.path(".codex/auth.json"), &auth);
+    home.ok(&["import", "-p", "codex", "team"]);
+    let project = home.path("company");
+    std::fs::create_dir(&project).unwrap();
+    let grant = routing_id("codex", "seat");
+    write_rules(
+        &home.path(".local/share/remuda/credentials/.routing/rules.json"),
+        &json!({
+            "groups":[],"policies":[{"name":"work","accounts":[grant],"groups":[],"useAuto":false,"requireQuota":false}],
+            "projects":[{"kind":"directory","pattern":project.canonicalize().unwrap(),"policy":"work","exception":false}],
+            "aliases":[],"unmatched":"deny"
+        }),
+    );
+    let fake = home.path("bin/codex");
+    std::fs::write(
+        &fake,
+        r#"#!/bin/sh
+set -eu
+[ -z "${OPENAI_API_KEY-}" ]
+[ "$PWD" = "$HOME/company" ]
+[ "$CODEX_HOME" != "$HOME/.codex" ]
+cp "$CODEX_HOME/auth.json" "$HOME/session-auth"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |args: &[&str]| {
+        home.command(&["run", "codex", "--"])
+            .args(args)
+            .current_dir(home.dir.path())
+            .env("OPENAI_API_KEY", "wrong")
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", home.path("bin").display()),
+            )
+            .output()
+            .unwrap()
+    };
+    for args in [
+        vec![],
+        vec!["-C", "company", "--cd=company"],
+        vec!["-C", "company", "resume"],
+        vec!["-Ccompany", "-c", "model_provider='other'"],
+    ] {
+        assert!(!run(&args).status.success());
+        assert!(!home.path("session-auth").exists());
+    }
+    let out = run(&["--cd=company", "exec", "hi"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        read(&home.path("session-auth"))["tokens"]["refresh_token"],
+        ""
+    );
+    assert_eq!(read(&home.path(".codex/auth.json")), auth);
+    std::fs::remove_file(home.path("session-auth")).unwrap();
+    auth["tokens"]["account_id"] = json!("another-workspace");
+    write(&home.path(".codex/auth.json"), &auth);
+    let out = run(&["-C", "company"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("seat and workspace"));
+    assert!(!home.path("session-auth").exists());
+}
