@@ -324,6 +324,14 @@ per percent of the weekly allowance, week by week, so a plan whose limits were
 raised or cut shows as a step (TokenGauge 0.56 or later, which records each
 week as it closes).
 
+For each Claude login, Value also estimates how much of the shared week
+each model uses per $1 at API prices. A model at ×2 uses twice as much of
+the week per dollar as the baseline. This uses the hourly spend and quota
+readings TokenGauge already keeps (0.62 or later). It needs enough variation
+in the mix of models to tell their rates apart. Workload, rounding and use
+outside TokenGauge can affect the estimates. Separate model limits are
+excluded.
+
 The URL it prints carries an access token in its fragment. Every request must
 send that token back and name this listener in its `Host` and `Origin`, so
 another site open in the same browser cannot drive it.

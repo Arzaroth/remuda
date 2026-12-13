@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Usage → Value estimates how much of each Claude login’s shared weekly
+  allowance $1 at API prices uses on each model. It compares models using
+  TokenGauge’s existing hourly spend and quota readings and flags sparse
+  data.
+
 ## [0.47.0] - 2026-12-13
 
 ### Added

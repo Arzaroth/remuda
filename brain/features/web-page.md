@@ -284,6 +284,28 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   comparison with the weeks before and the measured weight read every week.
   A card says how many of its weeks are hidden, and a login left with none
   is named under the cards.
+- **Claude model value** estimates the shared weekly percentage points used
+  per API dollar and the inverse for each exact model name. Within one
+  login and account, the model with the most matched spend among those with
+  estimates is the baseline. The comparison follows the visible weeks.
+  It uses TokenGauge's existing readings and hourly export. No extra
+  requests go to Claude. The five-hour and model-specific windows stay out.
+  - `value::intervals` uses only the recorded account digest, within the
+    export's coverage and before a cap or a drop. An hour boundary needs a
+    reading on it or equal readings either side. An uncertain boundary
+    joins adjacent hours. A flat interval with spend counts. Unclaimed,
+    unpriced or daily usage rules out the interval it touches. Weeks
+    without usable samples still show their ordinary totals.
+  - `modelRates` fits the changes in weekly use against dollars by model
+    with no intercept, weighting each interval's points per dollar by
+    spend. For each model it removes the variation explained by the other
+    models first. The remaining squared length in the weighted fit is
+    the spend that can distinguish the model. A rate needs two matched
+    intervals and at least two percentage points on that spend at both
+    the pooled and fitted rates. A fixed mix cannot separate the models.
+    Fewer than five matched intervals earns an early estimate label.
+    These are rules of thumb for integer readings. A changing workload,
+    plan changes and missing usage can all move the estimate.
 
 Charts are inline SVG (`Charts.tsx`) with a hover readout; models and token
 rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
