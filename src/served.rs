@@ -184,9 +184,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(running(tmp.path()), None);
 
-        let (listener, port) = listening();
-        announce(tmp.path(), port, &format!("http://127.0.0.1:{port}/#t")).unwrap();
-        drop(listener);
+        // Keep the port reserved so another parallel test cannot start
+        // listening between the announcement and the probe.
+        let offline = &*crate::ops::testing::OFFLINE;
+        let addr: SocketAddr = offline.strip_prefix("http://").unwrap().parse().unwrap();
+        announce(tmp.path(), addr.port(), &format!("{offline}/#t")).unwrap();
         assert_eq!(running(tmp.path()), None);
 
         let (_listener, port) = listening();
