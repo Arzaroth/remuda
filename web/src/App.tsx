@@ -10,6 +10,7 @@ import { AutoMode, dirty } from './components/AutoMode';
 import { Logins } from './components/Group';
 import { Health } from './components/Health';
 import { Log } from './components/Log';
+import { Routing } from './components/Routing';
 import { Proxy } from './components/Proxy';
 import { Quota } from './components/Quota';
 import { ProviderIcon } from './components/ProviderIcon';
@@ -136,6 +137,7 @@ export function App() {
                 <Match when={cli()}>{(c) => <CliPage p={c().p} tab={c().tab} />}</Match>
                 <Match when={usage()}>{(r) => <Usage tab={r().tab} />}</Match>
                 <Match when={quota()}>{(r) => <Quota id={r().id} />}</Match>
+                <Match when={route().page === 'routing'}><Routing /></Match>
                 <Match when={route().page === 'proxy' && store.s!.proxy}>
                   <div class="page">
                     <Proxy />

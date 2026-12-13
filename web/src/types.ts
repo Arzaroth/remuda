@@ -119,7 +119,7 @@ export type AutoStatus = {
   error?: string;
 };
 
-export type ProxyKey = { id: string; name: string; key: string; created: number };
+export type ProxyKey = { id: string; name: string; key: string; scope?: { alias: string; policy: string }; created: number };
 
 export type ProxyRoute = { provider: string; models: string[]; formats: string[] };
 

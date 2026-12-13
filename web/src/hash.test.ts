@@ -12,6 +12,7 @@ describe('routes', () => {
       { page: 'usage', tab: 'value' },
       { page: 'quota', id: null },
       { page: 'quota', id: 'claude' },
+      { page: 'routing' },
       { page: 'proxy' },
       { page: 'log' },
       { page: 'status' },

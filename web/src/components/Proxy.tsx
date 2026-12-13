@@ -68,8 +68,8 @@ export function Proxy() {
         <div>
           <h2>API proxy</h2>
           <p>
-            One local endpoint for any OpenAI or Anthropic client. The model name picks the CLI whose active login answers,
-            and any format reaches any CLI: remuda translates where the CLI speaks another.
+            Unrestricted keys use the model provider’s global login. <a href="#/routing">Routing</a> lets you make a key
+            for one alias and restrict which accounts can answer.
           </p>
         </div>
         <button
@@ -206,7 +206,7 @@ export function Proxy() {
           <For each={p().keys}>
             {(k) => (
               <div class="key-row">
-                <span class="key-name">{k.name}</span>
+                <span class="key-name">{k.name} · {k.scope ? k.scope.alias + ' / ' + k.scope.policy : 'unrestricted'}</span>
                 <span class="muted">made {new Date(k.created).toLocaleDateString()}</span>
                 <button class="btn danger" onClick={() => removeKey(k.id, k.name)}>
                   {confirm.text() !== null && armed() === k.id ? 'Click again' : 'Remove'}
@@ -220,7 +220,7 @@ export function Proxy() {
           <form class="inline" onSubmit={addKey}>
             <input placeholder="Key name, e.g. laptop" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
             <button class="btn go" disabled={!name().trim()}>
-              Make a key
+              Make unrestricted key
             </button>
           </form>
           <form class="inline" onSubmit={savePort}>

@@ -702,3 +702,23 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   .v-section { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .v-date { margin-left: 0; }
 }
+
+.routing > .segmented { grid-template-columns: repeat(3, 1fr); }
+.routing .auto-grid { grid-template-columns: minmax(0, 1fr) minmax(320px, 36%); }
+.routing input[type="checkbox"] { height: auto; padding: 0; vertical-align: middle; }
+.routing > .segmented, .routing > select { margin-bottom: 20px; }
+.routing .auto-card-head { justify-content: space-between; flex-wrap: wrap; }
+.routing .auto-card, .routing .route-edit { overflow-wrap: anywhere; }
+.routing .route-edit { display: grid; gap: 12px; min-width: 0; }
+.routing .route-edit + .route-edit { padding-top: 16px; border-top: 1px solid var(--rule); }
+.routing .route-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.routing .route-row :is(input, select) { flex: 1 1 135px; }
+.routing :is(input, select) { min-width: 0; max-width: 100%; }
+.routing .routing-preview { position: sticky; top: 16px; }
+.routing .auto-now strong { font-size: 19px; }
+.routing .chip:disabled { opacity: .6; }
+@media (max-width: 1080px) {
+  .routing .auto-grid { grid-template-columns: minmax(0, 1fr); }
+  .routing .routing-preview { position: static; }
+  .routing > .segmented button { font-size: 13px; padding: 0 4px; }
+}

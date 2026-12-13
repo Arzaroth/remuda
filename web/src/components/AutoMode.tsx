@@ -414,13 +414,9 @@ function ProviderCard(props: { p: Provider; problems: Problem[] }) {
       (x.rule ??= []).push({ when: Object.keys(draft.c.schedules ?? {})[0] ?? OTHERWISE, order: [[]] }),
     );
   const hidden = () => advancedOnly(a(), namesOf(props.p.id), singles(props.p.id));
-  const simple = () => !hidden().length && (views[props.p.id] ?? 'simple') === 'simple';
+  const simple = () => (views[props.p.id] ?? (hidden().length ? 'advanced' : 'simple')) === 'simple';
   const confirm = createConfirm();
   const view = (v: View) => {
-    if (v === 'simple' && hidden().length) {
-      if (!confirm.ask(`Simple mode drops ${hidden().join(', ')}. Click again to drop them.`, hidden().join())) return;
-      set((x) => simplify(x, namesOf(props.p.id), singles(props.p.id)));
-    }
     confirm.disarm();
     setViews(props.p.id, v);
     remember('remuda-auto-view', { ...views });
@@ -457,14 +453,24 @@ function ProviderCard(props: { p: Provider; problems: Problem[] }) {
           Advanced
         </button>
       </div>
-      <Show when={confirm.text()}>
-        <div class="note">{confirm.text()}</div>
+      <Show when={hidden().length}>
+        <div class="aside">
+          Advanced settings in effect · {hidden().join(', ')}.{' '}
+          <Show when={!simple()}>
+            <button class="linkish" onClick={() => {
+              if (confirm.ask('Click again to remove those settings and combine split ceilings.', hidden().join())) {
+                set((x) => simplify(x, namesOf(props.p.id), singles(props.p.id)));
+              }
+            }}>Reset advanced settings</button>
+            <Show when={confirm.text()}><div class="note">{confirm.text()}</div></Show>
+          </Show>
+        </div>
       </Show>
       <div class="pickable">
         <span class="aside">
-          {simple() ? 'Logins, in the order it uses them' : 'Logins it may pick when no rule is in force, in order'}
+          {simple() && !hidden().length ? 'Logins, in the order it uses them' : 'Logins it may pick when no rule is in force, in order'}
         </span>
-        <Order p={props.p} simple={simple()} />
+        <Order p={props.p} simple={simple() && !hidden().length} />
       </div>
       <Show when={!simple()}>
         <div class="fields">

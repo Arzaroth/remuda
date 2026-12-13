@@ -3,6 +3,7 @@ export type Route =
   | { page: 'cli'; id: string; tab: 'logins' | 'automation' }
   | { page: 'usage'; tab: 'spend' | 'requests' | 'value' }
   | { page: 'quota'; id: string | null }
+  | { page: 'routing' }
   | { page: 'proxy' }
   | { page: 'log' }
   | { page: 'status' }
@@ -20,7 +21,7 @@ export function parse(hash: string): Route {
   if (page === 'cli' && id) return { page: 'cli', id, tab: tab === 'automation' ? 'automation' : 'logins' };
   if (page === 'quota') return { page, id: id || null };
   if (page === 'usage') return { page, tab: id === 'requests' || id === 'value' ? id : 'spend' };
-  if (page === 'proxy' || page === 'log' || page === 'status' || page === 'versions') return { page };
+  if (page === 'routing' || page === 'proxy' || page === 'log' || page === 'status' || page === 'versions') return { page };
   return { page: 'overview' };
 }
 

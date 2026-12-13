@@ -55,6 +55,7 @@ const PLACES: Record<Exclude<Route['page'], 'cli'>, string> = {
   overview: 'Overview',
   usage: 'Usage',
   quota: 'Quota',
+  routing: 'Routing',
   proxy: 'API proxy',
   log: 'Log',
   status: 'Status',
@@ -140,6 +141,12 @@ export function Sidebar(props: { onAdd: () => void }) {
               <path d="M3 4v13h14M5 13l4-4 3 3 5-6" />
             </svg>
             Quota
+          </a>
+          <a class="nav-item" href={href({ page: 'routing' })} aria-current={here({ page: 'routing' }) ? 'page' : undefined}>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 10h4c4 0 2-6 6-6h4m-3-3 3 3-3 3M7 10c4 0 2 6 6 6h4m-3-3 3 3-3 3" />
+            </svg>
+            Routing
           </a>
           <Show when={s().proxy}>
             <a class="nav-item" href={href({ page: 'proxy' })} aria-current={here({ page: 'proxy' }) ? 'page' : undefined}>
