@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-13
+
 ### Added
 
 - Routing on the local page lets you restrict new Claude Code and Codex
