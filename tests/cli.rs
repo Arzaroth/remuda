@@ -2283,7 +2283,9 @@ fn routing_shim_keeps_active_work_isolated_during_a_global_switch_and_personal_r
     home.ok(&["import", "work"]);
     let file = project_rules(&home);
     let personal = home.path("personal");
-    std::fs::create_dir(&personal).unwrap();
+    // Exercise the same path aliasing as macOS's /var and /private/var.
+    std::fs::create_dir(home.path("personal-project")).unwrap();
+    std::os::unix::fs::symlink("personal-project", &personal).unwrap();
     let mut rules = read(&file)["routing"].take();
     let id = routing_id("claude", "u-personal__o-1");
     rules["policies"].as_array_mut().unwrap().push(
@@ -2297,11 +2299,13 @@ fn routing_shim_keeps_active_work_isolated_during_a_global_switch_and_personal_r
         r#"#!/bin/sh
 set -eu
 test -z "${ANTHROPIC_API_KEY-}"
-if [ "$PWD" = "$HOME/personal" ]; then
+if [ . -ef "$HOME/personal" ]; then
   cp "$CLAUDE_CONFIG_DIR/.credentials.json" "$HOME/personal-result"
 else
+  test . -ef "$HOME"
   touch "$HOME/ready"
   for i in $(seq 1 200); do [ -f "$HOME/done" ] && break; sleep 0.05; done
+  test -f "$HOME/done"
   cp "$CLAUDE_CONFIG_DIR/.credentials.json" "$HOME/work-result"
 fi
 "#,
