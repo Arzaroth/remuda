@@ -56,6 +56,14 @@ pub fn protect(cmd: &mut Command, provider: &str, args: &[OsString]) -> Result<(
                 flag,
                 "--add-dir"
                     | "--worktree"
+                    | "--bg"
+                    | "--background"
+                    | "--cloud"
+                    | "--desktop"
+                    | "--environment"
+                    | "--allow-account-switch"
+                    | "--tmux"
+                    | "--plugin-url"
                     | "--cwd"
                     | "--directory"
                     | "--add-directory"
@@ -85,11 +93,33 @@ pub fn protect(cmd: &mut Command, provider: &str, args: &[OsString]) -> Result<(
                     || s.starts_with("-p")
                     || matches!(
                         flag,
-                        "login" | "logout" | "resume" | "fork" | "app-server" | "cloud"
+                        "login"
+                            | "logout"
+                            | "resume"
+                            | "fork"
+                            | "app-server"
+                            | "cloud"
+                            | "agents"
+                            | "queue"
+                            | "remote-control"
+                            | "exec-server"
                     )))
                 && !(provider == "claude"
-                    && (s.starts_with("-w")
-                        || matches!(flag, "-c" | "-r" | "auth" | "setup-token"))),
+                    && (s.strip_prefix('-').is_some_and(|options| {
+                        // Claude accepts combined flags and attached values, e.g. -prID.
+                        options
+                            .trim_start_matches(['p', 'v', 'h'])
+                            .starts_with(['w', 'r', 'c'])
+                    }) || matches!(
+                        flag,
+                        "auth"
+                            | "setup-token"
+                            | "agents"
+                            | "attach"
+                            | "respawn"
+                            | "ultrareview"
+                            | "gateway"
+                    ))),
             "this option or subcommand cannot be safely routed; start a new session in one project"
         );
     }
@@ -128,4 +158,39 @@ pub fn protect(cmd: &mut Command, provider: &str, args: &[OsString]) -> Result<(
         _ => anyhow::bail!("unsupported managed CLI"),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn managed_launches_stay_local_and_start_fresh() {
+        let allowed =
+            |cli: &str, arg: &str| protect(&mut Command::new(cli), cli, &[arg.into()]).is_ok();
+        for arg in [
+            "-rXYZ",
+            "-prXYZ",
+            "-pwtest",
+            "-pc",
+            "attach",
+            "--bg",
+            "--environment=dev",
+            "--tmux",
+            "agents",
+        ] {
+            assert!(!allowed("claude", arg), "{arg}");
+        }
+        for arg in [
+            "agents",
+            "queue",
+            "remote-control",
+            "exec-server",
+            "--cloud",
+        ] {
+            assert!(!allowed("codex", arg), "{arg}");
+        }
+        assert!(allowed("claude", "-p"));
+        assert!(allowed("codex", "--no-daemon"));
+    }
 }

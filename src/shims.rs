@@ -40,7 +40,7 @@ pub fn install(store: &Store, remove: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn command(cli: &str, managed: bool) -> Result<Command> {
+pub fn command(cli: &str, configured: bool) -> Result<Command> {
     let me = env::current_exe()?.metadata()?;
     let path = env::var_os("PATH").context("PATH is missing")?;
     let mut dirs = Vec::new();
@@ -49,14 +49,28 @@ pub fn command(cli: &str, managed: bool) -> Result<Command> {
     for dir in env::split_paths(&path) {
         let file = dir.join(cli);
         if let Ok(meta) = file.metadata() {
-            if meta.ino() == me.ino() && meta.dev() == me.dev() {
+            let resolved = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+            if (meta.ino() == me.ino() && meta.dev() == me.dev())
+                || (resolved.ends_with(".shims")
+                    && file.is_symlink()
+                    && file
+                        .canonicalize()
+                        .is_ok_and(|path| path.ends_with("remuda")))
+            {
                 continue;
             }
-            let omarchy = dir.ends_with("omarchy/agent-accounts/bin");
+            // Even an unmatched project can launch a protected child. Omarchy
+            // would remove our shim from PATH for that child.
+            let dispatcher_dir = "omarchy/agent-accounts/bin";
+            let omarchy = dir.ends_with(dispatcher_dir)
+                || resolved.ends_with(dispatcher_dir)
+                || file
+                    .canonicalize()
+                    .is_ok_and(|f| f.parent().is_some_and(|d| d.ends_with(dispatcher_dir)));
             if target.is_none()
                 && meta.is_file()
                 && meta.permissions().mode() & 0o111 != 0
-                && (!managed || (dir.is_absolute() && !omarchy))
+                && (!configured || (dir.is_absolute() && !omarchy))
             {
                 target = Some(std::path::absolute(file)?);
                 dispatcher = omarchy;

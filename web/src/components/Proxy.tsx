@@ -4,12 +4,13 @@ import { createConfirm } from '../confirm';
 import { api } from '../api';
 import { load, store, toast } from '../state';
 import { remember, remembered } from '../storage';
-import { baseUrl, blocked, exports, masked, PROTOCOLS, status, type Protocol } from '../proxy';
+import { baseUrl, blocked, exports, masked, keyLabel, picked, setPicked, PROTOCOLS, status, type Protocol } from '../proxy';
 import { Icon } from './Icon';
 
 async function send(path: string, body: unknown): Promise<boolean> {
   try {
     const r = await api(path, body);
+    if (path === '/api/proxy/keys') setPicked(r.id);
     if (r.message) toast(r.message);
     return true;
   } catch (e) {
@@ -31,7 +32,7 @@ export function Proxy() {
   const [protocol, setProtocol] = createSignal<Protocol>(remembered<Protocol>('remuda-proxy-protocol') || 'openai');
   const [shown, setShown] = createSignal(false);
   const [managing, setManaging] = createSignal(false);
-  const [picked, setPicked] = createSignal<string | null>(null);
+  if (picked() === null && p().keys.length === 1) setPicked(p().keys[0].id);
   const [name, setName] = createSignal('');
   const [port, setPort] = createSignal('');
   const [armed, setArmed] = createSignal<string | null>(null);
@@ -42,13 +43,14 @@ export function Proxy() {
     setProtocol(id);
     remember('remuda-proxy-protocol', id);
   };
-  const key = () => p().keys.find((k) => k.id === picked()) ?? p().keys[0];
+  const key = () => p().keys.find((k) => k.id === picked());
   const format = () => PROTOCOLS.find((x) => x.id === protocol())!.format;
 
   const addKey = async (ev: SubmitEvent) => {
     ev.preventDefault();
     const n = name().trim();
     if (!n) return;
+    setShown(false);
     if (await send('/api/proxy/keys', { name: n })) setName('');
   };
   const removeKey = (id: string, n: string) => {
@@ -153,17 +155,26 @@ export function Proxy() {
           {managing() ? 'Done' : 'Manage keys'}
         </button>
       </div>
-      <Show
-        when={key()}
-        fallback={<div class="field empty">No key yet: clients are refused until one is made under Manage keys.</div>}
-      >
+      <Show when={p().keys.length} fallback={<div class="field empty">Create an access key under Manage keys.</div>}>
+        <div class="field">
+          <select
+            aria-label="Key"
+            value={key()?.id ?? ''}
+            onChange={(e) => {
+              setShown(false);
+              setPicked(e.currentTarget.value);
+            }}
+          >
+            <option value="" selected={!key()}>Choose key</option>
+            <For each={p().keys}>
+              {(x) => <option value={x.id} selected={x.id === picked()}>{keyLabel(x)}</option>}
+            </For>
+          </select>
+        </div>
+      </Show>
+      <Show when={key()}>
         {(k) => (
           <div class="field">
-            <Show when={p().keys.length > 1}>
-              <select aria-label="Key" value={k().id} onChange={(e) => setPicked(e.currentTarget.value)}>
-                <For each={p().keys}>{(x) => <option value={x.id}>{x.name}</option>}</For>
-              </select>
-            </Show>
             <code>{shown() ? k().key : masked(k().key)}</code>
             <button
               class="btn icon"
@@ -184,7 +195,7 @@ export function Proxy() {
         {(k) => (
           <>
             <div class="field-label">
-              <span>Shell</span>
+              <span>Shell · {keyLabel(k())}</span>
               <span class="hint">paste before running the client</span>
             </div>
             <div class="field env">
@@ -206,7 +217,7 @@ export function Proxy() {
           <For each={p().keys}>
             {(k) => (
               <div class="key-row">
-                <span class="key-name">{k.name} · {k.scope ? k.scope.alias + ' / ' + k.scope.policy : 'unrestricted'}</span>
+                <span class="key-name">{keyLabel(k)}</span>
                 <span class="muted">made {new Date(k.created).toLocaleDateString()}</span>
                 <button class="btn danger" onClick={() => removeKey(k.id, k.name)}>
                   {confirm.text() !== null && armed() === k.id ? 'Click again' : 'Remove'}

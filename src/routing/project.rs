@@ -33,8 +33,9 @@ fn remote(raw: &str) -> Result<String> {
     );
     let (host, path) = if scheme.is_empty()
         && address.split('/').next().is_some_and(|s| {
-            s.split_once(':')
-                .is_some_and(|(_, port)| !port.bytes().all(|c| c.is_ascii_digit()))
+            s.split_once(':').is_some_and(|(host, port)| {
+                host.contains('@') || !port.bytes().all(|c| c.is_ascii_digit())
+            })
         }) {
         address.split_once(':').context("invalid Git remote")?
     } else {
@@ -190,7 +191,7 @@ impl Project {
             .arg(file)
             .args([
                 "--get-regexp",
-                r"^(remote\..*\.url|include(if\..*)?\.path)$",
+                r"^(remote\..*\.(push)?url|include(if\..*)?\.path)$",
             ])
             .output()
             .context("cannot read Git configuration")?;
@@ -244,6 +245,10 @@ mod tests {
     use super::*;
     #[test]
     fn remotes_and_worktrees_keep_independent_restrictions() {
+        assert_eq!(
+            remote("git@github.com:123/Widget.git").unwrap(),
+            "github.com/123/widget"
+        );
         let tmp = tempfile::tempdir().unwrap();
         let main = tmp.path().join("work");
         let linked = tmp.path().join("other");
@@ -252,7 +257,7 @@ mod tests {
         fs::create_dir_all(&linked).unwrap();
         fs::write(linked.join(".git"), format!("gitdir: {}", git.display())).unwrap();
         fs::write(git.join("commondir"), "../..").unwrap();
-        fs::write(main.join(".git/config"), "[remote \"origin\"]\nurl=git@EXAMPLE.com:org/lib.git\n[remote \"fork\"]\nurl=https://user:secret@example.com/me/lib.git\n").unwrap();
+        fs::write(main.join(".git/config"), "[remote \"origin\"]\nurl=git@EXAMPLE.com:org/lib.git\npushurl=https://user:secret@example.com/me/lib.git\n").unwrap();
         let rule = |kind, s: &str, exception| Rule {
             kind,
             pattern: s.into(),

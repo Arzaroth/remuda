@@ -64,6 +64,8 @@ impl<'a> Router<'a> {
             .iter()
             .find(|a| a.name == scope.alias)
             .ok_or_else(forbidden)?;
+        let policies = [alias.policy.as_str(), scope.policy.as_str()];
+        let grants = rules.grants(&policies).map_err(|_| forbidden())?;
         let affinity = request
             .head
             .header("x-remuda-review")
@@ -83,6 +85,9 @@ impl<'a> Router<'a> {
                 continue;
             }
             let (provider, model) = target.split_once('/').ok_or_else(forbidden)?;
+            if !grants.permits_provider(provider) {
+                continue;
+            }
             let Some(p) = providers.iter().copied().find(|p| p.id() == provider) else {
                 continue;
             };
@@ -106,7 +111,6 @@ impl<'a> Router<'a> {
                             .is_some_and(|t| *t > now)
                 });
             }
-            let policies = [alias.policy.as_str(), scope.policy.as_str()];
             let choose = |login| {
                 rules
                     .decide(provider, &inputs, &policies, login)
@@ -163,10 +167,11 @@ impl Memory {
         if let Ok(mut until) = self.until.lock() {
             let now = Instant::now();
             until.retain(|_, t| *t > now);
-            until.insert(
-                (choice.account.clone(), choice.target.clone()),
-                now + Duration::from_secs(seconds.clamp(1, 86400)),
-            );
+            let deadline = now + Duration::from_secs(seconds.clamp(1, 86400));
+            until
+                .entry((choice.account.clone(), choice.target.clone()))
+                .and_modify(|t| *t = (*t).max(deadline))
+                .or_insert(deadline);
         }
     }
 
@@ -187,5 +192,24 @@ impl Memory {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_failures_cannot_shorten_a_cooldown() {
+        let memory = Memory::default();
+        let choice = Choice {
+            target: "claude/model".into(),
+            account: "seat".into(),
+            affinity: None,
+        };
+        memory.cooldown(&choice, 3600);
+        let before = memory.until.lock().unwrap().clone();
+        memory.cooldown(&choice, 1);
+        assert_eq!(*memory.until.lock().unwrap(), before);
     }
 }

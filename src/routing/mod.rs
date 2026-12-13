@@ -331,23 +331,22 @@ impl Inputs {
     }
 }
 
+pub(crate) struct Grants<'a> {
+    allowed: Vec<&'a str>,
+    use_auto: bool,
+    require_quota: bool,
+}
+
+impl Grants<'_> {
+    pub fn permits_provider(&self, provider: &str) -> bool {
+        self.allowed
+            .iter()
+            .any(|id| id.split_once('/').is_some_and(|(p, _)| p == provider))
+    }
+}
+
 impl Routing {
-    pub fn decide(
-        &self,
-        provider: &str,
-        inputs: &Inputs,
-        policies: &[&str],
-        requested: Option<&str>,
-    ) -> Result<Decision> {
-        let mut result = Decision {
-            matched: vec![],
-            policies: policies.iter().map(|s| s.to_string()).collect(),
-            requested: requested.map(str::to_owned),
-            selected: None,
-            candidates: BTreeMap::new(),
-            reason: "no eligible login has available quota".into(),
-            managed: true,
-        };
+    pub(crate) fn grants(&self, policies: &[&str]) -> Result<Grants<'_>> {
         let mut use_auto = false;
         let mut require_quota = false;
         let mut allowed: Option<Vec<&str>> = None;
@@ -367,6 +366,34 @@ impl Routing {
             require_quota |= policy.require_quota;
         }
         let allowed = allowed.context("no policy applies")?;
+        Ok(Grants {
+            allowed,
+            use_auto,
+            require_quota,
+        })
+    }
+
+    pub fn decide(
+        &self,
+        provider: &str,
+        inputs: &Inputs,
+        policies: &[&str],
+        requested: Option<&str>,
+    ) -> Result<Decision> {
+        let mut result = Decision {
+            matched: vec![],
+            policies: policies.iter().map(|s| s.to_string()).collect(),
+            requested: requested.map(str::to_owned),
+            selected: None,
+            candidates: BTreeMap::new(),
+            reason: "no eligible login has available quota".into(),
+            managed: true,
+        };
+        let Grants {
+            allowed,
+            use_auto,
+            require_quota,
+        } = self.grants(policies)?;
         let mut names = Vec::new();
         let mut figures = BTreeMap::new();
         for account in &inputs.accounts {
@@ -467,9 +494,13 @@ impl Routing {
             && names.contains(&to)
         {
             result.selected = Some(to);
-            result.reason = decision
-                .rule
-                .unwrap_or_else(|| "first available account in policy order".into());
+            result.reason = decision.rule.unwrap_or_else(|| {
+                if use_auto {
+                    "selected by auto mode".into()
+                } else {
+                    "first available account in policy order".into()
+                }
+            });
         } else if let Err(why) = &inputs.figures {
             result.reason = why.clone();
         }
@@ -573,6 +604,9 @@ mod tests {
             }],
             ..Default::default()
         };
+        let grants = routing.grants(&["team"]).unwrap();
+        assert!(grants.permits_provider("claude"));
+        assert!(!grants.permits_provider("codex"));
         let config = e.tmp.path().join("config.toml");
         fs::write(
             &config,

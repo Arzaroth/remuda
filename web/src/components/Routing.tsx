@@ -1,5 +1,7 @@
 import { createSignal, For, Index, onMount, Show } from 'solid-js';
 import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
+import { rename, type Rules, type Group } from '../routing';
+import { setPicked } from '../proxy';
 import { canonical } from '../config';
 import { api } from '../api';
 import { load, store, toast } from '../state';
@@ -7,15 +9,6 @@ import { AutoMode } from './AutoMode';
 import { ProviderIcon } from './ProviderIcon';
 
 type Account = { name: string; id: string; provider: string; verified: boolean };
-type Group = { name: string; accounts: string[] };
-type Policy = Group & { groups: string[]; useAuto: boolean; requireQuota: boolean };
-type Rules = {
-  groups: Group[];
-  policies: Policy[];
-  projects: { kind: string; pattern: string; policy: string; exception: boolean }[];
-  aliases: { name: string; models: string[]; policy: string }[];
-  unmatched: 'deny' | 'unmanaged';
-};
 type Loaded = { version: string; accounts: Account[]; routing: Rules };
 type Decision = {
   matched: string[];
@@ -27,6 +20,7 @@ type Decision = {
   managed: boolean;
 };
 
+const [busy, setBusy] = createSignal(false);
 const [saved, setSaved] = createSignal<Loaded>();
 const [draft, setDraft] = createStore<{ rules: Rules }>({ rules: {} as Rules });
 const dirty = () => saved() && canonical(saved()!.routing) !== canonical(draft.rules);
@@ -35,6 +29,15 @@ const toggle = (items: string[], id: string) => {
   if (items.includes(id)) items.splice(items.indexOf(id), 1);
   else items.push(id);
 };
+
+function renameInput(kind: 'groups' | 'policies' | 'aliases', index: number, input: HTMLInputElement) {
+  edit((r) => {
+    if (!rename(r, kind, index, input.value)) {
+      input.value = r[kind][index].name;
+      toast('Use a unique name with letters, digits, dots, underscores or hyphens.', true);
+    }
+  });
+}
 
 function Accounts(props: { group: Group; toggle: (id: string) => void }) {
   const accounts = () => saved()!.accounts;
@@ -179,7 +182,11 @@ function ScopedKey() {
   const [alias, setAlias] = createSignal('');
   const create = async () => {
     try {
-      await api('/api/proxy/keys', { name: name(), scope: { alias: alias(), policy: policy() } });
+      const key = await api<{ id: string }>('/api/proxy/keys', {
+        name: name(),
+        scope: { alias: alias(), policy: policy() },
+      });
+      setPicked(key.id);
       await load();
       setName('');
       toast('Key created. Copy it from API proxy.');
@@ -224,10 +231,10 @@ function ScopedKey() {
 export function Routing() {
   const [tab, setTab] = createSignal('Projects');
   const [error, setError] = createSignal('');
-  const [busy, setBusy] = createSignal(false);
   const [global, setGlobal] = createSignal('claude');
   const rules = () => draft.rules;
   const fetchRules = async (save = false) => {
+    if (busy()) return;
     setBusy(true);
     try {
       const current = await api<Loaded>(
@@ -282,7 +289,7 @@ export function Routing() {
                 Routing is off until you save. Strict mode will refuse unmatched launches through Remuda.
               </div>
             </Show>
-            <div class="auto-grid">
+            <div class="auto-grid" inert={busy()}>
               <div class="auto-side">
                 <Show
                   when={tab() === 'Projects'}
@@ -309,7 +316,7 @@ export function Routing() {
                                 aria-label="Alias"
                                 placeholder="ocr"
                                 value={a().name}
-                                onInput={(e) => setDraft('rules', 'aliases', i, 'name', e.currentTarget.value)}
+                                onChange={(e) => renameInput('aliases', i, e.currentTarget)}
                               />
                               <PolicyPicker
                                 value={a().policy}
@@ -357,13 +364,7 @@ export function Routing() {
                               aria-label="Group name"
                               placeholder="Group name"
                               value={g().name}
-                              onInput={(e) => {
-                                const v = e.currentTarget.value;
-                                edit((r) => {
-                                  for (const p of r.policies) p.groups = p.groups.map((n) => (n === g().name ? v : n));
-                                  r.groups[i].name = v;
-                                });
-                              }}
+                              onChange={(e) => renameInput('groups', i, e.currentTarget)}
                             />
                             <button
                               class="linkish"
@@ -401,16 +402,13 @@ export function Routing() {
                               aria-label="Policy name"
                               placeholder="Policy name"
                               value={p().name}
-                              onInput={(e) => {
-                                const v = e.currentTarget.value;
-                                edit((r) => {
-                                  for (const item of [...r.projects, ...r.aliases])
-                                    if (item.policy === p().name) item.policy = v;
-                                  r.policies[i].name = v;
-                                });
-                              }}
+                              onChange={(e) => renameInput('policies', i, e.currentTarget)}
                             />
-                            <button class="linkish" onClick={() => edit((r) => r.policies.splice(i, 1))}>
+                            <button
+                              class="linkish"
+                              disabled={!!p().name && [...rules().projects, ...rules().aliases].some((m) => m.policy === p().name)}
+                              onClick={() => edit((r) => r.policies.splice(i, 1))}
+                            >
                               Remove
                             </button>
                           </div>
@@ -419,6 +417,7 @@ export function Routing() {
                               {(g) => (
                                 <button
                                   class="chip"
+                                  disabled={!g.name}
                                   aria-pressed={p().groups.includes(g.name)}
                                   onClick={() => edit((r) => toggle(r.policies[i].groups, g.name))}
                                 >

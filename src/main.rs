@@ -902,12 +902,16 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
     } else {
         explicit.or_else(|| pins::find(store, &dir, p.id()).map(|p| p.name))
     };
-    let mut cmd = shims::command(spec.command, managed)?;
+    let mut cmd = shims::command(spec.command, configured)?;
     if managed {
         routing::launch::protect(&mut cmd, p.id(), &forwarded)?;
     }
     if configured {
-        cmd.current_dir(&dir).args(&forwarded);
+        // A nested shim must find these same rules after a directory change.
+        cmd.env_remove(paths::outer("REMUDA_STORE"))
+            .env("REMUDA_STORE", std::path::absolute(store.root())?)
+            .current_dir(&dir)
+            .args(&forwarded);
     } else {
         cmd.args(args);
     }

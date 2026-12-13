@@ -2365,7 +2365,9 @@ touch "$HOME/dispatched"
 "#;
     std::fs::write(&wrapper, script).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{}:{bin}", shims.trim(), dispatch.display());
+    let link = home.path("dispatcher");
+    std::os::unix::fs::symlink(&dispatch, &link).unwrap();
+    let path = format!("{}:{}:{bin}", shims.trim(), link.display());
     let invoke = || {
         home.command(&["run", "claude"])
             .current_dir(home.dir.path())
@@ -2391,8 +2393,8 @@ touch "$HOME/dispatched"
         home.path("bin/claude"),
         r#"#!/bin/sh
 set -eu
-test -n "$CLAUDE_CONFIG_DIR"
 test -z "${NESTED-}"
+if [ ! -f "$HOME/unmanaged" ]; then test -n "$CLAUDE_CONFIG_DIR"; fi
 cd "$HOME/blocked"
 if NESTED=1 claude 2>"$HOME/denial"; then exit 43; fi
 grep -q 'routing refused' "$HOME/denial"
@@ -2405,6 +2407,14 @@ grep -q 'routing refused' "$HOME/denial"
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    assert!(home.path("denial").exists());
+    assert!(!home.path("dispatched").exists());
+    std::fs::remove_file(home.path("denial")).unwrap();
+    rules["projects"].as_array_mut().unwrap().remove(0);
+    rules["unmatched"] = json!("unmanaged");
+    write_rules(&file, &rules);
+    std::fs::write(home.path("unmanaged"), "").unwrap();
+    assert!(invoke().status.success());
     assert!(home.path("denial").exists());
     assert!(!home.path("dispatched").exists());
     home.ok(&["shims", "--remove"]);
@@ -2440,7 +2450,8 @@ fn routing_codex_uses_the_effective_directory_and_rejects_ambiguous_launches() {
         r#"#!/bin/sh
 set -eu
 [ -z "${OPENAI_API_KEY-}" ]
-[ "$PWD" = "$HOME/company" ]
+[ "$PWD" -ef "$HOME/company" ]
+[ "$REMUDA_STORE" -ef "$HOME/.local/share/remuda/credentials" ]
 [ "$CODEX_HOME" != "$HOME/.codex" ]
 cp "$CODEX_HOME/auth.json" "$HOME/session-auth"
 "#,
@@ -2451,6 +2462,7 @@ cp "$CODEX_HOME/auth.json" "$HOME/session-auth"
         home.command(&["run", "codex", "--"])
             .args(args)
             .current_dir(home.dir.path())
+            .env("REMUDA_STORE", ".local/share/remuda/credentials")
             .env("OPENAI_API_KEY", "wrong")
             .env(
                 "PATH",
