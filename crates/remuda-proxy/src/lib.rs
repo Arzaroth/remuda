@@ -18,11 +18,71 @@ pub use provider::{Format, Provider, Upstream};
 use std::net::SocketAddr;
 use std::sync::{Mutex, Weak};
 
+pub use forward::Refusal;
+
+/// A journal-safe key ID. An alias restricts both listing and generation.
+/// Only unrestricted requests can use a provider's live login.
+#[derive(Clone)]
+pub struct Access {
+    pub id: String,
+    pub alias: Option<String>,
+}
+
+/// The original input to host selection on each scoped attempt.
+pub struct RouteRequest<'a> {
+    pub key_id: &'a str,
+    pub alias: &'a str,
+    pub count_tokens: bool,
+    pub head: &'a http::Head,
+    /// Previously tried provider/model pairs, in order.
+    pub attempted: &'a [String],
+}
+
+impl RouteRequest<'_> {
+    /// For hosts which revalidate revocation before each attempt. Never log this.
+    pub fn presented(&self) -> Option<&str> {
+        listen::presented(self.head)
+    }
+}
+
+/// Feedback from the upstream headers, before any body is delivered.
+pub enum Feedback {
+    Accepted,
+    Temporary { retry_after_secs: Option<u64> },
+}
+
+/// A host-selected target for one attempt. The host can keep cooldown
+/// and affinity state in the response callback without holding a lock
+/// across inference. Transport and authentication failures stop the call.
+pub struct Selection<'a, P: Provider + ?Sized> {
+    pub provider: &'a P,
+    pub model: String,
+    pub login: P::Login,
+    pub account_id: String,
+    pub name: String,
+    pub feedback: Box<dyn FnOnce(Feedback) + 'a>,
+}
+
 /// The host supplies a stable set of providers. Authentication runs on
 /// every request and returns a key identifier suitable for the journal.
 pub trait Backend: Send + Sync {
     type Provider: Provider + ?Sized;
-    fn authenticate(&self, presented: &str) -> Option<String>;
+    /// Hosts with unrestricted keys can implement this alone.
+    fn authenticate(&self, _presented: &str) -> Option<String> {
+        None
+    }
+    /// Override for scoped access. A missing grant always refuses the call.
+    fn authorize(&self, presented: &str) -> Option<Access> {
+        self.authenticate(presented)
+            .map(|id| Access { id, alias: None })
+    }
+    /// Resolve a scoped alias on every attempt. Never fall back to live credentials.
+    fn select(&self, _request: RouteRequest<'_>) -> Result<Selection<'_, Self::Provider>, Refusal> {
+        Err(Refusal {
+            status: 403,
+            message: "scoped routing unavailable".into(),
+        })
+    }
     fn authentication_hint(&self) -> &'static str {
         "send a valid proxy key as a bearer token or x-api-key"
     }

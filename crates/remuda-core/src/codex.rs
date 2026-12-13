@@ -125,6 +125,34 @@ fn auth_claim<'a>(claims: &'a Value, key: &str) -> Option<&'a Value> {
     claims.get(AUTH_CLAIMS)?.get(key)
 }
 
+/// A routed login cannot also carry another authentication method. The
+/// workspace sent upstream must agree with the token naming this seat.
+pub(crate) fn check_route(creds: &Value) -> Result<()> {
+    for k in [
+        "OPENAI_API_KEY",
+        "personal_access_token",
+        "personalAccessToken",
+    ] {
+        if creds[k].as_str().is_some_and(|s| !s.is_empty()) {
+            bail!("ambiguous Codex authentication");
+        }
+    }
+    let access = token(creds, "access_token")
+        .and_then(claims)
+        .context("cannot verify the Codex access token")?;
+    let workspace = auth_claim(&access, "chatgpt_account_id")
+        .and_then(Value::as_str)
+        .context("the Codex token does not name its workspace")?;
+    if token(creds, "account_id") != Some(workspace)
+        || auth_claim(&access, "chatgpt_account_user_id")
+            .and_then(Value::as_str)
+            .is_none()
+    {
+        bail!("cannot confirm the Codex seat and workspace");
+    }
+    Ok(())
+}
+
 /// Codex: the whole of `auth.json` belongs to the login.
 pub struct Codex {
     auth_path: PathBuf,

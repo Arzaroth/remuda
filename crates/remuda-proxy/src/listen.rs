@@ -146,7 +146,7 @@ fn linger_refuse(
 }
 
 /// The key, as OpenAI's SDKs and Anthropic's each send it.
-fn presented(head: &Head) -> Option<&str> {
+pub(super) fn presented(head: &Head) -> Option<&str> {
     head.header("Authorization")
         .and_then(|v| {
             v.strip_prefix("Bearer ")
@@ -164,7 +164,7 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
         return;
     };
     let format = format_of(&head.path);
-    let key = presented(&head).and_then(|k| backend.authenticate(k));
+    let key = presented(&head).and_then(|k| backend.authorize(k));
     let Some(key) = key else {
         refuse(stream, 401, format, backend.authentication_hint());
         return;
@@ -175,7 +175,7 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
     match (head.method.as_str(), head.path.as_str(), format) {
         ("GET", "/v1/models" | "/models", _) => {
             let anthropic = head.header("anthropic-version").is_some();
-            let body = forward::models(backend, anthropic).to_string();
+            let body = forward::models(backend, anthropic, key.alias.as_deref()).to_string();
             let _ = write_head(&mut stream, 200, "application/json", Some(body.len()), &[])
                 .and_then(|()| stream.write_all(body.as_bytes()));
         }
@@ -209,7 +209,7 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
                 body,
                 at,
                 started,
-                key: Some(key),
+                key,
             };
             if let Err(e) = forward::forward(backend, call, &mut stream) {
                 refuse(stream, e.status, Some(format), &e.message);

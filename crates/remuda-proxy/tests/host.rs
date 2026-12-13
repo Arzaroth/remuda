@@ -147,3 +147,99 @@ fn an_independent_host_authenticates_routes_and_records() {
     drop(control);
     TcpListener::bind(addr).unwrap();
 }
+
+#[test]
+fn scoped_attempts_use_host_logins_and_recheck_permission_after_a_refusal() {
+    use remuda_proxy::{Access, Feedback, Refusal, RouteRequest, Selection};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Scoped {
+        local: Local,
+        revoked: AtomicBool,
+    }
+
+    impl Backend for Scoped {
+        type Provider = Local;
+        fn providers(&self) -> Vec<&Local> {
+            vec![&self.local]
+        }
+        fn authorize(&self, presented: &str) -> Option<Access> {
+            (presented == "test-key").then(|| Access {
+                id: "client".into(),
+                alias: Some("review".into()),
+            })
+        }
+        fn select(&self, request: RouteRequest<'_>) -> Result<Selection<'_, Local>, Refusal> {
+            assert_eq!(request.presented(), Some("test-key"));
+            assert_eq!(request.key_id, "client");
+            assert_eq!(request.alias, "review");
+            if self.revoked.load(Ordering::SeqCst) {
+                assert_eq!(request.attempted, ["local/first"]);
+                return Err(Refusal {
+                    status: 403,
+                    message: "revoked".into(),
+                });
+            }
+            assert!(request.attempted.is_empty());
+            Ok(Selection {
+                provider: &self.local,
+                model: "first".into(),
+                login: Login(42),
+                account_id: "team".into(),
+                name: "work".into(),
+                feedback: Box::new(|result| {
+                    assert!(matches!(
+                        result,
+                        Feedback::Temporary {
+                            retry_after_secs: Some(12)
+                        }
+                    ));
+                    self.revoked.store(true, Ordering::SeqCst);
+                }),
+            })
+        }
+    }
+
+    let mut server = mockito::Server::new();
+    let upstream = server
+        .mock("POST", "/chat")
+        .match_header("x-account", "42")
+        .match_header("authorization", mockito::Matcher::Missing)
+        .match_body(mockito::Matcher::PartialJson(json!({"model":"first"})))
+        .with_status(503)
+        .with_header("retry-after", "12")
+        .expect(1)
+        .create();
+    let host = Arc::new(Scoped {
+        local: Local { url: server.url() },
+        revoked: AtomicBool::new(false),
+    });
+    let control = Control::default();
+    control.apply(
+        Arc::downgrade(&host),
+        Some(Bind {
+            port: 0,
+            lan: false,
+        }),
+    );
+    let addr = control.status().0.unwrap();
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let call = |model| {
+        client
+            .post(format!("http://{addr}/v1/chat/completions"))
+            .bearer_auth("test-key")
+            .body(json!({"model":model, "messages":[]}).to_string())
+            .send()
+            .unwrap()
+    };
+    assert_eq!(call("local/first").status(), 403);
+    assert!(!host.revoked.load(Ordering::SeqCst));
+    let refused = call("review");
+    assert_eq!(refused.status(), 403);
+    assert!(refused.text().unwrap().contains("revoked"));
+    upstream.assert();
+}

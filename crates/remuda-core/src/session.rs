@@ -40,11 +40,17 @@ fn base(store: &Store, provider: &str, name: &str) -> PathBuf {
 /// lasts while either says it runs: a CLI outlives a remuda that was killed,
 /// and its own children, which may outlive it, hold nothing.
 pub struct Lease {
+    access_only: bool,
     _file: Flock,
     cli: Option<PathBuf>,
 }
 
 impl Lease {
+    /// The global CLI retained the refresh token when this session started.
+    pub fn access_only(&self) -> bool {
+        self.access_only
+    }
+
     /// Notes the CLI's process, so the session outlives this remuda.
     pub fn started(&mut self, place: &Path, pid: u32) {
         let path = place.join(format!("cli-{}", std::process::id()));
@@ -167,13 +173,14 @@ fn idle(place: &Path) -> Result<Option<Flock>> {
 
 /// Joins the session, creating its lock if it has none. Waits only on
 /// `in_use`'s probes, which hold the lock for an instant.
-fn join(path: &Path) -> Result<Lease> {
+fn join(path: &Path, access_only: bool) -> Result<Lease> {
     for _ in 0..3 {
         let file = open_lock(path, true)?.context("the lock vanished")?;
         file.lock_shared()
             .with_context(|| format!("failed to lock {}", path.display()))?;
         if still_at(&file, path) {
             return Ok(Lease {
+                access_only,
                 _file: file,
                 cli: None,
             });
@@ -531,7 +538,21 @@ fn finish(store: &Store, p: &dyn Provider, spec: &RunSpec, name: &str) -> Result
         let session = p
             .relocated(&home)
             .with_context(|| format!("{} cannot run in a directory of its own", p.name()))?;
-        said.extend(sync_back(store, p, session.as_ref(), name)?);
+        if base.join(".access-only").try_exists()? {
+            // The global CLI owns the refresh token. Never write a stripped
+            // copy back over it, even after a crash or a global switch.
+            if let Some(creds) = session.live()?
+                && p.refresh_token(&creds).is_some_and(|s| !s.is_empty())
+            {
+                let kept = store.set_aside(p.id(), "unknown", &creds)?;
+                said.push(format!(
+                    "a login made during an access-only session was kept in {}",
+                    kept.display()
+                ));
+            }
+        } else {
+            said.extend(sync_back(store, p, session.as_ref(), name)?);
+        }
         for aside in move_back(p, spec, &home, &base)? {
             said.push(format!(
                 "the session's copy of a file changed meanwhile is kept as {}",
@@ -605,6 +626,43 @@ pub fn recover(store: &Store, providers: &[&dyn Provider]) {
 /// under the store lock, after `ops::sync_live` finished the sessions whose
 /// processes had all ended.
 pub fn start(store: &Store, p: &dyn Provider, name: &str) -> Result<(Lease, RunSpec, PathBuf)> {
+    start_with(store, p, name, Mode::Ordinary)
+}
+
+/// Start an isolated session under the store lock. Sync before choosing who
+/// owns renewal so callers cannot accidentally lease the global refresh token.
+pub fn start_managed(
+    store: &Store,
+    p: &dyn Provider,
+    name: &str,
+) -> Result<(Lease, RunSpec, PathBuf)> {
+    let live = ops::sync_live(store, p)?;
+    if matches!(live, ops::LiveState::Stored { synced: false, .. }) {
+        bail!("cannot confirm the global login for routing");
+    }
+    let mode = if live.active_name() == Some(name) {
+        Mode::AccessOnly
+    } else {
+        Mode::Managed
+    };
+    start_with(store, p, name, mode)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Ordinary,
+    Managed,
+    AccessOnly,
+}
+
+fn start_with(
+    store: &Store,
+    p: &dyn Provider,
+    name: &str,
+    mode: Mode,
+) -> Result<(Lease, RunSpec, PathBuf)> {
+    let active = mode == Mode::AccessOnly;
+    let managed = mode != Mode::Ordinary;
     let spec = p
         .run_spec()
         .with_context(|| format!("remuda run cannot start {} yet", p.name()))?;
@@ -617,6 +675,9 @@ pub fn start(store: &Store, p: &dyn Provider, name: &str) -> Result<(Lease, RunS
             entry.qualified()
         );
     }
+    if managed && !entry.has_verified_identity() {
+        bail!("unverified login identity");
+    }
     let place = place(store, p.id(), name);
     let home = home(store, p.id(), name);
     if place.exists() {
@@ -627,14 +688,52 @@ pub fn start(store: &Store, p: &dyn Provider, name: &str) -> Result<(Lease, RunS
                 place.display()
             );
         }
-        let lease = join(&place.join("lock"))?;
+        let access_only = base(store, p.id(), name)
+            .join(".access-only")
+            .try_exists()?;
+        if managed {
+            let session = p.relocated(&home).context("cannot read session login")?;
+            let creds = session.live()?.context("session is signed out")?;
+            entry.confirm_identity(p, &creds)?;
+            if active && p.refresh_token(&creds).is_some_and(|s| !s.is_empty()) {
+                bail!("a running session already owns this login's refresh token");
+            }
+            if access_only && p.expires_at(&creds).is_none_or(|t| t <= now_ms()) {
+                bail!("the session access token expired; close its terminals and relaunch");
+            }
+        }
+        let lease = join(&place.join("lock"), access_only)?;
         return Ok((lease, spec, home));
     }
-    let lease = join(&place.join("lock"))?;
-    if p.renews() && ops::expires_in_ms(p, &entry).is_some_and(|ms| ms < ops::REFRESH_BEFORE_MS) {
+    if active {
+        if p.expires_at(&entry.creds)
+            .is_none_or(|t| t - now_ms() < ops::REFRESH_BEFORE_MS)
+        {
+            bail!("the global login needs a fresh access token before it can be isolated");
+        }
+        match p.id() {
+            "claude" => entry.creds["claudeAiOauth"]["refreshToken"] = json!(""),
+            "codex" => entry.creds["tokens"]["refresh_token"] = json!(""),
+            _ => bail!("cannot isolate the active login"),
+        }
+    } else if p.renews()
+        && ops::expires_in_ms(p, &entry).is_some_and(|ms| ms < ops::REFRESH_BEFORE_MS)
+    {
         ops::refresh_saved(store, p, &mut entry)?;
     }
-    if let Err(e) = prepare(store, p, &spec, &entry) {
+    if managed {
+        entry.confirm_identity(p, &entry.creds)?;
+    }
+    let lease = join(&place.join("lock"), active)?;
+    let prepared = || -> Result<()> {
+        if active {
+            let dir = base(store, p.id(), name);
+            create_private_dir(&dir)?;
+            fs::write(dir.join(".access-only"), b"")?;
+        }
+        prepare(store, p, &spec, &entry)
+    };
+    if let Err(e) = prepared() {
         let _ = fs::remove_dir_all(&place);
         return Err(e);
     }
@@ -684,6 +783,32 @@ mod tests {
             .flatten()
             .filter(|f| f.file_name().to_string_lossy().starts_with(".set-aside-"))
             .count()
+    }
+
+    #[test]
+    fn managed_sessions_keep_global_refresh_ownership_through_join_and_recovery() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        let _lock = e.store.lock().unwrap();
+        e.stored("work", "company", HOUR);
+        e.sign_in(oauth("a-work", "r-work", HOUR), account("company"));
+        profile(&mut server, "a-work", "company");
+        let (first, _, home) = start_managed(&e.store, &e.claude, "work").unwrap();
+        assert!(first.access_only());
+        assert_eq!(
+            read(&home.join(".credentials.json"))[OAUTH_KEY]["refreshToken"],
+            ""
+        );
+        e.stored("personal", "personal", HOUR);
+        e.sign_in(oauth("a-personal", "r-personal", HOUR), account("personal"));
+        let (second, _, joined) = start_managed(&e.store, &e.claude, "work").unwrap();
+        assert_eq!(joined, home);
+        assert!(second.access_only());
+        drop((first, second));
+        recover(&e.store, &[&e.claude]);
+        assert!(!home.exists());
+        assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-work"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-personal"));
     }
 
     #[test]

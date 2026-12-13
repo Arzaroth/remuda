@@ -4,17 +4,18 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::Backend;
 use super::journal::Trace;
 use super::listen::error_body;
 use super::route;
 use super::translate;
+use super::{Access, Backend, Feedback, RouteRequest, Selection};
 use crate::http::Head;
 use crate::http::write_head;
 use crate::now_ms;
 use crate::provider::{Format, Provider};
 
 /// A request the proxy has read and accepted, about to be sent on.
+#[derive(Clone)]
 pub struct Call<'a> {
     pub format: Format,
     pub count_tokens: bool,
@@ -23,7 +24,7 @@ pub struct Call<'a> {
     /// When the request arrived, and the id of the key it came with.
     pub at: i64,
     pub started: Instant,
-    pub key: Option<String>,
+    pub key: Access,
 }
 
 /// Refused before anything was written back.
@@ -149,37 +150,112 @@ fn active<P: Provider + ?Sized>(p: &P) -> Result<P::Login, Refusal> {
     Ok(creds)
 }
 
-/// Sends `call` on and writes the answer back, then logs it, unless it only
-/// counted tokens.
+/// A scoped attempt always starts with the original body. Only a temporary
+/// upstream refusal before write_head can advance to the next target.
 pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Result<(), Refusal> {
-    let mut trace = Trace::new(call.at, call.started, call.key.clone(), call.format);
+    let Some(alias) = call.key.alias.as_deref() else {
+        return attempt(backend, call, out, None).0;
+    };
+    if call.body["model"].as_str() != Some(alias)
+        || ["models", "provider", "route", "fallbacks"]
+            .iter()
+            .any(|k| call.body.get(*k).is_some())
+    {
+        return Err(refuse(403, "model outside key scope"));
+    }
+    let mut attempted = Vec::new();
+    let mut previous = None;
+    loop {
+        let request = RouteRequest {
+            key_id: &call.key.id,
+            alias,
+            count_tokens: call.count_tokens,
+            head: call.head,
+            attempted: &attempted,
+        };
+        let choice = match backend.select(request) {
+            Ok(choice) => choice,
+            Err(e) if e.status == 503 => return Err(previous.unwrap_or(e)),
+            Err(e) => return Err(e),
+        };
+        let target = format!("{}/{}", choice.provider.id(), choice.model);
+        if attempted.contains(&target) {
+            return Err(previous.unwrap_or_else(|| refuse(503, "duplicate route")));
+        }
+        let (result, retry) = attempt(backend, call.clone(), out, Some(choice));
+        if !retry || attempted.len() >= 15 {
+            return result;
+        }
+        previous = result.err();
+        attempted.push(target);
+    }
+}
+
+fn attempt<B: Backend>(
+    backend: &B,
+    call: Call,
+    out: &mut impl Write,
+    choice: Option<Selection<'_, B::Provider>>,
+) -> (Result<(), Refusal>, bool) {
+    let mut trace = Trace::new(
+        call.at,
+        call.started,
+        Some(call.key.id.clone()),
+        call.format,
+    );
     let counting = call.count_tokens;
-    let result = send(backend, call, out, &mut trace);
+    let result = send(backend, call, out, &mut trace, choice);
+    let retry = result.is_err() && matches!(trace.status, 429 | 503);
     if !counting && let Some(request) = trace.request(result.as_ref().err().map(|r| r.status)) {
         backend.record(request);
     }
-    result
+    (result, retry)
 }
 
-fn send(
-    backend: &impl Backend,
+fn send<B: Backend>(
+    backend: &B,
     mut call: Call,
     out: &mut impl Write,
     trace: &mut Trace,
+    choice: Option<Selection<'_, B::Provider>>,
 ) -> Result<(), Refusal> {
     let model = call
         .body
         .get("model")
         .and_then(Value::as_str)
         .filter(|m| !m.is_empty())
-        .ok_or_else(|| refuse(400, "the request names no model"))?
-        .to_owned();
+        .ok_or_else(|| refuse(400, "the request names no model"))?;
+    let (target, feedback) = if let Some(choice) = choice {
+        let provider = choice.provider;
+        let formats = provider.formats(&choice.model);
+        let format = if formats.contains(&call.format) {
+            call.format
+        } else {
+            *formats
+                .first()
+                .ok_or_else(|| refuse(503, "unsupported route"))?
+        };
+        trace.provider = Some(provider.id());
+        trace.model = choice.model.clone();
+        trace.login = Some((choice.account_id, choice.name));
+        (
+            Target {
+                provider,
+                model: choice.model,
+                creds: choice.login,
+                format,
+            },
+            Some(choice.feedback),
+        )
+    } else {
+        (pick(backend, model, call.format, trace)?, None)
+    };
     let Target {
         provider: p,
         model,
         creds,
         format: target,
-    } = pick(backend, &model, call.format, trace)?;
+    } = target;
     let asked_stream = call.body.get("stream").and_then(Value::as_bool) == Some(true);
     trace.stream = asked_stream;
     let translated = target != call.format;
@@ -268,6 +344,25 @@ fn send(
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned)
     };
+    if let Some(report) = feedback {
+        if matches!(status, 429 | 503) {
+            report(Feedback::Temporary {
+                retry_after_secs: header("retry-after").and_then(|s| s.parse().ok()),
+            });
+            return Err(refuse(status, "upstream temporarily unavailable"));
+        }
+        if !(200..300).contains(&status) {
+            return Err(refuse(
+                status,
+                if matches!(status, 401 | 403) {
+                    "upstream authentication failed"
+                } else {
+                    "upstream rejected the request"
+                },
+            ));
+        }
+        report(Feedback::Accepted);
+    }
     let content_type = header("content-type").unwrap_or_else(|| "application/json".to_owned());
     let mut extra = Vec::new();
     for name in ["retry-after", "request-id", "x-request-id"] {
@@ -367,16 +462,20 @@ const KEPT_BODY: usize = 8 << 20;
 
 /// The models of every provider with an active login, in the shape the
 /// client asked for.
-pub fn models(backend: &impl Backend, anthropic: bool) -> Value {
+pub fn models(backend: &impl Backend, anthropic: bool, alias: Option<&str>) -> Value {
     let mut ids = Vec::new();
-    for p in backend.providers() {
-        let live = matches!(p.live(), Ok(Some(_)));
-        if !live {
-            continue;
-        }
-        for m in route::models(p.id()) {
-            if !p.formats(route::bare(m)).is_empty() {
-                ids.push((p.id(), *m));
+    if let Some(alias) = alias {
+        ids.push(("remuda", alias));
+    } else {
+        for p in backend.providers() {
+            let live = matches!(p.live(), Ok(Some(_)));
+            if !live {
+                continue;
+            }
+            for m in route::models(p.id()) {
+                if !p.formats(route::bare(m)).is_empty() {
+                    ids.push((p.id(), *m));
+                }
             }
         }
     }

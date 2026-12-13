@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 pub use inferfolio::credentials::Meta;
 use serde_json::Value;
 
@@ -41,6 +41,39 @@ impl Entry {
             },
             verified: true,
         }
+    }
+
+    /// Whether this stored identity can be used for a restricted operation.
+    /// Older entries without a digest still work for ordinary store commands.
+    pub fn has_verified_identity(&self) -> bool {
+        let id = &self.meta.account_id;
+        self.verified
+            && self.meta.creds_digest.is_some()
+            && !id.is_empty()
+            && (self.provider != "claude"
+                || id
+                    .split_once("__")
+                    .is_some_and(|(u, o)| !u.is_empty() && !o.is_empty()))
+    }
+
+    /// Check the credential about to be used, including a running session's
+    /// possibly rotated copy, against this entry's verified identity.
+    pub fn confirm_identity(&self, p: &dyn crate::Provider, creds: &Value) -> Result<()> {
+        ensure!(
+            self.has_verified_identity() && p.id() == self.provider,
+            "unverified login identity"
+        );
+        if p.id() == "codex" {
+            crate::codex::check_route(creds)?;
+        }
+        let id = p.identify(creds).map_err(|_| {
+            anyhow::anyhow!("could not verify the selected login with its provider")
+        })?;
+        ensure!(
+            id.account_id == self.meta.account_id,
+            "the selected login changed identity"
+        );
+        Ok(())
     }
 
     pub fn qualified(&self) -> String {
