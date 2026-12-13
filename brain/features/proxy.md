@@ -101,22 +101,23 @@ elsewhere needs this machine's address put in by hand.
 
 ## The request log
 
-Every request the proxy forwards becomes a line in
-`<store>/.proxy-requests.jsonl` (rotated to `.proxy-requests.1.jsonl` at 8
-MiB): when it came, the provider and model, the stored login it spent, the id
-of the key it came with (never the key), the client's format and whether it
-streamed, how it ended (`ok`, `failed`, `canceled` when the client went away
-first), the status the client got, the time to the upstream's headers and in
-all, the tokens, and the message and request ids the client was given. A
-request refused before a provider is picked (no key, a body that is not a
-JSON object or names no model, a model no provider serves) is not one of
-anyone's and is not logged, and neither is a `count_tokens`. Once a provider
-is picked, a refusal is logged as `failed` with the status the client got:
-a signed-out or expired login, or a body the provider's endpoint cannot
-take. The format is `inferfolio::usage::requests`, which TokenGauge
-reads too: Claude Code going through the proxy writes the same ids in its
-transcript, so TokenGauge counts the request once and takes its login from
-here.
+Each forwarding attempt gets a separate log entry. When a scoped request
+falls back after a 429, the first entry records the 429 and the next
+records the outcome of the new attempt. Only the final response reaches
+the client.
+
+Remuda writes `<store>/.proxy-requests.jsonl` and rotates it to
+`.proxy-requests.1.jsonl` at 8 MiB. Each line identifies the time, provider,
+model, stored login and key ID. The key itself stays private. The entry
+includes the client format, streaming flag, HTTP status, time to headers,
+total duration, token counts, message ID and request ID. Outcomes are
+`ok`, `failed` or `canceled` if the client disconnected first.
+
+Remuda skips token counts and refusals before provider selection. A
+refusal after selection, such as an expired login, records a failed attempt.
+TokenGauge reads the same `inferfolio::usage::requests` format and matches
+message IDs with Claude Code transcripts to count a request once and
+attribute it to the login recorded here.
 
 ## Sources
 

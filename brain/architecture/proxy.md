@@ -101,8 +101,10 @@ restricts model listings and refuses other model names. It calls
 
 [Remuda's selector](../../src/proxy/scoped.rs) rechecks the key,
 [policy intersection](../features/routing.md#scoped-requests), quota,
-leases and credential identity under the store lock. It returns one
-target and a feedback callback for cooldowns and review preferences.
+leases, expiry and cooldowns under the store lock. It releases the lock
+during provider identity checks and then repeats the selection under lock.
+The credential and route must still agree. Temporary refusals set cooldowns
+at header time. Only successful delivery sets a review preference.
 Each attempt starts from the original client body and records its own
 trace. Only a temporary refusal before output can advance to another
 configured target. The proxy library never opens the credential store.

@@ -29,7 +29,10 @@ checks and session lifetime and implements the host callbacks of
    credentials. These are local token checks. The upstream authenticates them.
 3. New policies require fresh named TokenGauge readings. A snapshot over
    30 minutes old, one from before the last switch, a stale reading, or
-   exhausted windows cannot authorize fallback. Turning off that requirement
+   exhausted windows cannot authorize fallback. A named reading must also
+   be at least as recent as the login's capture and last credential file
+   change. This prevents a reused name from inheriting old quota. A rename,
+   restore or token rewrite can require a new reading. Turning off that requirement
    allows policy order when the provider has no figures at all. It does
    not waive an existing stale reading. If any policy requires quota, it
    applies to the whole selection.
@@ -56,7 +59,9 @@ is that checkout's `.git`. Nested checkouts retain their ancestors' matches.
 
 All local fetch and push URLs count, including forks. HTTPS, SSH and scp-style URLs
 match across clones. User information, default HTTP(S) and SSH ports,
-trailing slashes and a final `.git` drop out. Hosts and GitHub paths fold
+trailing slashes and a single repository suffix `.git` drop out. Namespace
+names retain `.git`. For a repository whose name itself ends in `.git`,
+use the clone URL spelling with `.git.git`. Hosts and GitHub paths fold
 case. Other paths preserve it. Remuda runs `/usr/bin/git config` on specific
 bounded regular files with an empty environment and includes disabled.
 Includes and unsupported addresses refuse remote resolution. It does not
@@ -133,14 +138,19 @@ The key is the client boundary. Its model list contains only its alias.
 Raw models, alternate routing fields and caller-supplied project claims
 cannot expand it. Before each attempt the listener rechecks the key,
 alias, both policies, quota, session leases and cooldowns under the store
-lock. It confirms the chosen login, releases the lock and uses its access
-credential without switching the CLI or refreshing on an upstream failure.
+lock. It skips expired stored logins before ranking. It then releases the
+lock to confirm the chosen identity with the provider. Before forwarding,
+it repeats selection under the lock and requires the same credential and
+route. A scoped request never syncs, repairs or refreshes stored logins.
+If the global CLI renewed its login, run `remuda ls` to sync it.
 The local request journal records the actual target and login per attempt
 except for token counts.
 
 Only HTTP 429 or 503 before writing a response can advance to another
 listed target. Cooldown applies to the account and target, using numeric
-Retry-After seconds (1 to 86400, default 60). Authentication errors,
+Retry-After seconds (1 to 86400, default 60). When fallback runs out, the
+client receives the final temporary status and any numeric `Retry-After`.
+Authentication errors,
 transport failures and partial streams stop. No paid route is added
 automatically. An optional opaque `X-Remuda-Review` hint prefers a previous
 successful account and model for an hour while eligible. It is scoped

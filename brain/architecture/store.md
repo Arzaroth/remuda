@@ -9,6 +9,7 @@
 ## Layout
 
 ```
+<store>/.routing-pending          first activation in progress, launches blocked
 <store>/.routing-enabled          opt-in marker retained if the rules directory is lost
 <store>/.routing/rules.json       local permissions and mappings, never exported
 <store>/.shims/{claude,codex}     optional links to remuda
@@ -148,7 +149,11 @@ rules. It prevents stale saves and detects accidental edits, including a
 missing mapping in an otherwise valid document. The version and rules are
 written together. Edit through the page and restore a damaged file from a
 trusted backup.
-A remaining marker or rules directory with missing rules makes a launch
+
+On first save, the editor creates `.routing-pending` before writing any
+rules and renames it to `.routing-enabled` to activate them. If interrupted,
+the editor can retry setup while launches stay blocked. After activation,
+a remaining marker or rules directory with missing rules makes a launch
 fail closed. The trust boundary is the local store. Replacing the whole
 store or pointing Remuda at a different one also changes the policies.
 The credential and sidecar formats read by TokenGauge are unchanged.

@@ -13,7 +13,7 @@ To use the crate from a tagged release, add the following dependency.
 
 ```toml
 [dependencies]
-remuda-proxy = { git = "https://github.com/Arzaroth/remuda", tag = "v0.47.0" }
+remuda-proxy = { git = "https://github.com/Arzaroth/remuda", tag = "v0.46.0" }
 ```
 
 The optional `claude` feature exposes the Claude Code inference adapter.
@@ -57,4 +57,6 @@ callback. Release any store lock before returning. A 429 or 503 before
 output can trigger another selection, up to 16 different targets per
 request. The host sees the earlier targets in `RouteRequest::attempted`.
 The [host tests](tests/host.rs) exercise both interfaces, including
-revocation between attempts. These APIs are available from v0.47.0.
+revocation between attempts. To use these APIs with the Git
+dependency above, replace the `tag` field with
+`rev = "995d508f384a5d0d796978469616089380fa3914"`.

@@ -108,9 +108,12 @@ The binary is static, so the packages run on anything from Debian 12 and
 Ubuntu 22.04 up. A packaged binary upgrades through its package manager:
 `remuda --update` refuses to replace it.
 
-Moving from an `install.sh` install to a package, remove `~/.local/bin/remuda`
-and `~/.config/systemd/user/remuda-*` first: both come ahead of the package's
-copies, and the units there run `~/.local/bin/remuda`.
+When moving from `install.sh` to a package, first remove any routing shims
+with `~/.local/bin/remuda shims --remove`. Only the binary they point to can
+remove them. Then remove `~/.local/bin/remuda` and
+`~/.config/systemd/user/remuda-*`. Both take precedence over the package's
+copies. After installation, run `remuda shims` with the package binary to
+recreate the links if you used them before.
 
 ## Commands
 
@@ -547,6 +550,7 @@ copilot/<name>.json       {"key": ...}, a GitHub token
 .runs/<cli>/<name>/       a `remuda run` session's directory, until its
                           tokens are back in the store
 .routing/rules.json       local project policies, account groups and aliases
+.routing-pending          blocks launches during first setup
 .routing-enabled          remembers that the rules are required
 .shims/                   optional private Claude and Codex links
 .pins.json                the .remuda.toml files allowed, with their digests

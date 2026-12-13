@@ -40,8 +40,12 @@ processes have all ended), then `session::start`:
    its lock too and runs in the same directory, as two terminals share the
    CLI's own. A directory left by a session that could not be finished
    refuses the run, since its newest tokens are in it.
-2. Otherwise the login's lock is taken. If its access token expires within 5
-   minutes it is refreshed, as a switch does (`ops::REFRESH_BEFORE_MS`).
+2. Otherwise the login's lock is taken. A renewable session refreshes a
+   token with less than five minutes left (`ops::REFRESH_BEFORE_MS`).
+   When a managed launch selects the active login, the global CLI keeps
+   renewal. If fewer than five minutes remain, open the global CLI to
+   renew the login and retry. Close expired access-only sessions before
+   relaunching. Even an unmanaged launch cannot join an expired copy.
 3. `<store>/.runs/<cli>/<name>/home` is built (0700). Every entry of the CLI's
    own directory (`Provider::home`) is a symlink, so history, projects,
    settings, sessions and logs stay shared. For Claude Code, the files that
@@ -98,8 +102,11 @@ whose processes all died is finished by the next command that syncs a live
 login, which is nearly every command. `session::finish`, under the store
 lock and the session's exclusive lock:
 
-1. **Tokens.** The session's login (`Provider::relocated` reads `home`) goes
-   back to the store when it changed, if it is the same login. That holds when
+1. **Tokens.** An access-only session never writes credentials back to the
+   store. The `.access-only` marker tells recovery to set aside any new
+   renewable login it finds there. For renewable sessions, the session's
+   login (`Provider::relocated` reads `home`) goes back to the store when
+   it changed, if it is the same login. That holds when
    it still has the refresh token the store has, or when `Provider::identify`
    names the stored account for it. Tokens of another account (a `/login`
    inside the session) are set aside. Tokens older than the store's are set
@@ -189,10 +196,12 @@ parse is passed over with a warning, so a stray one never stops the CLI from
 starting. A pin naming a login that is not stored is an error.
 
 `remuda shell-init bash|zsh|fish` prints one function per CLI that can run,
-`claude() { command remuda run claude -- "$@"; }`. Typing `claude` then starts
-the pinned login, or plain `claude` where nothing is pinned. Unpinned,
-remuda `exec`s the CLI before it reads or writes anything in the store
-beyond the allowlist, which it reads only when a `.remuda.toml` is found.
+`claude() { command remuda run claude -- "$@"; }`. When routing is unconfigured, typing
+`claude` starts the pinned login or runs plain `claude` without a pin.
+Apart from checking whether routing is enabled, the unpinned path reads
+only the allowlist, and only if a `.remuda.toml` exists. With routing
+enabled, the shell function checks project policies even without a pin.
+Strict mode refuses an unmatched launch.
 
 ## Sources
 

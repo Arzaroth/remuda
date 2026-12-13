@@ -8,7 +8,7 @@ sessions. It builds without the web page, command parser or inference proxy.
 
 ```toml
 [dependencies]
-remuda-core = { git = "https://github.com/Arzaroth/remuda", tag = "v0.47.0" }
+remuda-core = { git = "https://github.com/Arzaroth/remuda", tag = "v0.46.0" }
 ```
 
 This example lists the verified names in a stored snapshot. It does not open a
@@ -66,4 +66,6 @@ register the child and `session::leave` under the lock when it exits.
 
 `Entry::has_verified_identity` checks the stored metadata and digest.
 `Entry::confirm_identity` compares the actual credential with that
-identity through its provider. These APIs are available from v0.47.0.
+identity through its provider. To use these APIs with the Git
+dependency above, replace the `tag` field with
+`rev = "995d508f384a5d0d796978469616089380fa3914"`.
