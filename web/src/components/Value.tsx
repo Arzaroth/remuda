@@ -35,7 +35,7 @@ function flags(w: Week): string {
   const out: string[] = [];
   if (w.open) out.push('so far');
   if (w.missingBaseline) out.push('weekly baseline unavailable after Fable reset');
-  if (w.baseline != null) out.push(`weekly change since the first reading at ${w.baseline}%`);
+  if (typeof w.baseline === 'number' && w.baseline > 0) out.push(`weekly change since the first reading at ${w.baseline}%`);
   if (w.excludedUsd) out.push(`${money(w.excludedUsd)} before that reading excluded`);
   const days = cutShort(w);
   if (days != null) out.push(days < 1 ? 'reset the same day' : `reset after ${Math.round(days)} day${Math.round(days) === 1 ? '' : 's'}`);

@@ -132,6 +132,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
         ) else {
             continue;
         };
+        let samples = samples(c).unwrap_or_default();
         out.push(Span {
             recorded: c["accountDigest"].as_str(),
             provider,
@@ -142,8 +143,8 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
             resets,
             used,
             open: false,
-            samples: samples(c).unwrap_or_default(),
-            seen: ms(c.get("seenAt")),
+            seen: ms(c.get("seenAt")).or_else(|| samples.last().map(|s| s.0)),
+            samples,
             carry: false,
         });
     }
@@ -287,9 +288,15 @@ impl Span<'_> {
     fn split_at(&mut self, at: i64, before: Option<u64>, carry: bool) -> Self {
         let cut = self.samples.partition_point(|s| s.0 < at);
         let samples = self.samples.split_off(cut);
+        // A closed window retains its final reading after the samples expire.
+        let last = self.seen.map(|seen| (seen, self.used));
+        let after = last.filter(|(seen, _)| *seen >= at);
+        let prior = last
+            .filter(|(seen, _)| *seen < at)
+            .or_else(|| self.samples.last().copied());
         let new = Self {
-            used: samples.last().map_or(0, |s| s.1),
-            seen: samples.last().map(|s| s.0),
+            used: after.map_or(0, |s| s.1),
+            seen: after.map(|s| s.0),
             samples,
             opened: at,
             carry,
@@ -297,10 +304,8 @@ impl Span<'_> {
         };
         self.open = false;
         self.resets = at;
-        self.seen = self.samples.last().map(|s| s.0);
-        self.used = before
-            .or_else(|| self.samples.last().map(|s| s.1))
-            .unwrap_or(0);
+        self.seen = prior.map(|s| s.0);
+        self.used = before.or_else(|| prior.map(|s| s.1)).unwrap_or(0);
         new
     }
 }
@@ -385,13 +390,7 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
             else {
                 continue;
             };
-            let old = &mut spans[i];
-            // With neither a matching refill nor retained samples we cannot
-            // reconstruct the two sides of an archived window.
-            if old.samples.is_empty() && !old.open {
-                continue;
-            }
-            let new = old.split_at(e.at, before, carry);
+            let new = spans[i].split_at(e.at, before, carry);
             spans.insert(i + 1, new);
         }
     }
@@ -1261,6 +1260,54 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert!(got[0].missing_baseline && got[0].usd_per_percent.is_none());
         assert_eq!(got[0].opened_at, at);
+    }
+
+    #[test]
+    fn a_missed_reset_still_splits_spend_when_the_samples_expire() {
+        let at = MON + DAY;
+        let archived = |window: &str, used| {
+            json!({"provider":"claude","credential":"work",
+            "window":window,"windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(at+HOUR),"used":used})
+        };
+        let history = json!({"closed":[archived("secondary",60),archived(FABLE,98)]});
+        let mut rows = hourly(&[
+            (at - HOUR, Some("d-work"), 104.0),
+            (at, Some("d-work"), 196.0),
+        ]);
+        for r in &mut rows.rows {
+            r.provider = "claude".into();
+            r.model = "claude-fable-5-2".into();
+        }
+        let got = claude_weeks(&history, &[reset_event(at, "fable")], &rows);
+        assert_eq!(got.len(), 4);
+        let weekly = got.iter().find(|w| !w.fable && w.opened_at == at).unwrap();
+        assert!(weekly.missing_baseline && weekly.usd_per_percent.is_none());
+        assert_eq!(weekly.usd, 196.0);
+        assert!(got.iter().any(|w| !w.fable
+            && w.ends_at == at
+            && w.used == 52
+            && w.usd_per_percent == Some(2.0)));
+        assert!(got.iter().any(|w| w.fable
+            && w.opened_at == at
+            && w.used == 98
+            && w.usd_per_percent == Some(2.0)));
+    }
+
+    #[test]
+    fn a_zero_weekly_reading_counts_the_whole_period_after_the_reset() {
+        let at = MON + DAY;
+        let history = json!({"trails":[{"provider":"claude","credential":"work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"resetsAt":iso(MON+7*DAY),
+            "samples":[[at-HOUR,52],[at+HOUR/2,0],[at+HOUR,4]]}]});
+        let mut rows = hourly(&[(at, Some("d-work"), 16.0)]);
+        rows.rows[0].provider = "claude".into();
+        let got = claude_weeks(&history, &[reset_event(at, "fable")], &rows);
+        assert_eq!(got[0].baseline, Some(0));
+        assert_eq!(
+            (got[0].excluded_usd, got[0].usd_per_percent),
+            (0.0, Some(4.0))
+        );
     }
 
     #[test]
