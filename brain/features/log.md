@@ -61,6 +61,16 @@ the page, and `serve`'s rounds, as a store change does. Writing is best effort: 
 never fails the command it describes. Nothing is logged when there is no
 store, so the log never starts one.
 
+## Reset history
+
+Value reads confirmed Claude resets from `<store>/.usage-resets.json` (0600)
+and both log files. It counts each event once. Under the same log lock,
+remuda writes that history atomically on confirmation and before rotation,
+so a reset recorded by an older version survives even if no new reset is
+spent. Each read and write keeps the last 400 days of the spend export plus
+seven days for a week that straddles the start of the export. A damaged
+history file makes Value unavailable until repaired.
+
 ## Sources
 
 - [crates/remuda-core/src/logbook.rs](../../crates/remuda-core/src/logbook.rs)

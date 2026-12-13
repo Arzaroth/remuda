@@ -16,6 +16,7 @@
 - Value uses the time Claude confirmed a banked reset, even if the next
   usage check misses zero. After a Fable reset, the all-model rate measures
   changes from the first weekly reading so it does not count carryover twice.
+  These calculations survive log rotation.
 - Extreme timestamps in a usage record no longer risk an arithmetic
   overflow in the Value tab.
 

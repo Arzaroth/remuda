@@ -115,7 +115,9 @@ see [../features/run.md](../features/run.md).
 artifact and the switches back the artifact hook owes; see
 [../features/artifact-hook.md](../features/artifact-hook.md).
 `<store>/.log.jsonl` (and `.log.1.jsonl` once it rotates) is the log, appended
-to under `<store>/.log.lock`; see [../features/log.md](../features/log.md).
+to under `<store>/.log.lock`. The same lock guards `<store>/.usage-resets.json`,
+which keeps confirmed Claude resets for Value across log rotations. See
+[../features/log.md](../features/log.md).
 `<store>/.attribution.jsonl` is the ledger of which login each CLI spent and
 when, appended to under `<store>/.attribution.lock`; its format belongs to
 `inferfolio::usage::ledger`, and TokenGauge reads it (below).

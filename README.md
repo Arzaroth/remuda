@@ -572,6 +572,8 @@ copilot/<name>.json       {"key": ...}, a GitHub token
 .log.jsonl                what remuda did, one event per line, for
                           `remuda log` and the page's Log; it moves to
                           .log.1.jsonl at 1 MiB, .log.lock guards both
+.usage-resets.json        confirmed Claude resets for Value, kept across
+                          log rotations for the 400-day export plus a week
 ```
 
 Files are 0600 and directories 0700. Other tools read the store: TokenGauge

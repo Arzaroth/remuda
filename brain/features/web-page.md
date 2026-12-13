@@ -258,7 +258,8 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   week reset early ends where the next one opened and says after how many
   days, and the open week runs to now ("so far").
   For a confirmed reset from the page, Value uses the time in the local
-  [log](log.md) and any readings taken just before redemption. It adjusts
+  [reset history](log.md#reset-history) and any readings taken just before
+  redemption. It adjusts
   the split TokenGauge observed or splits a trail itself if polling missed
   the drop. Older log events without grant details can only adjust an
   observed split. A coincident Fable split indicates a Fable reset.
