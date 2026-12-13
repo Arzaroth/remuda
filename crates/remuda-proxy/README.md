@@ -27,10 +27,14 @@ Remuda opts in. Standard Messages translation works with the feature off.
 2. Implement [Backend](src/lib.rs) for a shared host. Authenticate each key
    and return a non-secret identifier for logging. A missing or rejected key
    gets HTTP 401 before the proxy reads the request body. Use the optional
-   callbacks to attribute requests and record usage.
+   callbacks to attribute requests and record usage. `Backend::record`
+   covers inference requests that reach a supported provider, including
+   login refusals. It skips token counts, model listings and earlier rejections.
 3. Keep the host in an `Arc`. Pass `Arc::downgrade(&host)` and
    `Some(Bind { port: 0, lan: false })` to `Control::apply`. Read the assigned
-   address from `Control::status`. Use `provider/model` for custom providers.
+   address from `Control::status`. Keep the host alive while serving. If its
+   last `Arc` is dropped, the controller reports a backend error.
+   Use `provider/model` for custom providers.
 4. Call `apply` with `None` or drop the controller to release the port.
    In-flight requests can finish. The listener serves plain HTTP. Keep
    `lan` false unless the network is trusted.

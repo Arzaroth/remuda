@@ -38,7 +38,9 @@ pub trait Backend: Send + Sync {
     ) -> Option<(String, String)> {
         None
     }
-    /// Told of each request once it is over.
+    /// Called after an inference request selects a supported provider, even
+    /// if the login is refused. Token counts, model listings and requests
+    /// rejected before provider selection do not produce records.
     fn record(&self, _request: inferfolio::usage::requests::Request) {}
 }
 
@@ -93,16 +95,17 @@ impl Control {
         }
     }
 
-    /// The bound address, or why there is none while it is enabled.
+    /// The bound address, or why there is none while enabled. Only a
+    /// disabled listener returns `(None, None)`.
     pub fn status(&self) -> (Option<SocketAddr>, Option<String>) {
         match self.state.lock() {
-            Ok(s) => (
-                s.running
-                    .as_ref()
-                    .filter(|r| r.backend.strong_count() > 0)
-                    .map(|r| r.addr),
-                s.error.clone(),
-            ),
+            Ok(s) => match &s.running {
+                Some(r) if r.backend.strong_count() == 0 => {
+                    (None, Some("the proxy backend is unavailable".to_owned()))
+                }
+                Some(r) => (Some(r.addr), None),
+                None => (None, s.error.clone()),
+            },
             Err(_) => (None, Some("the proxy's state is poisoned".to_owned())),
         }
     }

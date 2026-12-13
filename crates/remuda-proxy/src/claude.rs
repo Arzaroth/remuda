@@ -32,6 +32,9 @@ pub fn upstream(base: &str, token: &str, format: Format, user_agent: &str) -> Op
 /// A subscription token is taken for Claude Code's own requests only, so
 /// another client's request opens with Claude Code's system line.
 pub fn shape(body: &mut Value, user_agent: Option<&str>) -> Result<()> {
+    let Value::Object(body) = body else {
+        bail!("request body must be a JSON object");
+    };
     if user_agent.is_some_and(|ua| ua.starts_with("claude-cli/")) {
         return Ok(());
     }
@@ -54,13 +57,31 @@ pub fn shape(body: &mut Value, user_agent: Option<&str>) -> Result<()> {
         }
         Some(_) => bail!("system must be a string or a list of blocks"),
     };
-    body["system"] = Value::Array(system);
+    body.insert("system".to_owned(), Value::Array(system));
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_object_bodies_are_rejected_without_mutation() {
+        for original in [
+            json!([]),
+            json!(42),
+            json!(null),
+            json!("text"),
+            json!(true),
+        ] {
+            for agent in [None, Some("claude-cli/test")] {
+                let mut body = original.clone();
+                assert!(shape(&mut body, agent).is_err());
+                assert_eq!(body, original);
+            }
+        }
+    }
+
     #[test]
     fn another_clients_request_opens_with_claude_codes_line() {
         let shaped = |system: Option<Value>, ua: Option<&str>| {

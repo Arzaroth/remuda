@@ -55,6 +55,33 @@ impl Backend for Host {
 }
 
 #[test]
+fn losing_the_backend_is_distinct_from_disabling_the_listener() {
+    let host = Arc::new(Host {
+        provider: Local { url: String::new() },
+        key: "test",
+        journal: mpsc::channel().0,
+    });
+    let backend = Arc::downgrade(&host);
+    let control = Control::default();
+    control.apply(
+        backend.clone(),
+        Some(Bind {
+            port: 0,
+            lan: false,
+        }),
+    );
+    assert!(control.status().0.is_some());
+
+    drop(host);
+    let (addr, error) = control.status();
+    assert_eq!(addr, None);
+    assert!(error.unwrap().contains("backend"));
+
+    control.apply(backend, None);
+    assert_eq!(control.status(), (None, None));
+}
+
+#[test]
 fn an_independent_host_authenticates_routes_and_records() {
     let mut server = mockito::Server::new();
     let upstream = server
