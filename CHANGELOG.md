@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-13
+
 ### Added
 
 - In Usage → Value, **All models** estimates how much of each Claude
