@@ -10,6 +10,7 @@ import {
   changeText,
   cutShort,
   FILTERS,
+  modelRates,
   plans,
   weights,
   type Filters,
@@ -61,6 +62,77 @@ const ORDERS: [Order, string][] = [
 ];
 const weeksText = (n: number) => `${n} week${n === 1 ? '' : 's'}`;
 const names = (ps: Plan[]) => ps.map((p) => p.login).join(', ');
+
+function ModelValue(props: { weeks: Week[] }) {
+  const rows = createMemo(() => modelRates(props.weeks));
+  const rated = createMemo(() => rows().filter((r) => r.perDollar != null));
+  const reference = () => rated().length > 1 ? rated()[0] : null;
+  const largest = () => Math.max(...rated().map((r) => r.perDollar!));
+  return (
+    <div class="v-models">
+      <Show
+        when={rows().length}
+        fallback={<p class="v-hidden">Model estimates need hourly spend and matching shared weekly readings. None overlap in the weeks shown.</p>}
+      >
+        <div class="v-scroll">
+          <table class="u-table">
+            <caption>Estimated use of the shared weekly allowance</caption>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Week per $1</th>
+                <Show when={reference()}><th>Relative use</th></Show>
+                <th>Per 1%</th>
+                <th class="v-spend">Matched spend</th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={rows()}>
+                {(r) => (
+                  <tr>
+                    <td>
+                      {r.model}
+                      <small class="v-compact">{money(r.usd)} in {r.count} interval{r.count === 1 ? '' : 's'}</small>
+                      <Show when={r.perDollar && r.count < 5}><small>Early estimate</small></Show>
+                    </td>
+                    <Show when={r.perDollar} fallback={<td class="u-note" colSpan={reference() ? 3 : 2}>Not enough data</td>}>
+                      {(rate) => (
+                        <>
+                          <td>
+                            <div class="v-draw">
+                              <span aria-hidden="true"><i style={{ width: `${100 * rate() / largest()}%` }} /></span>
+                              {rate().toLocaleString(undefined, { maximumSignificantDigits: 3 })}%
+                            </div>
+                          </td>
+                          <Show when={reference()}>
+                            {(ref) => <td>{r === ref() ? 'Baseline' : factor(rate() / ref().perDollar!)}</td>}
+                          </Show>
+                          <td>{money(1 / rate())}</td>
+                        </>
+                      )}
+                    </Show>
+                    <td class="v-spend">
+                      {money(r.usd)}
+                      <small>{r.count} interval{r.count === 1 ? '' : 's'}</small>
+                    </td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </div>
+        <p class="v-hidden">
+          Lower percentages mean $1 at API prices uses less of this login’s week.{' '}
+          <Show when={reference()}>×2 means twice the baseline’s weekly use for the same $1. </Show>
+          Workload and missed activity can affect estimates. Separate model limits are excluded.
+        </p>
+        <Show when={rows().some((r) => !r.perDollar)}>
+          <p class="v-hidden">A model needs at least two intervals with enough variation to separate its use from other models and rounding.</p>
+        </Show>
+      </Show>
+    </div>
+  );
+}
 
 export function Value(props: { answer: ValueAnswer; provider: string | null; login: string | null }) {
   const shown = createMemo(() =>
@@ -185,6 +257,9 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                     )}
                   </Show>
                 </h3>
+                <Show when={p.provider === 'claude'}>
+                  <ModelValue weeks={weeks} />
+                </Show>
                 <Show when={charted().length > 1}>
                   <LineChart
                     dates={charted().map((w) => iso(w.openedAt))}

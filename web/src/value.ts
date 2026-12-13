@@ -1,5 +1,7 @@
 import type { Login } from './spend';
 
+type Interval = { from: number; until: number; used: number; usd: Record<string, number> };
+
 export type Week = {
   provider: string;
   login: string | null;
@@ -14,6 +16,7 @@ export type Week = {
   partial: boolean;
   unpriced: boolean;
   unattributedUnpriced?: boolean;
+  intervals?: Interval[];
 };
 
 export type ValueAnswer = { weeks?: Week[]; logins?: Record<string, Login>; unavailable?: string };
@@ -66,6 +69,58 @@ export function rate(weeks: Week[], last = 4): number | null {
     .slice(-last);
   const used = closed.reduce((a, w) => a + w.used, 0);
   return used > 0 ? closed.reduce((a, w) => a + w.usd, 0) / used : null;
+}
+
+const dot = (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0);
+
+// Remove the part of a model's spend explained by the other models. This
+// gives its own least-squares slope even if two *other* models always run
+// together. A fixed mix leaves neither of those two a slope of its own.
+function independent(target: number[], columns: number[][]): number[] {
+  const basis: number[][] = [];
+  const residual = (column: number[]) => {
+    let v = column;
+    for (const q of basis) {
+      const along = dot(q, v);
+      v = v.map((x, i) => x - along * q[i]);
+    }
+    return v;
+  };
+  for (const column of columns) {
+    if (column === target) continue;
+    const v = residual(column);
+    const length = Math.sqrt(dot(v, v));
+    if (length > 1e-10 * Math.sqrt(dot(column, column))) basis.push(v.map((x) => x / length));
+  }
+  return residual(target);
+}
+
+// Fit weekly percentage points per API dollar for one login's visible
+// weeks. Weight each interval's rate by spend, so a single-model fit is
+// sum(points) / sum(dollars), including the intervals that stayed flat.
+export function modelRates(weeks: Week[]) {
+  const intervals = weeks.flatMap((w) => w.intervals ?? []);
+  if (!intervals.length) return [];
+  const models = [...new Set(intervals.flatMap((i) => Object.keys(i.usd)))];
+  const totals = intervals.map((i) => Object.values(i.usd).reduce((a, b) => a + b, 0));
+  const roots = totals.map(Math.sqrt);
+  const points = intervals.map((i, j) => i.used / roots[j]);
+  const columns = models.map((m) => intervals.map((i, j) => (i.usd[m] ?? 0) / roots[j]));
+  const average = intervals.reduce((n, i) => n + i.used, 0) / totals.reduce((a, b) => a + b, 0);
+  return models.map((model, index) => {
+    const matches = intervals.filter((i) => i.usd[model] > 0);
+    const usd = matches.reduce((n, i) => n + i.usd[model], 0);
+    const sample = { model, usd, count: matches.length };
+    if (matches.length < 2 || usd * average < 2) return { ...sample, perDollar: null };
+    const v = independent(columns[index], columns);
+    const dollars = dot(v, v);
+    const used = dot(v, points);
+    // Whole-percent readings cannot resolve a tiny residual. Require two
+    // intervals and enough independent spend for at least two points at
+    // both the pooled and fitted rates.
+    const enough = dollars * average >= 2 && used >= 2;
+    return { ...sample, perDollar: enough ? used / dollars : null };
+  }).sort((a, b) => b.usd - a.usd);
 }
 
 export type Weight = { advertised: number; measured: number };
