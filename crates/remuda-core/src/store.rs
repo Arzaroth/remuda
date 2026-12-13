@@ -150,6 +150,16 @@ impl Store {
         self.root.join(provider).join(format!("{name}.meta.json"))
     }
 
+    /// Unix milliseconds of the last file change, including a rename into
+    /// this slot. A name-only observation from before then cannot be trusted.
+    pub fn credential_changed_at(&self, provider: &str, name: &str) -> Result<i64> {
+        use std::os::unix::fs::MetadataExt;
+        validate_provider(provider)?;
+        validate_name(name)?;
+        let meta = fs::metadata(self.creds_path(provider, name))?;
+        Ok(meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000)
+    }
+
     pub fn get(&self, provider: &str, name: &str) -> Result<Option<Entry>> {
         validate_provider(provider)?;
         validate_name(name)?;

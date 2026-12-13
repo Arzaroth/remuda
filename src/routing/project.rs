@@ -26,6 +26,10 @@ pub enum Kind {
 /// Never expose the original URL (it can carry a password). Preserve path
 /// case for hosts that distinguish it. Do not equate nonstandard ports.
 fn remote(raw: &str) -> Result<String> {
+    normalize_remote(raw, Kind::Repository)
+}
+
+fn normalize_remote(raw: &str, kind: Kind) -> Result<String> {
     let (scheme, address) = raw.trim().split_once("://").unwrap_or(("", raw.trim()));
     ensure!(
         matches!(scheme, "" | "https" | "http" | "ssh" | "git"),
@@ -54,7 +58,22 @@ fn remote(raw: &str) -> Result<String> {
     }
     .unwrap_or(&host);
     let path = path.trim_end_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
+    let host = host.trim_end_matches('.');
+    let folded;
+    let path = if host == "github.com" {
+        folded = path.to_ascii_lowercase();
+        folded.as_str()
+    } else {
+        path
+    };
+    // A namespace has no repository suffix. Keep a doubled suffix intact
+    // so the canonical spelling of a repo named widget.git is unambiguous
+    // and loading or saving the rule again cannot strip a second suffix.
+    let path = if kind == Kind::Repository && !path.ends_with(".git.git") {
+        path.strip_suffix(".git").unwrap_or(path)
+    } else {
+        path
+    };
     ensure!(
         !host.is_empty()
             && host
@@ -65,13 +84,7 @@ fn remote(raw: &str) -> Result<String> {
                     .all(|c| c.is_ascii_alphanumeric() || b"._-~".contains(&c))),
         "unsupported Git remote address"
     );
-    let host = host.trim_end_matches('.');
-    ensure!(!host.is_empty(), "invalid remote host");
-    if host == "github.com" {
-        Ok(format!("{host}/{}", path.to_ascii_lowercase()))
-    } else {
-        Ok(format!("{host}/{path}"))
-    }
+    Ok(format!("{host}/{path}"))
 }
 
 impl Rule {
@@ -93,7 +106,7 @@ impl Rule {
                     !self.pattern.contains('@') && !self.pattern.contains("://"),
                     "use host/owner or host/owner/repository"
                 );
-                remote(&self.pattern)?
+                normalize_remote(&self.pattern, self.kind)?
             }
         };
         Ok(())

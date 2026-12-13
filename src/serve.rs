@@ -950,23 +950,26 @@ impl App {
             ("POST", "/api/routing") => {
                 let rules: crate::routing::Routing =
                     serde_json::from_value(body["routing"].clone())?;
-                for key in self.proxy_file().read()?.keys {
-                    if let Some(scope) = key.scope
-                        && (!rules.policies.iter().any(|p| p.name == scope.policy)
-                            || !rules.aliases.iter().any(|a| a.name == scope.alias))
-                    {
-                        bail!(
-                            "revoke the scoped key {} before removing or renaming its policy or alias",
-                            key.name
-                        );
+                let (previous, _) = crate::routing::editable(store)?;
+                if rules.removes_names_from(&previous) {
+                    for key in self.proxy_file().read()?.keys {
+                        if let Some(scope) = key.scope
+                            && (!rules.policies.iter().any(|p| p.name == scope.policy)
+                                || !rules.aliases.iter().any(|a| a.name == scope.alias))
+                        {
+                            bail!(
+                                "revoke the scoped key {} before removing or renaming its policy or alias",
+                                key.name
+                            );
+                        }
                     }
                 }
                 crate::routing::save(
                     store,
+                    &providers,
                     rules,
                     text("version").context("missing routing version")?,
-                )?;
-                crate::routing::state(store, &providers)
+                )
             }
             ("POST", "/api/routing/preview") => {
                 let provider =
@@ -1524,6 +1527,32 @@ mod tests {
         );
         assert_eq!(status, 200);
         assert_eq!(proxy()["keys"], json!([]));
+    }
+
+    #[test]
+    fn project_edits_survive_broken_proxy_settings_but_cannot_orphan_keys() {
+        let e = env(&OFFLINE);
+        let app = app(&e, &OFFLINE);
+        let mut rules = json!({"aliases":[],"projects":[],"groups":[],"unmatched":"deny",
+            "policies":[{"name":"work","accounts":[],"groups":[],"useAuto":false,"requireQuota":false}]});
+        let save = |r: &Value, v: &str| {
+            call(
+                &app,
+                "POST",
+                "/api/routing",
+                json!({"routing":r,"version":v}),
+            )
+        };
+        let (status, saved) = save(&rules, "");
+        assert_eq!(status, 200);
+        std::fs::write(e.store.root().join(".proxy.json"), "{").unwrap();
+        rules["projects"] =
+            json!([{"kind":"directory","pattern":e.tmp.path(),"policy":"work","exception":false}]);
+        let (status, saved) = save(&rules, saved["version"].as_str().unwrap());
+        assert_eq!(status, 200);
+        rules["projects"] = json!([]);
+        rules["policies"] = json!([]);
+        assert_ne!(save(&rules, saved["version"].as_str().unwrap()).0, 200);
     }
 
     #[test]

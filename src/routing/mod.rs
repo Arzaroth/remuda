@@ -84,6 +84,10 @@ impl Account {
 }
 
 pub fn configured(store: &Store) -> Result<bool> {
+    ensure!(
+        !store.root().join(".routing-pending").try_exists()?,
+        "routing setup was interrupted; finish saving the rules in Routing"
+    );
     match fs::symlink_metadata(store.root().join(".routing")) {
         Ok(meta) => {
             ensure!(meta.is_dir(), "routing directory is invalid");
@@ -138,38 +142,78 @@ pub fn load(store: &Store) -> Result<(Routing, String)> {
     Ok((rules, version))
 }
 
-pub fn state(store: &Store, providers: &[&dyn Provider]) -> Result<Value> {
-    let (routing, version) = read(store)?;
+// A pending marker exists only before the first activation. Runtime reads
+// always refuse it, even if the rules reached disk before a crash.
+pub fn editable(store: &Store) -> Result<(Routing, String)> {
+    if store.root().join(".routing-pending").try_exists()?
+        && !store.root().join(".routing-enabled").try_exists()?
+    {
+        return Ok((Routing::default(), String::new()));
+    }
+    read(store)
+}
+
+fn accounts(store: &Store, providers: &[&dyn Provider]) -> Result<Vec<Account>> {
     let mut accounts = Vec::new();
     for p in providers {
         accounts.extend(store.list(p.id())?.iter().map(Account::from));
     }
-    Ok(json!({"routing":routing,"version":version,"accounts":accounts}))
+    Ok(accounts)
 }
 
-pub fn save(store: &Store, mut routing: Routing, version: &str) -> Result<()> {
+pub fn state(store: &Store, providers: &[&dyn Provider]) -> Result<Value> {
+    let (routing, version) = editable(store)?;
+    let accounts = accounts(store, providers)?;
+    let pending = store.root().join(".routing-pending").try_exists()?;
+    Ok(json!({"routing":routing,"version":version,"accounts":accounts,"pending":pending}))
+}
+
+pub fn save(
+    store: &Store,
+    providers: &[&dyn Provider],
+    mut routing: Routing,
+    version: &str,
+) -> Result<Value> {
     ensure!(
-        read(store)?.1 == version,
+        editable(store)?.1 == version,
         "routing changed since it was read; reload before saving"
     );
     routing.validate(true)?;
-    let dir = store.root().join(".routing");
-    fsx::create_private_dir(&dir)?;
-    // Keep an independent indication of opt-in if the rules directory is
-    // lost. An interrupted first save must refuse launches as well.
-    let marker = store.root().join(".routing-enabled");
-    if !marker.try_exists()? {
-        fsx::write_private(&marker, "1\n")?;
-    }
+    let accounts = accounts(store, providers)?;
     let routing = serde_json::to_value(routing)?;
     let doc = Document {
         version: digest(routing.to_string().as_bytes()),
         routing,
     };
-    fsx::write_json(&dir.join("rules.json"), &serde_json::to_value(doc)?)
+    let response = json!({"routing":doc.routing,"version":doc.version,"accounts":accounts});
+    let dir = store.root().join(".routing");
+    let pending = store.root().join(".routing-pending");
+    let marker = store.root().join(".routing-enabled");
+    if version.is_empty() {
+        fsx::write_private(&pending, "1\n")?;
+    } else if !marker.try_exists()? {
+        fsx::write_private(&marker, "1\n")?;
+    }
+    fsx::create_private_dir(&dir)?;
+    fsx::write_json(&dir.join("rules.json"), &serde_json::to_value(doc)?)?;
+    if version.is_empty() {
+        fs::rename(pending, marker)?;
+    }
+    Ok(response)
 }
 
 impl Routing {
+    pub fn removes_names_from(&self, previous: &Self) -> bool {
+        previous
+            .policies
+            .iter()
+            .any(|old| !self.policies.iter().any(|p| p.name == old.name))
+            || previous
+                .aliases
+                .iter()
+                .any(|old| !self.aliases.iter().any(|a| a.name == old.name))
+    }
+
     pub fn validate(&mut self, saving: bool) -> Result<()> {
         let mut groups = BTreeSet::new();
         for group in &self.groups {
@@ -315,18 +359,35 @@ impl Inputs {
             .and_then(|ms| jiff::Timestamp::from_millisecond(*ms).ok());
         let mut figures = auto::figures(usage.as_ref(), provider, None, switched, now.timestamp());
         if let (Ok(map), Some(usage)) = (&mut figures, &usage) {
-            for (name, reading) in map {
+            for entry in entries {
+                let name = &entry.name;
+                let Some(reading @ Figures::Known(_)) = map.get_mut(name) else {
+                    continue;
+                };
                 let asked = &usage["providers"][provider]["accounts"][name]["askedAt"];
-                if !asked.is_null()
-                    && asked
+                let at = if asked.is_null() {
+                    usage["updatedAt"].as_i64()
+                } else {
+                    asked
                         .as_str()
                         .and_then(|v| v.parse::<jiff::Timestamp>().ok())
-                        .is_none_or(|t| {
-                            !(0..=auto::STALE_MS)
-                                .contains(&(now.timestamp().as_millisecond() - t.as_millisecond()))
-                        })
-                {
+                        .map(|t| t.as_millisecond())
+                };
+                // TokenGauge identifies a slot by name. A prior occupant's
+                // quota cannot be spent by a newly granted replacement.
+                if at.is_none_or(|t| {
+                    !(0..=auto::STALE_MS)
+                        .contains(&now.timestamp().as_millisecond().saturating_sub(t))
+                }) {
                     *reading = Figures::Missing("quota reading is stale".into());
+                } else if let Some(at) = at
+                    && (at < entry.meta.captured_at
+                        || store
+                            .credential_changed_at(provider, name)
+                            .map_or(true, |changed| at < changed))
+                {
+                    *reading =
+                        Figures::Missing("waiting for quota after a credential change".into());
                 }
             }
         }
@@ -581,10 +642,70 @@ mod tests {
     use crate::ops::testing::*;
 
     #[test]
+    fn account_listing_failure_precedes_the_routing_commit() {
+        let e = env(&OFFLINE);
+        let original = save(&e.store, &[], Routing::default(), "").unwrap();
+        let version = original["version"].as_str().unwrap();
+        fs::write(e.store.root().join("claude"), "unreadable directory").unwrap();
+        let edit = Routing {
+            unmatched: Unmatched::Unmanaged,
+            ..Default::default()
+        };
+        assert!(save(&e.store, &[&e.claude], edit, version).is_err());
+        assert_eq!(load(&e.store).unwrap().1, version);
+    }
+
+    #[test]
+    fn first_activation_can_be_retried_but_lost_rules_cannot_be_overwritten() {
+        let e = env(&OFFLINE);
+        let pending = e.store.root().join(".routing-pending");
+        fsx::write_private(&pending, "1\n").unwrap();
+        assert!(configured(&e.store).is_err());
+        assert!(load(&e.store).is_err());
+        let interrupted = state(&e.store, &[]).unwrap();
+        assert_eq!(interrupted["version"], "");
+        assert_eq!(interrupted["pending"], true);
+        fsx::create_private_dir(&e.store.root().join(".routing")).unwrap();
+        save(&e.store, &[], Routing::default(), "").unwrap();
+        assert!(!pending.exists());
+        assert!(load(&e.store).is_ok());
+        fs::remove_file(e.store.root().join(".routing/rules.json")).unwrap();
+        assert!(editable(&e.store).is_err());
+        assert!(save(&e.store, &[], Routing::default(), "").is_err());
+    }
+
+    #[test]
+    fn git_suffixes_survive_saving_loading_and_editing() {
+        let e = env(&OFFLINE);
+        let rules: Routing = serde_json::from_value(json!({
+            "groups":[], "aliases":[], "unmatched":"deny",
+            "policies":[{"name":"work","accounts":[],"groups":[],"useAuto":false,"requireQuota":false}],
+            "projects":[
+                {"kind":"namespace","pattern":"example.com/platform.git","policy":"work","exception":false},
+                {"kind":"repository","pattern":"example.com/team/widget.git.git","policy":"work","exception":false}
+            ]
+        })).unwrap();
+        save(&e.store, &[], rules, "").unwrap();
+        let (rules, version) = load(&e.store).unwrap();
+        save(&e.store, &[], rules, &version).unwrap();
+        let (rules, _) = load(&e.store).unwrap();
+        let hits = |url| {
+            Project::repository(url)
+                .unwrap()
+                .matches(&rules.projects)
+                .len()
+        };
+        assert_eq!(hits("example.com/platform.git/lib.git"), 1);
+        assert_eq!(hits("example.com/platform/lib.git"), 0);
+        assert_eq!(hits("example.com/team/widget.git.git"), 1);
+        assert_eq!(hits("example.com/team/widget.git"), 0);
+    }
+
+    #[test]
     fn losing_rules_does_not_restore_global_access() {
         let e = env(&OFFLINE);
         assert!(!configured(&e.store).unwrap());
-        save(&e.store, Routing::default(), "").unwrap();
+        save(&e.store, &[], Routing::default(), "").unwrap();
         let dir = e.store.root().join(".routing");
         let path = dir.join("rules.json");
         let mut doc = fsx::read_json(&path).unwrap().unwrap();
@@ -596,6 +717,32 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
         assert!(configured(&e.store).is_err());
         assert!(load(&e.store).is_err());
+    }
+
+    #[test]
+    fn quota_for_a_previous_occupant_is_not_reused_by_a_new_grant() {
+        let e = env(&OFFLINE);
+        e.stored("team", "replacement", HOUR);
+        e.stored("other", "other", HOUR);
+        let snapshot = e.tmp.path().join("usage.json");
+        let observed = e.store.credential_changed_at("claude", "team").unwrap() - 1000;
+        fsx::write_json(&snapshot,&json!({
+            "meta":{"updatedAtMs":fsx::now_ms()},
+            "payloads":[
+                {"provider":"claude","credential":"team","usage":{"updatedAt":fsx::rfc3339(observed),"primary":{"usedPercent":1}}},
+                {"provider":"claude","credential":"other","usage":{"primary":{"usedPercent":1}}}
+            ]
+        })).unwrap();
+        let inputs = Inputs::read(
+            &e.store,
+            "claude",
+            &e.tmp.path().join("config.toml"),
+            &snapshot,
+        )
+        .unwrap();
+        let figures = inputs.figures.unwrap();
+        assert!(matches!(figures["team"], Figures::Missing(_)));
+        assert!(matches!(figures["other"], Figures::Known(_)));
     }
 
     #[test]
