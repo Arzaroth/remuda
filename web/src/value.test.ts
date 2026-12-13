@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange, change, changed, changeText, cutShort, FILTERS, kept, plans, rate, removed, weights, type Week } from './value';
+import { arrange, change, changed, changeText, cutShort, FILTERS, kept, modelRates, plans, rate, removed, weights, type Week } from './value';
 import type { Login } from './spend';
 
 const DAY = 86_400_000;
@@ -17,6 +17,45 @@ const week = (n: number, over: Partial<Week> = {}): Week => ({
   partial: false,
   unpriced: false,
   ...over,
+});
+
+describe('Claude model value', () => {
+  const withSpend = (...rows: [number, Record<string, number>][]) => week(0, {
+    provider: 'claude',
+    intervals: rows.map(([used, usd], i) => ({ from: i * 3600000, until: (i + 1) * 3600000, used, usd })),
+  });
+
+  it('uses the total change per dollar, including spend when the gauge stayed flat', () => {
+    const [opus] = modelRates([withSpend([0, { opus: 10 }], [6, { opus: 20 }])]);
+    expect(opus).toMatchObject({ model: 'opus', count: 2, usd: 30 });
+    expect(opus.perDollar).toBeCloseTo(0.2);
+    expect(modelRates([week(0)])).toEqual([]);
+  });
+
+  it('separates mixed intervals across the visible weeks without assigning points in proportion to price', () => {
+    const older = withSpend([12, { opus: 100, fable: 10 }], [7, { opus: 50, fable: 10 }]);
+    const newer = withSpend([21, { opus: 10, fable: 100 }], [11, { opus: 10, fable: 50 }]);
+    const [opus, fable] = modelRates([older, newer]);
+    expect(opus.perDollar).toBeCloseTo(0.1);
+    expect(fable.perDollar).toBeCloseTo(0.2);
+    expect(modelRates([older])[1].perDollar).toBeNull();
+  });
+
+  it('can recover equal rates for different versions', () => {
+    const rows = modelRates([withSpend([10, { 'opus-5': 90, 'opus-5-5': 10 }], [10, { 'opus-5': 10, 'opus-5-5': 90 }])]);
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r.perDollar).toBeCloseTo(0.1);
+  });
+
+  it('withholds inseparable, tiny and single observations without hiding an independent model', () => {
+    const rows = modelRates([withSpend(
+      [15, { opus: 50, fable: 100 }], [30, { opus: 100, fable: 200 }],
+      [8, { sonnet: 80 }], [6, { sonnet: 60 }], [5, { once: 50 }],
+      [0, { haiku: 0.1 }], [1, { haiku: 0.1 }],
+    )]);
+    expect(rows.filter((r) => r.perDollar != null).map((r) => r.model)).toEqual(['sonnet']);
+    expect(rows.find((r) => r.model === 'sonnet')?.perDollar).toBeCloseTo(0.1);
+  });
 });
 
 describe('value', () => {
