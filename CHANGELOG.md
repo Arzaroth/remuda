@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-13
+
 ### Added
 
 - Rust applications can use [remuda-core](crates/remuda-core/README.md) to
