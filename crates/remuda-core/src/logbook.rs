@@ -6,12 +6,15 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::fsx::now_ms;
+use crate::fsx::{now_ms, read_json, write_private};
 use crate::store::Store;
 
 /// Past this size the log moves to `.log.1.jsonl`, replacing the one there,
 /// so the two files never hold much more than twice this.
 const ROTATE_AT: u64 = 1 << 20;
+
+/// The spend export used by Value, in days.
+pub const VALUE_DAYS: u32 = 400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -123,6 +126,15 @@ impl Event {
         }
     }
 
+    pub fn confirmed_reset(&self) -> bool {
+        self.kind == Kind::Reset
+            && self.ok
+            && self.provider.as_deref() == Some("claude")
+            && (self.reset.is_some()
+                || self.message.ends_with("banked reset reset")
+                || self.message.ends_with("banked reset applied"))
+    }
+
     fn same_subject(&self, other: &Event) -> bool {
         self.kind == other.kind && self.provider == other.provider && self.name == other.name
     }
@@ -196,7 +208,14 @@ fn try_append(store: &Store, event: &Event, once: bool) -> Result<()> {
         return Ok(());
     }
     let path = path(store);
-    if fs::metadata(&path).is_ok_and(|m| m.len() >= ROTATE_AT) {
+    let rotate = fs::metadata(&path).is_ok_and(|m| m.len() >= ROTATE_AT);
+    // Capture older clients' entries before rotation can evict them.
+    if (rotate || event.confirmed_reset())
+        && let Err(e) = save_resets(store, event)
+    {
+        eprintln!("warning: could not save reset history: {e:#}");
+    }
+    if rotate {
         fs::rename(&path, rotated_path(store))
             .with_context(|| format!("failed to rotate {}", path.display()))?;
     }
@@ -250,6 +269,44 @@ fn read_unlocked(store: &Store) -> Vec<Event> {
                 .collect::<Vec<Event>>()
         })
         .collect()
+}
+
+fn reset_path(store: &Store) -> PathBuf {
+    store.root().join(".usage-resets.json")
+}
+
+/// Include entries written before reset history existed, even if the user
+/// has not redeemed another reset since upgrading.
+pub fn resets(store: &Store) -> Result<Vec<Event>> {
+    if !store.root().is_dir() {
+        return Ok(Vec::new());
+    }
+    let _lock = lock(store)?;
+    resets_unlocked(store, None)
+}
+
+fn resets_unlocked(store: &Store, pending: Option<&Event>) -> Result<Vec<Event>> {
+    let mut events: Vec<Event> = read_json(&reset_path(store))?
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    events.extend(read_unlocked(store));
+    events.extend(pending.cloned());
+    // Keep the entire week that overlaps the start of the spend export.
+    let cutoff = now_ms() - i64::from(VALUE_DAYS + 7) * 86_400_000;
+    events.retain(|e| e.at >= cutoff && e.confirmed_reset());
+    events.sort_by(|a, b| (a.at, &a.name).cmp(&(b.at, &b.name)));
+    events.dedup();
+    Ok(events)
+}
+
+fn save_resets(store: &Store, event: &Event) -> Result<()> {
+    let events = resets_unlocked(store, Some(event))?;
+    let path = reset_path(store);
+    if events.is_empty() && !path.exists() {
+        return Ok(());
+    }
+    write_private(&path, &serde_json::to_string(&events)?)
 }
 
 /// The latest `limit` events `spec` concerns, or of any login without one,
@@ -396,6 +453,84 @@ mod tests {
         assert!(fs::metadata(path(&store)).unwrap().len() < 1024);
         let messages: Vec<String> = read(&store).into_iter().map(|e| e.message).collect();
         assert_eq!(messages, ["old", "new"]);
+    }
+
+    #[test]
+    fn reset_history_survives_two_rotations_including_pre_upgrade_events() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, store) = store();
+        let mut legacy = Event::new(Kind::Reset, true, "work: banked reset applied")
+            .about("claude", Some("work"));
+        legacy.at -= 402 * 86_400_000;
+        let mut expired = legacy.clone();
+        expired.at -= 7 * 86_400_000;
+        fs::write(
+            rotated_path(&store),
+            format!(
+                "{}\n{}\n",
+                serde_json::to_string(&expired).unwrap(),
+                serde_json::to_string(&legacy).unwrap()
+            ),
+        )
+        .unwrap();
+        note(
+            &store,
+            Event {
+                ok: false,
+                ..legacy.clone()
+            },
+        );
+        note(
+            &store,
+            Event {
+                message: "no reset available".into(),
+                ..legacy.clone()
+            },
+        );
+        assert!(!reset_path(&store).exists());
+        assert_eq!(resets(&store).unwrap(), [legacy.clone()]);
+
+        let rotate = || {
+            OpenOptions::new()
+                .write(true)
+                .open(path(&store))
+                .unwrap()
+                .set_len(ROTATE_AT)
+                .unwrap();
+            note(&store, failed("new"));
+        };
+        rotate();
+        assert_eq!(resets(&store).unwrap(), [legacy.clone()]);
+        let event = Event {
+            at: now_ms(),
+            reset: Some(Reset {
+                account: "digest".into(),
+                kind: "fable".into(),
+                clears: vec!["seven_day_overage_included".into()],
+                weekly: Some(52),
+                fable: Some(96),
+            }),
+            ..legacy.clone()
+        };
+        note(&store, event.clone());
+        let expected = [legacy, event];
+        assert_eq!(
+            fs::metadata(reset_path(&store))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        assert_eq!(
+            crate::fsx::read_record::<Vec<Event>>(&reset_path(&store)).unwrap(),
+            expected
+        );
+        for _ in 0..2 {
+            rotate();
+            assert_eq!(resets(&store).unwrap(), expected);
+        }
+        assert!(!read(&store).iter().any(Event::confirmed_reset));
     }
 
     #[test]

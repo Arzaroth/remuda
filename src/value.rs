@@ -20,7 +20,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use crate::logbook::{Event, Kind};
+use crate::logbook::Event;
 use inferfolio::snapshot::{Samples, samples};
 use inferfolio::usage::export::{Row, UsageExport};
 use jiff::Timestamp;
@@ -313,9 +313,7 @@ impl Span<'_> {
 /// Reconcile a confirmed reset with the observed drop. If polling missed
 /// the drop entirely, split the samples ourselves, even before the next fetch.
 fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
-    for e in events.iter().filter(|e| {
-        e.kind == Kind::Reset && e.ok && e.at <= now && e.provider.as_deref() == Some("claude")
-    }) {
+    for e in events.iter().filter(|e| e.at <= now && e.confirmed_reset()) {
         let matches_login = |s: &Span| {
             s.provider == "claude"
                 && s.login.is_some()
@@ -330,11 +328,6 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
         let kind = if let Some(reset) = &e.reset {
             reset.kind.as_str()
         } else {
-            if !e.message.ends_with("banked reset reset")
-                && !e.message.ends_with("banked reset applied")
-            {
-                continue;
-            }
             let paired = spans.windows(2).any(|p| {
                 matches_login(&p[0]) && p[0].window == FABLE && p[0].refilled_at(&p[1], e.at)
             });
@@ -592,6 +585,7 @@ pub fn history(snapshot: &Path) -> anyhow::Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logbook::Kind;
     use serde_json::json;
 
     const DAY: i64 = 86_400_000;

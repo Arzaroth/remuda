@@ -756,7 +756,7 @@ impl App {
     /// TokenGauge's history, against the spend of the last 400 days by the
     /// hour.
     fn value(&self) -> Value {
-        let spent = self.spend(400, true);
+        let spent = self.spend(logbook::VALUE_DAYS, true);
         let Some(export) = spent.get("export").and_then(|e| {
             serde_json::from_value::<inferfolio::usage::export::UsageExport>(e.clone()).ok()
         }) else {
@@ -786,9 +786,13 @@ impl App {
             Ok(history) => history,
             Err(e) => return json!({ "unavailable": format!("{e:#}") }),
         };
+        let resets = match logbook::resets(&self.store) {
+            Ok(resets) => resets,
+            Err(e) => return json!({ "unavailable": format!("Cannot read reset history: {e:#}") }),
+        };
         let weeks = crate::value::weeks(
             &history,
-            &logbook::read(&self.store),
+            &resets,
             &export,
             &digests,
             &known,
