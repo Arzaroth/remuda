@@ -788,6 +788,7 @@ impl App {
         };
         let weeks = crate::value::weeks(
             &history,
+            &logbook::read(&self.store),
             &export,
             &digests,
             &known,
@@ -3336,6 +3337,39 @@ mod tests {
         asked.assert();
         spent.assert();
         assert_eq!(nudged(), "{\"cmd\":\"refresh\"}\n");
+    }
+
+    #[test]
+    fn a_confirmed_reset_records_the_selected_grant_and_pre_reset_readings() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        stored_in_org(&e, "work");
+        server.mock("GET", "/api/oauth/usage").match_query(mockito::Matcher::Any)
+            .with_body(json!({
+                "seven_day": {"utilization": 52.1},
+                "cedar_ember": {"eligible": true, "next_grant_id": "launch", "grants": [
+                    {"id": "weekly", "type": "weekly", "resets_left": 1, "usable_now": true},
+                    {"id": "launch", "type": "full", "resets_left": 1, "usable_now": true,
+                     "gives_back_weekly": true, "clears": ["five_hour", "seven_day_overage_included"],
+                     "percent_used": {"seven_day_overage_included": 96}}
+                ]}
+            }).to_string()).create();
+        server
+            .mock("POST", "/api/organizations/o-work/reset_rate_limits")
+            .with_body(r#"{"result":"reset"}"#)
+            .create();
+        let app = app(&e, &server.url());
+        let (status, r) = call(&app, "POST", "/api/reset", json!({"name":"work"}));
+        assert_eq!(status, 200, "{r}");
+        let events = logbook::read(&e.store);
+        let reset = events[0].reset.as_ref().unwrap();
+        assert_eq!(reset.kind, "fable");
+        assert_eq!(reset.clears, ["five_hour", "seven_day_overage_included"]);
+        assert_eq!((reset.weekly, reset.fable), (Some(52), Some(96)));
+        assert_eq!(
+            reset.account,
+            inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"))
+        );
     }
 
     #[test]

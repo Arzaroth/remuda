@@ -9,6 +9,10 @@ export type Week = {
   openedAt: number;
   endsAt: number;
   open: boolean;
+  fable?: boolean;
+  baseline?: number | null;
+  missingBaseline?: boolean;
+  excludedUsd?: number;
   used: number;
   usd: number;
   usdPerPercent: number | null;
@@ -25,10 +29,10 @@ export type Plan = { provider: string; login: string; account: string | null; we
 
 // Every login's weeks, oldest first, the logins in the order their newest
 // week came. Two accounts that held one name are two histories.
-export function plans(weeks: Week[]): Plan[] {
+export function plans(weeks: Week[], fable = false): Plan[] {
   const out = new Map<string, Plan>();
   for (const w of [...weeks].sort((a, b) => b.openedAt - a.openedAt)) {
-    if (!w.login) continue;
+    if (!w.login || !!w.fable !== fable) continue;
     const key = `${w.provider}/${w.login}/${w.account ?? ''}`;
     if (!out.has(key)) out.set(key, { provider: w.provider, login: w.login, account: w.account, weeks: [] });
     out.get(key)!.weeks.unshift(w);
@@ -159,7 +163,7 @@ export function weights(ps: Plan[], advertised: Record<string, Record<string, nu
     if (top <= 0) continue;
     const seen = new Set<string>();
     const rated = ps
-      .filter((p) => p.provider === provider && !seen.has(p.login) && seen.add(p.login))
+      .filter((p) => !p.weeks[0]?.fable && p.provider === provider && !seen.has(p.login) && seen.add(p.login))
       .map((p) => ({ plan: p, weight: given[p.login], rate: rate(p.weeks) }))
       .filter((r): r is { plan: Plan; weight: number; rate: number } => r.weight > 0 && r.rate !== null && r.rate > 0);
     const ref = rated.find((r) => r.weight === top);
@@ -218,7 +222,7 @@ export function kept(w: Week, f: Filters, now: number): boolean {
   if (w.used < f.minUsed) return false;
   if (f.unclaimed && w.unattributedUsd >= 0.01) return false;
   if (f.open && w.open) return false;
-  if (f.incomplete && (w.partial || w.unpriced)) return false;
+  if (f.incomplete && (w.partial || w.unpriced || w.missingBaseline)) return false;
   if (f.idle && w.usd < 0.01) return false;
   if (f.cut && cutShort(w) != null) return false;
   return true;

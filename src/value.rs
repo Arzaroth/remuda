@@ -12,14 +12,16 @@
 //!
 //! A login's week is its first weekly window of the three fixed ones at the
 //! time: an extra or later weekly window counts one model's use, and a week's
-//! spend is every model's. A login whose weekly window moved to another slot
+//! spend is every model's. Fable has a separate series with only Fable spend.
+//! A login whose weekly window moved to another slot
 //! keeps the weeks that ended before the move; a week the move cut through
 //! is not counted, since its percent covers the whole of it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use inferfolio::snapshot::samples;
+use crate::logbook::{Event, Kind};
+use inferfolio::snapshot::{Samples, samples};
 use inferfolio::usage::export::{Row, UsageExport};
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -29,6 +31,7 @@ use serde_json::Value;
 
 const HOUR_MS: i64 = 3_600_000;
 const WEEK_MINUTES: u64 = 10_080;
+const FABLE: &str = "claude-weekly-scoped-fable";
 const FIXED: [&str; 3] = ["primary", "secondary", "tertiary"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -42,7 +45,16 @@ pub struct Week {
     /// When it reset, or now for a week still open.
     pub ends_at: i64,
     pub open: bool,
-    /// Percent of the week's allowance used, at the last reading.
+    /// A separate series priced only with Claude Fable usage.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fable: bool,
+    /// Weekly points already on the meter at the first reading after a Fable reset.
+    pub baseline: Option<u64>,
+    /// Spend before the baseline, excluded from both the rate and `usd`.
+    pub excluded_usd: f64,
+    /// No post-reset reading is available to measure the weekly change.
+    pub missing_baseline: bool,
+    /// Percent used since the baseline, zero for a fresh allowance.
     pub used: u64,
     /// API dollars this login spent in the week.
     pub usd: f64,
@@ -63,8 +75,9 @@ pub struct Week {
 }
 
 /// One weekly window instance as the history file has it.
+#[derive(Clone)]
 struct Span<'a> {
-    record: &'a Value,
+    recorded: Option<&'a str>,
     provider: String,
     login: Option<String>,
     digest: Option<String>,
@@ -73,6 +86,9 @@ struct Span<'a> {
     resets: i64,
     used: u64,
     open: bool,
+    samples: Samples,
+    seen: Option<i64>,
+    carry: bool,
 }
 
 fn ms(v: Option<&Value>) -> Option<i64> {
@@ -83,9 +99,10 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     let weekly = |v: &Value| {
         v.get("windowMinutes").and_then(Value::as_u64) == Some(WEEK_MINUTES)
-            && v.get("window")
-                .and_then(Value::as_str)
-                .is_some_and(|w| FIXED.contains(&w))
+            && v.get("window").and_then(Value::as_str).is_some_and(|w| {
+                FIXED.contains(&w)
+                    || (v["provider"] == "claude" && matches!(w, FABLE | "Fable only"))
+            })
     };
     let list = |k: &str| {
         history
@@ -95,11 +112,20 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
             .flatten()
             .filter(|v| weekly(v))
     };
+    let window = |v: &Value| {
+        text(v, "window").map(|w| {
+            if w == "Fable only" {
+                FABLE.to_owned()
+            } else {
+                w
+            }
+        })
+    };
     let mut out = Vec::new();
     for c in list("closed") {
         let (Some(provider), Some(window), Some(opened), Some(resets), Some(used)) = (
             text(c, "provider"),
-            text(c, "window"),
+            window(c),
             ms(c.get("openedAt")),
             ms(c.get("resetsAt")),
             c.get("used").and_then(Value::as_u64),
@@ -107,7 +133,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
             continue;
         };
         out.push(Span {
-            record: c,
+            recorded: c["accountDigest"].as_str(),
             provider,
             login: text(c, "credential"),
             digest: text(c, "accountDigest"),
@@ -116,34 +142,35 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
             resets,
             used,
             open: false,
+            samples: samples(c).unwrap_or_default(),
+            seen: ms(c.get("seenAt")),
+            carry: false,
         });
     }
     for t in list("trails") {
-        let (Some(provider), Some(window), Some(resets)) = (
-            text(t, "provider"),
-            text(t, "window"),
-            ms(t.get("resetsAt")),
-        ) else {
+        let (Some(provider), Some(window), Some(resets)) =
+            (text(t, "provider"), window(t), ms(t.get("resetsAt")))
+        else {
             continue;
         };
-        let used = t
-            .get("samples")
-            .and_then(Value::as_array)
-            .and_then(|s| s.last()?.get(1)?.as_u64());
+        let samples = samples(t).unwrap_or_default();
         if resets <= now {
             continue;
         }
         let due = resets - WEEK_MINUTES as i64 * 60_000;
         out.push(Span {
-            record: t,
+            recorded: t["accountDigest"].as_str(),
             provider,
             login: text(t, "credential"),
             digest: text(t, "accountDigest"),
             window,
             opened: ms(t.get("openedAt")).map_or(due, |at| at.max(due)),
             resets,
-            used: used.unwrap_or(0),
+            used: samples.last().map_or(0, |s| s.1),
             open: true,
+            seen: samples.last().map(|s| s.0),
+            samples,
+            carry: false,
         });
     }
     out
@@ -164,21 +191,17 @@ pub struct Interval {
 /// between equal ones. A change straddling the hour joins the hours on
 /// either side. Keep flat intervals too, or rounding biases the rate up.
 fn intervals(s: &Span, start: i64, end: i64) -> Vec<Interval> {
-    let Some(digest) = s.digest.as_deref() else {
-        return vec![];
-    };
     if s.provider != "claude"
-        || s.record.get("accountDigest").and_then(Value::as_str) != Some(digest)
+        || s.window == FABLE
+        || s.recorded.is_none()
+        || s.recorded != s.digest.as_deref()
     {
         return vec![];
     }
-    let Some(samples) = samples(s.record) else {
-        return vec![];
-    };
     let mut previous = None;
     let mut out = Vec::new();
     let mut boundary = None;
-    for (at, used) in samples {
+    for &(at, used) in &s.samples {
         if at > end || used == 100 {
             break;
         }
@@ -236,12 +259,151 @@ fn match_spend(intervals: &mut [Interval], row: &Row, start: i64, end: i64) {
     }
 }
 
+impl Span<'_> {
+    fn same_meter(&self, other: &Self) -> bool {
+        self.provider == other.provider
+            && self.login == other.login
+            && self.digest == other.digest
+            && self.window == other.window
+    }
+
+    // A refill normally opens at the previous reading. A provider that
+    // moves the deadline can also give the new window its own opening.
+    fn refilled_at(&self, next: &Self, at: i64) -> bool {
+        self.same_meter(next)
+            && self.opened < at
+            && at < self.resets
+            && next.opened < self.resets
+            && (self.seen == Some(next.opened) || next.opened == at)
+            && self.seen.is_some_and(|last| last <= at)
+            && next
+                .samples
+                .first()
+                .map(|s| s.0)
+                .or(next.seen)
+                .is_some_and(|first| at <= first)
+    }
+
+    fn split_at(&mut self, at: i64, before: Option<u64>, carry: bool) -> Self {
+        let cut = self.samples.partition_point(|s| s.0 < at);
+        let samples = self.samples.split_off(cut);
+        let new = Self {
+            used: samples.last().map_or(0, |s| s.1),
+            seen: samples.last().map(|s| s.0),
+            samples,
+            opened: at,
+            carry,
+            ..self.clone()
+        };
+        self.open = false;
+        self.resets = at;
+        self.seen = self.samples.last().map(|s| s.0);
+        self.used = before
+            .or_else(|| self.samples.last().map(|s| s.1))
+            .unwrap_or(0);
+        new
+    }
+}
+
+/// Reconcile a confirmed reset with the observed drop. If polling missed
+/// the drop entirely, split the samples ourselves, even before the next fetch.
+fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
+    for e in events.iter().filter(|e| {
+        e.kind == Kind::Reset && e.ok && e.at <= now && e.provider.as_deref() == Some("claude")
+    }) {
+        let matches_login = |s: &Span| {
+            s.provider == "claude"
+                && s.login.is_some()
+                && s.login == e.name
+                && e.reset
+                    .as_ref()
+                    .is_none_or(|r| s.digest.as_ref() == Some(&r.account))
+        };
+        // Older log entries did not name the grant. Only move a boundary
+        // corroborated by the history, never invent a reset from that log.
+        let legacy = e.reset.is_none();
+        let kind = if let Some(reset) = &e.reset {
+            reset.kind.as_str()
+        } else {
+            if !e.message.ends_with("banked reset reset")
+                && !e.message.ends_with("banked reset applied")
+            {
+                continue;
+            }
+            let paired = spans.windows(2).any(|p| {
+                matches_login(&p[0]) && p[0].window == FABLE && p[0].refilled_at(&p[1], e.at)
+            });
+            if paired { "fable" } else { "weekly" }
+        };
+        if !matches!(kind, "weekly" | "full" | "fable") {
+            continue;
+        }
+        let clears = e
+            .reset
+            .as_ref()
+            .map(|r| r.clears.as_slice())
+            .unwrap_or_default();
+        let clears_weekly = clears.iter().any(|k| k == "seven_day");
+        let clears_fable = clears.iter().any(|k| k == "seven_day_overage_included");
+        for fable in [false, true] {
+            let affected = kind == "fable"
+                || if fable {
+                    clears_fable
+                } else {
+                    clears.is_empty() || clears_weekly
+                };
+            if !affected {
+                continue;
+            }
+            let matches = |s: &Span| matches_login(s) && (s.window == FABLE) == fable;
+            if spans.iter().any(|s| matches(s) && s.resets == e.at) {
+                continue;
+            }
+            let before = e
+                .reset
+                .as_ref()
+                .and_then(|r| if fable { r.fable } else { r.weekly });
+            let carry = !fable && kind == "fable" && !clears_weekly;
+            if let Some(i) = spans
+                .windows(2)
+                .position(|p| matches(&p[0]) && p[0].refilled_at(&p[1], e.at))
+            {
+                if let Some(used) = before {
+                    spans[i].used = used;
+                }
+                spans[i].resets = e.at;
+                spans[i + 1].opened = e.at;
+                spans[i + 1].carry = carry;
+                continue;
+            }
+            if legacy {
+                continue;
+            }
+            let Some(i) = spans
+                .iter()
+                .rposition(|s| matches(s) && s.opened < e.at && e.at < s.resets)
+            else {
+                continue;
+            };
+            let old = &mut spans[i];
+            // With neither a matching refill nor retained samples we cannot
+            // reconstruct the two sides of an archived window.
+            if old.samples.is_empty() && !old.open {
+                continue;
+            }
+            let new = old.split_at(e.at, before, carry);
+            spans.insert(i + 1, new);
+        }
+    }
+}
+
 /// The weeks of every login, newest first. A week's login is the account
 /// digest TokenGauge recorded with it when `known` holds it, else the one
 /// `digests` gives its provider and name: a name the store reused for another
 /// account names the stored one.
 pub fn weeks(
     history: &Value,
+    events: &[Event],
     export: &UsageExport,
     digests: &HashMap<(String, String), String>,
     known: &HashSet<String>,
@@ -263,6 +425,7 @@ pub fn weeks(
         .map(|s| {
             spans.iter().any(|t| {
                 (&t.provider, &t.login, &t.digest) == (&s.provider, &s.login, &s.digest)
+                    && s.window != FABLE
                     && slot(&t.window) < slot(&s.window)
                     && t.opened < s.resets
                     && s.opened < t.resets
@@ -280,6 +443,7 @@ pub fn weeks(
             b.opened,
         ))
     });
+    apply_resets(&mut spans, events, now);
     let day_ms = |date: &str| -> Option<(i64, i64)> {
         let day = date.parse::<Date>().ok()?;
         let start = day.to_zoned(tz.clone()).ok()?;
@@ -307,10 +471,7 @@ pub fn weeks(
     for (i, s) in spans.iter().enumerate() {
         let next = spans
             .get(i + 1)
-            .filter(|n| {
-                (&n.provider, &n.login, &n.digest, &n.window)
-                    == (&s.provider, &s.login, &s.digest, &s.window)
-            })
+            .filter(|n| s.same_meter(n))
             .map(|n| n.opened);
         let ends = if s.open {
             now
@@ -318,21 +479,45 @@ pub fn weeks(
             next.map_or(s.resets, |n| n.min(s.resets))
         };
         let digest = s.digest.as_ref();
+        let fable = s.window == FABLE;
+        // A Fable grant refunds only Fable's share of the weekly meter.
+        // Match both dollars and points from the first known weekly level.
+        let baseline = s.carry.then(|| s.samples.first().copied()).flatten();
+        let (start_at, used) = match baseline {
+            Some((at, n)) if n > 0 => (at, s.used.saturating_sub(n)),
+            None if s.carry => (s.opened, 0),
+            _ => (s.opened, s.used),
+        };
+        let mut excluded_usd = 0.0;
         let (mut usd, mut unattributed, mut unpriced, mut nobody_unpriced) =
             (0.0, 0.0, false, false);
         let mut matched = intervals(
             s,
-            s.opened.max(covers_from.unwrap_or(i64::MAX)),
+            start_at.max(covers_from.unwrap_or(i64::MAX)),
             ends.min(seen),
         );
         for (row, stretch) in export.rows.iter().zip(&stretches) {
             let Some((start, end)) = *stretch else {
                 continue;
             };
-            if row.provider != s.provider {
+            if row.provider != s.provider
+                || (fable && row.model != "claude-fable" && !row.model.starts_with("claude-fable-"))
+            {
                 continue;
             }
-            let overlap = (end.min(ends).min(seen) - start.max(s.opened)).max(0);
+            let length = end.min(seen).saturating_sub(start);
+            let until = end.min(ends).min(seen);
+            let overlap = (until - start.max(start_at)).max(0);
+            if start_at > s.opened
+                && digest.is_some()
+                && row.login.as_ref() == digest
+                && let Some(cost) = row.usd
+            {
+                let excluded = (until.min(start_at) - start.max(s.opened)).max(0);
+                if excluded > 0 {
+                    excluded_usd += cost.total() * excluded as f64 / length as f64;
+                }
+            }
             if overlap == 0 {
                 continue;
             }
@@ -347,7 +532,6 @@ pub fn weeks(
             };
             // The row running when the export was made holds what was spent
             // by then, not all of it.
-            let length = end.min(seen).saturating_sub(start);
             let share = cost.total() * overlap as f64 / length.max(overlap) as f64;
             match (&row.login, digest) {
                 (None, _) => unattributed += share,
@@ -364,9 +548,13 @@ pub fn weeks(
             opened_at: s.opened,
             ends_at: ends,
             open: s.open,
-            used: s.used,
+            fable,
+            baseline: baseline.map(|(_, n)| n),
+            missing_baseline: s.carry && baseline.is_none(),
+            excluded_usd,
+            used,
             usd,
-            usd_per_percent: (s.used > 0 && digest.is_some()).then(|| usd / s.used as f64),
+            usd_per_percent: (used > 0 && digest.is_some()).then(|| usd / used as f64),
             unattributed_usd: unattributed,
             partial: covers_from.is_none_or(|from| from > s.opened),
             unpriced,
@@ -474,16 +662,18 @@ mod tests {
             row.provider = "claude".into();
         }
         let history = json!({"closed": [week, scoped]});
-        let mut weeks = weeks(
+        let weeks = weeks(
             &history,
+            &[],
             &rows,
             &HashMap::new(),
             &known(),
             &TimeZone::UTC,
             MON + 8 * DAY,
         );
-        assert_eq!(weeks.len(), 1);
-        weeks.pop().unwrap()
+        assert_eq!(weeks.len(), 2);
+        assert!(weeks.iter().any(|w| w.fable && w.intervals.is_empty()));
+        weeks.into_iter().find(|w| !w.fable).unwrap()
     }
 
     #[test]
@@ -561,7 +751,17 @@ mod tests {
             "accountDigest": "forgotten", "window": "secondary", "windowMinutes": WEEK_MINUTES,
             "resetsAt": iso(MON + 7 * DAY), "samples": [[MON, 0], [MON + HOUR, 5]]}]});
         let named = HashMap::from([(("claude".into(), "work".into()), "d-work".into())]);
-        let open = |h: &Value| weeks(h, &rows, &named, &known(), &TimeZone::UTC, MON + 2 * HOUR);
+        let open = |h: &Value| {
+            weeks(
+                h,
+                &[],
+                &rows,
+                &named,
+                &known(),
+                &TimeZone::UTC,
+                MON + 2 * HOUR,
+            )
+        };
         assert_eq!(open(&history)[0].usd, 10.0);
         assert!(open(&history)[0].intervals.is_empty());
         history["trails"][0]["accountDigest"] = json!("d-work");
@@ -585,6 +785,7 @@ mod tests {
         week["samples"] = json!([[MON, 0], [MON + HOUR, 5]]);
         let weeks = weeks(
             &json!({"closed": [week]}),
+            &[],
             &hourly(&[(MON, Some("d-work"), 3.0)]),
             &HashMap::new(),
             &known(),
@@ -698,6 +899,7 @@ mod tests {
         }
         let weeks = weeks(
             &json!({"closed": [week]}),
+            &[],
             &rows,
             &HashMap::new(),
             &known(),
@@ -725,6 +927,7 @@ mod tests {
         );
         let weeks = weeks(
             &history,
+            &[],
             &rows,
             &digests(),
             &known(),
@@ -761,7 +964,15 @@ mod tests {
             ],
             Some("2026-09-01"),
         );
-        let weeks = weeks(&history, &rows, &digests(), &known(), &TimeZone::UTC, now);
+        let weeks = weeks(
+            &history,
+            &[],
+            &rows,
+            &digests(),
+            &known(),
+            &TimeZone::UTC,
+            now,
+        );
         assert_eq!(weeks.len(), 2);
         let (open, shut) = (&weeks[0], &weeks[1]);
         assert!(open.open && open.used == 12 && open.ends_at == now);
@@ -786,7 +997,15 @@ mod tests {
             (reset, Some("d-work"), 0.0),
             (now - HOUR / 2, Some("d-work"), 2.0),
         ]);
-        let weeks = weeks(&history, &rows, &digests(), &known(), &TimeZone::UTC, now);
+        let weeks = weeks(
+            &history,
+            &[],
+            &rows,
+            &digests(),
+            &known(),
+            &TimeZone::UTC,
+            now,
+        );
         let (open, shut) = (&weeks[0], &weeks[1]);
         assert!(open.open && open.opened_at == reset);
         assert!(close(open.usd, 2.0), "{}", open.usd);
@@ -806,7 +1025,15 @@ mod tests {
         let mut rows = hourly(&[(reset - 30_000, Some("d-work"), 6.0)]);
         rows.generated_at = reset + 30_000;
         for now in [reset + 30_000, reset + 60_000] {
-            let weeks = weeks(&history, &rows, &digests(), &known(), &TimeZone::UTC, now);
+            let weeks = weeks(
+                &history,
+                &[],
+                &rows,
+                &digests(),
+                &known(),
+                &TimeZone::UTC,
+                now,
+            );
             let (open, shut) = (&weeks[0], &weeks[1]);
             assert!(close(open.usd, 3.0), "{now}: {}", open.usd);
             assert!(close(shut.usd, 3.0), "{now}: {}", shut.usd);
@@ -832,13 +1059,208 @@ mod tests {
             ],
             Some("2026-09-01"),
         );
-        let weeks = weeks(&history, &rows, &digests(), &known(), &TimeZone::UTC, now);
+        let weeks = weeks(
+            &history,
+            &[],
+            &rows,
+            &digests(),
+            &known(),
+            &TimeZone::UTC,
+            now,
+        );
         assert_eq!(weeks.len(), 2);
         let (open, shut) = (&weeks[0], &weeks[1]);
         assert!(open.open && open.opened_at == reset && open.used == 10);
         assert!(close(open.usd, 6.0), "{}", open.usd);
         assert_eq!((shut.opened_at, shut.ends_at, shut.used), (MON, reset, 90));
         assert!(close(shut.usd, 7.0), "{}", shut.usd);
+    }
+
+    fn reset_event(at: i64, kind: &str) -> Event {
+        let mut event = Event::new(Kind::Reset, true, "claude/work: banked reset reset")
+            .about("claude", Some("work"));
+        event.at = at;
+        event.reset = Some(crate::logbook::Reset {
+            kind: kind.into(),
+            account: "d-work".into(),
+            clears: vec![],
+            weekly: Some(52),
+            fable: Some(96),
+        });
+        event
+    }
+
+    fn claude_weeks(history: &Value, events: &[Event], rows: &UsageExport) -> Vec<Week> {
+        weeks(
+            history,
+            events,
+            rows,
+            &HashMap::from([(("claude".into(), "work".into()), "d-work".into())]),
+            &known(),
+            &TimeZone::UTC,
+            MON + 2 * DAY,
+        )
+    }
+
+    #[test]
+    fn a_fable_refill_uses_the_log_time_and_counts_only_new_weekly_points() {
+        let at = MON + DAY;
+        let seen = at - 2 * 60_000;
+        let first = at + 60_000;
+        let closed = |window: &str, used| {
+            json!({"provider":"claude", "credential":"work",
+            "window":window, "windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(seen),"used":used})
+        };
+        let trail = |window: &str, start, end| {
+            json!({"provider":"claude","credential":"work",
+            "window":window,"windowMinutes":WEEK_MINUTES,"openedAt":iso(seen),
+            "resetsAt":iso(MON+7*DAY),"samples":[[first,start],[at+HOUR,end]]})
+        };
+        let history = json!({"closed":[closed("secondary",52),closed(FABLE,96)],
+            "trails":[trail("secondary",5,8),trail(FABLE,2,7)]});
+        let mut rows = hourly(&[
+            (at - HOUR, Some("d-work"), 292.0),
+            (at - HOUR, Some("d-work"), 52.0),
+            (at, Some("d-work"), 60.0),
+            (at, None, 8.0),
+        ]);
+        for (i, row) in rows.rows.iter_mut().enumerate() {
+            row.provider = "claude".into();
+            row.model = if i % 2 == 0 {
+                "claude-fable-5-2"
+            } else {
+                "claude-opus-5-5"
+            }
+            .into();
+        }
+        let mut event = reset_event(at, "fable");
+        for legacy in [false, true] {
+            if legacy {
+                event.reset = None;
+            }
+            let result = claude_weeks(&history, std::slice::from_ref(&event), &rows);
+            assert_eq!(result.len(), 4);
+            let get = |open, fable| {
+                result
+                    .iter()
+                    .find(|w| w.open == open && w.fable == fable)
+                    .unwrap()
+            };
+            let shut = get(false, false);
+            assert_eq!((shut.ends_at, shut.used, shut.usd), (at, 52, 344.0));
+            let fable = get(false, true);
+            assert_eq!(
+                (fable.ends_at, fable.used, fable.usd_per_percent),
+                (at, 96, Some(292.0 / 96.0))
+            );
+            let new = get(true, true);
+            assert_eq!(
+                (new.opened_at, new.used, new.usd, new.unattributed_usd),
+                (at, 7, 60.0, 0.0)
+            );
+            let weekly = get(true, false);
+            assert_eq!(
+                (weekly.opened_at, weekly.baseline, weekly.used),
+                (at, Some(5), 3)
+            );
+            assert_eq!(
+                (weekly.excluded_usd, weekly.usd, weekly.usd_per_percent),
+                (1.0, 59.0, Some(59.0 / 3.0))
+            );
+        }
+    }
+
+    #[test]
+    fn a_confirmed_reset_splits_even_before_polling_or_when_the_drop_was_missed() {
+        let at = MON + DAY;
+        let trail = |window: &str| {
+            json!({"provider":"claude","credential":"work",
+            "window":window,"windowMinutes":WEEK_MINUTES,"resetsAt":iso(MON+7*DAY),
+            "samples":[[at-HOUR,1]]})
+        };
+        let mut history = json!({"trails":[trail("secondary"),trail("Fable only")]});
+        let rows = hourly(&[]);
+        let mut e = reset_event(at, "fable");
+        let got = claude_weeks(&history, &[e.clone()], &rows);
+        assert_eq!(got.len(), 4);
+        assert!(
+            got.iter()
+                .filter(|w| w.open)
+                .all(|w| w.opened_at == at && w.used == 0 && w.usd_per_percent.is_none())
+        );
+        assert!(got.iter().any(|w| w.missing_baseline && !w.fable));
+        assert!(
+            got.iter()
+                .filter(|w| !w.open)
+                .all(|w| w.ends_at == at && w.used == if w.fable { 96 } else { 52 })
+        );
+        history["trails"][0]["samples"] =
+            json!([[at - HOUR, 1], [at + HOUR, 2], [at + 2 * HOUR, 4]]);
+        let got = claude_weeks(&history, &[reset_event(at, "weekly")], &rows);
+        assert_eq!(got.len(), 3);
+        assert!(got.iter().any(|w| w.open
+            && !w.fable
+            && w.opened_at == at
+            && w.used == 4
+            && w.baseline.is_none()));
+        let first = reset_event(at, "weekly");
+        let second = reset_event(at + 60_000, "weekly");
+        let repeated = claude_weeks(&history, &[first.clone(), first, second], &rows);
+        assert_eq!(repeated.iter().filter(|w| !w.fable).count(), 3);
+        assert!(
+            repeated
+                .iter()
+                .any(|w| w.opened_at == at && w.ends_at == at + 60_000)
+        );
+        e.ok = false;
+        let mut other = reset_event(at, "full");
+        other.reset.as_mut().unwrap().account = "different".into();
+        let mut legacy = reset_event(at, "fable");
+        legacy.reset = None;
+        assert_eq!(
+            claude_weeks(
+                &history,
+                &[e, other, legacy, reset_event(at, "session")],
+                &rows
+            ),
+            claude_weeks(&history, &[], &rows)
+        );
+    }
+
+    #[test]
+    fn only_a_cleared_meter_starts_from_zero_and_a_missing_baseline_has_no_rate() {
+        let at = MON + DAY;
+        let window = |name: &str| {
+            json!({"provider":"claude","credential":"work",
+            "window":name,"windowMinutes":WEEK_MINUTES,"resetsAt":iso(MON+7*DAY),
+            "samples":[[at-HOUR,1],[at+HOUR,2]]})
+        };
+        let history = json!({"trails":[window("secondary"),window(FABLE)]});
+        let rows = hourly(&[]);
+        let mut event = reset_event(at, "weekly");
+        event.reset.as_mut().unwrap().clears = vec!["seven_day_overage_included".into()];
+        let got = claude_weeks(&history, &[event], &rows);
+        assert_eq!(got.len(), 3);
+        assert!(
+            got.iter()
+                .any(|w| !w.fable && w.opened_at == MON && w.used == 2)
+        );
+        assert!(
+            got.iter()
+                .any(|w| w.fable && w.opened_at == at && w.used == 2)
+        );
+
+        let archived = |opened, seen, used| {
+            json!({"provider":"claude","credential":"work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(opened),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(seen),"used":used})
+        };
+        let history = json!({"closed":[archived(MON,at-HOUR,52),archived(at-HOUR,at+HOUR,10)]});
+        let got = claude_weeks(&history, &[reset_event(at, "fable")], &rows);
+        assert_eq!(got.len(), 2);
+        assert!(got[0].missing_baseline && got[0].usd_per_percent.is_none());
+        assert_eq!(got[0].opened_at, at);
     }
 
     #[test]
@@ -852,6 +1274,7 @@ mod tests {
         ]});
         let weeks = weeks(
             &history,
+            &[],
             &export(&[], None),
             &digests(),
             &known(),
@@ -872,6 +1295,7 @@ mod tests {
         ]});
         let weeks = weeks(
             &history,
+            &[],
             &export(&[], None),
             &digests(),
             &known(),
@@ -900,6 +1324,7 @@ mod tests {
         known.insert("d-gone".into());
         let weeks = weeks(
             &history,
+            &[],
             &rows,
             &digests(),
             &known,
@@ -923,7 +1348,15 @@ mod tests {
         let history = json!({"trails": [{"provider": "codex", "credential": "work", "window": "primary",
             "windowMinutes": WEEK_MINUTES, "resetsAt": iso(MON + 7 * DAY), "samples": [[MON, 0], [now, 10]]}]});
         let rows = export(&[("2026-10-08", Some("d-work"), 12.0)], Some("2026-09-01"));
-        let weeks = weeks(&history, &rows, &digests(), &known(), &TimeZone::UTC, now);
+        let weeks = weeks(
+            &history,
+            &[],
+            &rows,
+            &digests(),
+            &known(),
+            &TimeZone::UTC,
+            now,
+        );
         assert!(close(weeks[0].usd, 12.0), "{}", weeks[0].usd);
     }
 
@@ -941,6 +1374,7 @@ mod tests {
         rows.rows[1].tokens.output = 5;
         let priced = weeks(
             &history,
+            &[],
             &rows,
             &digests(),
             &known(),
@@ -952,6 +1386,7 @@ mod tests {
         rows.rows[0].tokens.output = 5;
         let unpriced = weeks(
             &history,
+            &[],
             &rows,
             &digests(),
             &known(),
@@ -974,6 +1409,7 @@ mod tests {
         let at = |rows: &_| {
             weeks(
                 &history,
+                &[],
                 rows,
                 &digests(),
                 &known(),
@@ -1024,6 +1460,7 @@ mod tests {
         ]});
         let weeks = weeks(
             &history,
+            &[],
             &export(&[], Some("2026-10-07")),
             &digests(),
             &known(),
