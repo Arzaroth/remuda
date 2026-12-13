@@ -1129,20 +1129,20 @@ impl App {
                     }
                     Some(other) => bail!("unknown reset kind {other}"),
                 };
-                let message = p.redeem_reset(&entry, kind).inspect_err(|e| {
-                    logbook::note(
-                        store,
-                        Event::new(Kind::Reset, false, format!("{e:#}"))
-                            .about(p.id(), Some(&name))
-                            .by(By::Page),
-                    );
-                })?;
-                logbook::note(
-                    store,
-                    Event::new(Kind::Reset, true, &message)
-                        .about(p.id(), Some(&name))
-                        .by(By::Page),
-                );
+                let (message, reset) =
+                    p.redeem_reset_with_details(&entry, kind).inspect_err(|e| {
+                        logbook::note(
+                            store,
+                            Event::new(Kind::Reset, false, format!("{e:#}"))
+                                .about(p.id(), Some(&name))
+                                .by(By::Page),
+                        );
+                    })?;
+                let mut event = Event::new(Kind::Reset, true, &message)
+                    .about(p.id(), Some(&name))
+                    .by(By::Page);
+                event.reset = reset;
+                logbook::note(store, event);
                 gauge::nudge(&self.places.snapshot);
                 Ok(json!({ "message": message }))
             }

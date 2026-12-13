@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::callback::{Callback, page, redirect, respond};
 use crate::fsx::{Changed, now_ms, read_json, update_json};
+use crate::logbook::Reset;
 use crate::oauth;
 use crate::paths;
 use crate::pkce;
@@ -276,15 +277,47 @@ fn nothing_to_clear(grant: &Value) -> bool {
 
 /// The banked reset to spend: the one the usage endpoint names next while it
 /// is of `kind`, else any it would accept now, never one with nothing to clear.
-fn usable_grant<'a>(cedar_ember: &'a Value, kind: Option<&str>) -> Option<&'a str> {
-    let usable: Vec<&str> = accepted(cedar_ember, kind)
-        .into_iter()
-        .filter(|g| !nothing_to_clear(g))
-        .filter_map(|g| g.get("id")?.as_str())
-        .collect();
+fn selected_grant<'a>(cedar_ember: &'a Value, kind: Option<&str>) -> Option<&'a Value> {
     let next = cedar_ember.get("next_grant_id").and_then(Value::as_str);
-    next.filter(|n| usable.contains(n))
-        .or_else(|| usable.first().copied())
+    accepted(cedar_ember, kind)
+        .into_iter()
+        .filter(|g| !nothing_to_clear(g) && g["id"].is_string())
+        .min_by_key(|g| g["id"].as_str() != next)
+}
+
+#[cfg(test)]
+fn usable_grant<'a>(block: &'a Value, kind: Option<&str>) -> Option<&'a str> {
+    selected_grant(block, kind)?["id"].as_str()
+}
+
+fn reset_details(account: &str, usage: &Value, grant: &Value) -> Reset {
+    let percent = |v: &Value| {
+        v.as_f64()
+            .filter(|n| (0.0..=100.0).contains(n))
+            .map(|n| n.round() as u64)
+    };
+    let used = &grant["percent_used"];
+    Reset {
+        account: inferfolio::usage::account_digest(account),
+        kind: grant_kind(grant).to_owned(),
+        clears: grant["clears"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        weekly: percent(&usage["seven_day"]["utilization"]).or_else(|| percent(&used["seven_day"])),
+        fable: percent(&used["seven_day_overage_included"]).or_else(|| {
+            usage["limits"].as_array()?.iter().find_map(|limit| {
+                (limit["kind"] == "weekly_scoped"
+                    && limit["group"] == "weekly"
+                    && limit["scope"]["model"]["display_name"] == "Fable")
+                    .then(|| percent(&limit["percent"]))
+                    .flatten()
+            })
+        }),
+    }
 }
 
 /// Spends one of the login's banked usage-limit resets and returns what the
@@ -293,8 +326,9 @@ fn redeem_reset(
     api: &Api,
     access_token: &str,
     organization: &str,
+    account: &str,
     kind: Option<&str>,
-) -> Result<String> {
+) -> Result<(String, Option<Reset>)> {
     let usage = api
         .client
         .get(format!("{}/api/oauth/usage?cedar_ember=1", api.api_url))
@@ -309,7 +343,7 @@ fn redeem_reset(
     }
     let usage: Value = usage.json().context("malformed usage response")?;
     let cedar_ember = usage.get("cedar_ember").unwrap_or(&Value::Null);
-    let Some(grant) = usable_grant(cedar_ember, kind) else {
+    let Some(grant) = selected_grant(cedar_ember, kind) else {
         let what = kind.map_or("banked".into(), |k| kind_name(k).to_string());
         if accepted(cedar_ember, kind)
             .into_iter()
@@ -328,7 +362,7 @@ fn redeem_reset(
         .bearer_auth(access_token)
         .header("anthropic-beta", "oauth-2025-04-20")
         .header("User-Agent", CLI_USER_AGENT)
-        .json(&json!({"program": "cedar_ember", "grant_id": grant, "request_id": pkce::uuid()?}))
+        .json(&json!({"program": "cedar_ember", "grant_id": grant["id"], "request_id": pkce::uuid()?}))
         .send()
         .context("reset request failed, and it may have gone through: check the card once TokenGauge updates before trying again")?;
     let status = resp.status();
@@ -340,11 +374,10 @@ fn redeem_reset(
         );
     }
     let answer: Value = resp.json().unwrap_or(Value::Null);
-    Ok(answer
-        .get("result")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown")
-        .to_owned())
+    let result = answer["result"].as_str().unwrap_or("unknown");
+    let details =
+        matches!(result, "reset" | "applied").then(|| reset_details(account, &usage, grant));
+    Ok((result.to_owned(), details))
 }
 
 fn subscription_type(org_type: Option<&str>) -> Value {
@@ -776,6 +809,15 @@ impl Provider for Claude {
     }
 
     fn redeem_reset(&self, entry: &Entry, kind: Option<&str>) -> Result<String> {
+        self.redeem_reset_with_details(entry, kind)
+            .map(|(message, _)| message)
+    }
+
+    fn redeem_reset_with_details(
+        &self,
+        entry: &Entry,
+        kind: Option<&str>,
+    ) -> Result<(String, Option<Reset>)> {
         if self
             .expires_at(&entry.creds)
             .is_some_and(|at| at <= now_ms())
@@ -791,8 +833,17 @@ impl Provider for Claude {
         let organization = account_field(entry, "organizationUuid")
             .filter(|o| !o.is_empty() && o.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
             .context("stored credential names no organization")?;
-        let result = redeem_reset(&self.api, access, organization, kind)?;
-        Ok(format!("{}: banked reset {result}", entry.qualified()))
+        let (result, details) = redeem_reset(
+            &self.api,
+            access,
+            organization,
+            &entry.meta.account_id,
+            kind,
+        )?;
+        Ok((
+            format!("{}: banked reset {result}", entry.qualified()),
+            details,
+        ))
     }
 
     fn begin_login(&self, paste: bool) -> Result<Box<dyn PendingLogin>> {

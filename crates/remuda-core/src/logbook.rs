@@ -51,6 +51,17 @@ pub enum By {
     Hook,
 }
 
+/// The grant Claude confirmed and the readings just before redemption.
+/// Only the account digest and quota data belong in the log.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reset {
+    pub account: String,
+    pub kind: String,
+    pub clears: Vec<String>,
+    pub weekly: Option<u64>,
+    pub fable: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Event {
     pub at: i64,
@@ -63,6 +74,8 @@ pub struct Event {
     pub by: Option<By>,
     pub ok: bool,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<Reset>,
 }
 
 impl Event {
@@ -75,6 +88,7 @@ impl Event {
             by: None,
             ok,
             message: message.into(),
+            reset: None,
         }
     }
 

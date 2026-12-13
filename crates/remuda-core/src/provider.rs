@@ -212,6 +212,15 @@ pub trait Provider: Send + Sync {
     fn redeem_reset(&self, _entry: &Entry, _kind: Option<&str>) -> Result<String> {
         bail!("{} has no banked resets", self.name())
     }
+    /// As above, including the grant and readings when the provider confirms a reset.
+    fn redeem_reset_with_details(
+        &self,
+        entry: &Entry,
+        kind: Option<&str>,
+    ) -> Result<(String, Option<crate::logbook::Reset>)> {
+        self.redeem_reset(entry, kind)
+            .map(|message| (message, None))
+    }
     /// `paste` asks for a sign-in the browser can finish from anywhere rather
     /// than through a callback to this machine, where the CLI offers one: a
     /// code to paste back, or a device code to type in.
