@@ -2833,7 +2833,43 @@ mod tests {
         assert_eq!(week["used"], 40);
         assert_eq!(week["usd"], 20.0);
         assert_eq!(week["usdPerPercent"], 0.5);
+        assert!(week.get("intervals").is_none());
         assert_eq!(body["logins"][&digest]["name"], "work");
+    }
+
+    #[test]
+    fn the_value_carries_a_claude_week_s_matched_hours_by_model() {
+        const MON: i64 = 1_791_158_400_000;
+        let e = env(&OFFLINE);
+        e.stored("work", "u-work", HOUR);
+        let digest = inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"));
+        let export = json!({
+            "schemaVersion": 1, "generatedAt": crate::fsx::now_ms(), "currency": "USD", "coversFrom": "2026-01-01",
+            "rows": [{"date": "2026-10-05", "provider": "claude", "model": "claude-x",
+                      "login": digest, "source": "cli", "from": MON, "until": MON + 3_600_000,
+                      "tokens": {"o": 3}, "usd": {"input": 0.0, "output": 20.0, "cacheWrite": 0.0, "cacheRead": 0.0}}],
+        });
+        std::fs::write(
+            e.tmp.path().join("tokengauge-window-history.json"),
+            json!({"closed": [{"provider": "claude", "credential": "work", "accountDigest": digest,
+                "window": "secondary", "windowMinutes": 10080, "openedAt": "2026-10-04T12:00:00Z",
+                "resetsAt": "2026-10-11T12:00:00Z", "used": 40, "seenAt": "2026-10-11T11:00:00Z",
+                "samples": [[MON, 10], [MON + 3_600_000, 14]]}]})
+            .to_string(),
+        )
+        .unwrap();
+        let app = app_with_tokengauge(
+            &e,
+            &format!("[ \"$4\" = --by-hour ] || exit 2\necho '{export}'"),
+        );
+
+        let (status, body) = call(&app, "POST", "/api/usage/value", json!({}));
+
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            body["weeks"][0]["intervals"],
+            json!([{"from": MON, "until": MON + 3_600_000, "used": 4, "usd": {"claude-x": 20.0}}])
+        );
     }
 
     #[test]

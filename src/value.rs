@@ -569,6 +569,145 @@ mod tests {
     }
 
     #[test]
+    fn model_spend_leaves_out_an_hour_the_login_spent_nothing_in() {
+        let w = claude_week(
+            json!([[MON, 0], [MON + HOUR, 5], [MON + 2 * HOUR, 8]]),
+            hourly(&[(MON + HOUR, Some("d-work"), 3.0)]),
+        );
+        assert_eq!(w.intervals.len(), 1);
+        assert_eq!(w.intervals[0].from, MON + HOUR);
+    }
+
+    #[test]
+    fn model_spend_is_matched_for_claude_only() {
+        let mut week = closed("work", "secondary", WEEK_MINUTES, MON, 100);
+        week["accountDigest"] = json!("d-work");
+        week["samples"] = json!([[MON, 0], [MON + HOUR, 5]]);
+        let weeks = weeks(
+            &json!({"closed": [week]}),
+            &hourly(&[(MON, Some("d-work"), 3.0)]),
+            &HashMap::new(),
+            &known(),
+            &TimeZone::UTC,
+            MON + 8 * DAY,
+        );
+        assert_eq!(weeks[0].usd, 3.0);
+        assert!(weeks[0].intervals.is_empty());
+    }
+
+    #[test]
+    fn model_spend_starts_where_the_usage_record_does() {
+        let samples = json!([
+            [MON + DAY - HOUR, 2],
+            [MON + DAY + HOUR, 6],
+            [MON + DAY + 2 * HOUR, 9]
+        ]);
+        let mut rows = hourly(&[
+            (MON + DAY, Some("d-work"), 1.0),
+            (MON + DAY + HOUR, Some("d-work"), 2.0),
+        ]);
+        rows.covers_from = Some("2026-10-06".into());
+        let w = claude_week(samples.clone(), rows.clone());
+        assert_eq!(w.intervals.len(), 1);
+        assert_eq!(w.intervals[0].from, MON + DAY + HOUR);
+        rows.covers_from = None;
+        assert!(claude_week(samples, rows).intervals.is_empty());
+    }
+
+    #[test]
+    fn model_spend_drops_an_interval_a_row_only_partly_inside_it_or_longer_than_an_hour_touches() {
+        let long = json!([[MON, 0], [MON + 4 * DAY, 7]]);
+        let mut rows = hourly(&[
+            (MON + 3 * HOUR, Some("d-work"), 1.0),
+            (MON + DAY, Some("d-work"), 2.0),
+        ]);
+        assert_eq!(claude_week(long.clone(), rows.clone()).intervals.len(), 1);
+        rows.rows[1].until = Some(MON + 2 * DAY);
+        assert!(claude_week(long.clone(), rows.clone()).intervals.is_empty());
+        (rows.rows[1].from, rows.rows[1].until) = (None, None);
+        assert!(claude_week(long, rows).intervals.is_empty());
+
+        let hours = json!([[MON, 0], [MON + HOUR, 3], [MON + 2 * HOUR, 5]]);
+        let mut rows = hourly(&[
+            (MON, Some("d-work"), 1.0),
+            (MON + HOUR, Some("d-work"), 1.0),
+            (MON + HOUR / 2, Some("d-work"), 1.0),
+        ]);
+        assert!(
+            claude_week(hours.clone(), rows.clone())
+                .intervals
+                .is_empty()
+        );
+        rows.rows.pop();
+        rows.rows.push(rows.rows[0].clone());
+        (rows.rows[2].from, rows.rows[2].until) = (Some(i64::MIN), Some(i64::MAX));
+        assert!(claude_week(hours, rows).intervals.is_empty());
+    }
+
+    #[test]
+    fn model_spend_ignores_an_empty_row_and_drops_the_interval_of_a_nameless_model() {
+        let samples = json!([[MON, 0], [MON + HOUR, 3], [MON + 2 * HOUR, 5]]);
+        let mut rows = hourly(&[
+            (MON, Some("d-work"), 1.0),
+            (MON, Some("d-work"), 0.0),
+            (MON + HOUR, Some("d-work"), 2.0),
+        ]);
+        rows.rows[2].model = String::new();
+        let w = claude_week(samples, rows);
+        assert_eq!(w.intervals.len(), 1);
+        assert_eq!(w.intervals[0].usd["gpt-6"], 1.0);
+    }
+
+    #[test]
+    fn model_spend_stops_at_a_reading_out_of_order_and_takes_one_at_the_end_of_the_record() {
+        let rows = hourly(&[
+            (MON, Some("d-work"), 1.0),
+            (MON + HOUR, Some("d-work"), 2.0),
+        ]);
+        let twice = json!([
+            [MON, 0],
+            [MON + HOUR, 5],
+            [MON + HOUR, 7],
+            [MON + 2 * HOUR, 9]
+        ]);
+        assert_eq!(claude_week(twice, rows.clone()).intervals.len(), 1);
+
+        let mut ended = rows;
+        ended.generated_at = MON + HOUR;
+        let w = claude_week(
+            json!([[MON, 0], [MON + HOUR, 5], [MON + 2 * HOUR, 9]]),
+            ended,
+        );
+        assert_eq!(w.intervals.len(), 1);
+        assert_eq!(w.intervals[0].used, 5);
+    }
+
+    #[test]
+    fn model_spend_is_at_most_a_week_of_hours_whatever_the_record_claims() {
+        let mut week = closed("work", "secondary", WEEK_MINUTES, MON, 3);
+        week["provider"] = json!("claude");
+        week["accountDigest"] = json!("d-work");
+        week["resetsAt"] = json!(iso(MON + 9 * DAY));
+        week["samples"] = json!([[MON, 3], [MON + 9 * DAY, 3]]);
+        let spent: Vec<_> = (0..9 * 24)
+            .map(|h| (MON + h * HOUR, Some("d-work"), 1.0))
+            .collect();
+        let mut rows = hourly(&spent);
+        for row in &mut rows.rows {
+            row.provider = "claude".into();
+        }
+        let weeks = weeks(
+            &json!({"closed": [week]}),
+            &rows,
+            &HashMap::new(),
+            &known(),
+            &TimeZone::UTC,
+            MON + 10 * DAY,
+        );
+        assert_eq!(weeks[0].intervals.len(), 168);
+    }
+
+    #[test]
     fn a_week_counts_its_logins_days_and_a_day_it_covers_in_part_in_proportion() {
         let opened = MON + DAY / 2;
         let history = json!({"closed": [closed("work", "primary", WEEK_MINUTES, opened, 40)]});
