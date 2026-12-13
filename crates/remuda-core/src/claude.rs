@@ -10,7 +10,7 @@ use crate::fsx::{Changed, now_ms, read_json, update_json};
 use crate::oauth;
 use crate::paths;
 use crate::pkce;
-use crate::provider::{Copied, Format, Identity, Login, PendingLogin, Provider, RunSpec, Upstream};
+use crate::provider::{Copied, Identity, Login, PendingLogin, Provider, RunSpec};
 use crate::securestorage::SecureStorage;
 use crate::store::Entry;
 
@@ -21,7 +21,7 @@ const TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 const REDIRECT_URI: &str = "https://platform.claude.com/oauth/code/callback";
 const SIGNED_IN_URL: &str = "https://platform.claude.com/oauth/code/success?app=claude-code";
 const API_URL: &str = "https://api.anthropic.com";
-const CLI_USER_AGENT: &str = "claude-cli/2.1.304 (external, cli)";
+pub const CLI_USER_AGENT: &str = "claude-cli/2.1.304 (external, cli)";
 /// The rate-limit tier of an account with no Claude plan.
 const FREE_TIER: &str = "default_claude_ai";
 const LOGIN_SCOPES: &[&str] = &[
@@ -61,7 +61,7 @@ impl Api {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn local(base: &str) -> Self {
         Self::at(&format!("{base}/v1/oauth/token"), base).unwrap()
     }
@@ -491,6 +491,10 @@ pub struct Claude {
 }
 
 impl Claude {
+    pub fn api_base(&self) -> &str {
+        &self.api.api_url
+    }
+
     pub fn from_env() -> Result<Self> {
         Ok(Claude {
             storage: match crate::keychain::tool() {
@@ -509,7 +513,7 @@ impl Claude {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn at(dir: &std::path::Path, api: Api) -> Self {
         Claude {
             storage: SecureStorage::in_file(dir.join(".credentials.json")),
@@ -808,23 +812,6 @@ impl Provider for Claude {
             pkce,
             callback: Some(callback),
         }))
-    }
-
-    fn formats(&self, _model: &str) -> Vec<Format> {
-        vec![Format::Messages]
-    }
-
-    fn upstream(&self, creds: &Value, format: Format, _model: &str) -> Option<Upstream> {
-        remuda_proxy::claude::upstream(
-            &self.api.api_url,
-            self.access_token(creds)?,
-            format,
-            CLI_USER_AGENT,
-        )
-    }
-
-    fn shape(&self, _format: Format, body: &mut Value, user_agent: Option<&str>) -> Result<()> {
-        remuda_proxy::claude::shape(body, user_agent)
     }
 }
 

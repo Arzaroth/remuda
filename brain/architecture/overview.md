@@ -1,6 +1,13 @@
 # Overview
 
-The workspace builds one binary and a reusable proxy library. Every command reads the CLI's
+The `remuda` binary connects two independent libraries. [remuda-core](../../crates/remuda-core/README.md)
+owns login storage and changes to live credentials. [remuda-proxy](../../crates/remuda-proxy/README.md)
+forwards requests using the read-only interface its host provides.
+[Remuda's adapters](../../src/proxy/providers.rs) choose formats, endpoints and
+headers. Neither library depends on the other. The CLI, web page, scheduling
+and service management stay in the application.
+
+Every command reads the CLI's
 files, the store, or both, does its work under the store lock, and exits.
 `serve` is the only long-running mode; `remuda-serve.service` can keep it
 running.
@@ -13,6 +20,9 @@ running.
 | `browser.rs` | Opening a URL through a redirect file, in the browser and window `[login]` names (private, the login's own profile, normal) |
 | `callback.rs` | The local port a browser calls back to at the end of a sign-in (Codex, Claude) |
 | `commands.rs` | One function per command, writing to a `Write` so tests can read the output; name resolution |
+| `capture.rs` | Import a live login or save a completed sign-in |
+| `process.rs` | Check for running CLI sessions before changing credentials |
+| `switches.rs` | Keep the most recent switch time for each provider |
 | `ops.rs` | The two operations everything rests on: `sync_live` and `switch`, plus `refresh_entry` |
 | `provider.rs` | The `Provider` and `PendingLogin` traits |
 | `claude.rs`, `codex.rs` | The two providers, including their OAuth clients |
@@ -39,7 +49,7 @@ running.
 | `fsx.rs` | Atomic 0600 writes, compare-and-swap JSON edits, the file lock, timestamps |
 | `auto.rs` | Auto mode's decision: schedules, tiers, reservations, the score |
 | `config.rs` | `config.toml`: read, checked, written around its comments |
-| `paths.rs` | Where each CLI's files and the store live, honouring their env vars |
+| `paths.rs` | Core resolves CLI and store paths. The application adds service, configuration and TokenGauge paths |
 | `pkce.rs` | PKCE verifier/state generation and the S256 challenge |
 | `project.rs` | The selvedge project declaration and the release-contract tests |
 
@@ -63,9 +73,12 @@ page reuses the same functions and how tests capture what a user would read.
 
 ## Sources
 
+- [Credential library](../../crates/remuda-core/src/lib.rs)
+- [Capturing logins](../../crates/remuda-core/src/capture.rs)
+- [Session checks](../../crates/remuda-core/src/process.rs)
 - [src/browser.rs](../../src/browser.rs)
-- [src/callback.rs](../../src/callback.rs)
+- [crates/remuda-core/src/callback.rs](../../crates/remuda-core/src/callback.rs)
 - [src/main.rs](../../src/main.rs)
 - [src/commands.rs](../../src/commands.rs)
-- [src/ops.rs](../../src/ops.rs)
-- [src/provider.rs](../../src/provider.rs)
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs)
+- [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs)

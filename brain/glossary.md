@@ -90,9 +90,9 @@ sessions, which auto mode waits out for Codex.
 
 ## Sources
 
-- [src/provider.rs](../src/provider.rs)
-- [src/store.rs](../src/store.rs)
-- [src/ops.rs](../src/ops.rs)
+- [crates/remuda-core/src/provider.rs](../crates/remuda-core/src/provider.rs)
+- [crates/remuda-core/src/store.rs](../crates/remuda-core/src/store.rs)
+- [crates/remuda-core/src/ops.rs](../crates/remuda-core/src/ops.rs)
 
 **Usual week**: what the pool of a CLI's logins spends in each hour of the
 week, averaged over the hours on record (`quota.ts` `usual`). Quota projects

@@ -17,4 +17,4 @@ match is by token and account, not by name. `config.toml` follows the new name
 ## Sources
 
 - [src/commands.rs](../../src/commands.rs) `resolve`, `label`, `rename`
-- [src/store.rs](../../src/store.rs) `rename`, `validate_name`
+- [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs) `rename`, `validate_name`

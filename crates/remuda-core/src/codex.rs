@@ -11,7 +11,7 @@ use crate::fsx::{Changed, lock_file, now_ms, read_json, rfc3339, update_json};
 use crate::oauth::{self, claims};
 use crate::paths;
 use crate::pkce;
-use crate::provider::{Format, Identity, Login, PendingLogin, Provider, RunSpec, Upstream};
+use crate::provider::{Identity, Login, PendingLogin, Provider, RunSpec};
 use crate::store::Entry;
 
 const MIRRORS: &str = "0.167.0";
@@ -50,7 +50,7 @@ impl Api {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn local(base: &str) -> Self {
         Self::at(base, base).unwrap()
     }
@@ -133,6 +133,14 @@ pub struct Codex {
 }
 
 impl Codex {
+    pub fn api_base(&self) -> &str {
+        &self.api.inference
+    }
+
+    pub fn workspace_id(creds: &Value) -> Option<&str> {
+        token(creds, "account_id")
+    }
+
     pub fn from_env() -> Result<Self> {
         Ok(Codex {
             auth_path: paths::codex_auth(),
@@ -349,56 +357,6 @@ impl Provider for Codex {
             verifier,
             url,
         }))
-    }
-
-    fn formats(&self, _model: &str) -> Vec<Format> {
-        vec![Format::Responses]
-    }
-
-    fn upstream(&self, creds: &Value, format: Format, _model: &str) -> Option<Upstream> {
-        if format != Format::Responses {
-            return None;
-        }
-        let mut headers = vec![
-            (
-                "authorization",
-                format!("Bearer {}", self.access_token(creds)?),
-            ),
-            ("originator", "codex_cli_rs".to_owned()),
-            ("accept", "text/event-stream".to_owned()),
-        ];
-        if let Some(workspace) = token(creds, "account_id") {
-            headers.push(("chatgpt-account-id", workspace.to_owned()));
-        }
-        Some(Upstream {
-            url: format!("{}/responses", self.api.inference),
-            headers,
-        })
-    }
-
-    /// The ChatGPT backend takes only streamed, unstored responses, and
-    /// refuses the API's sampling and storage fields. A client that did not
-    /// ask for a stream gets the whole answer collected from it.
-    fn shape(&self, _format: Format, body: &mut Value, _user_agent: Option<&str>) -> Result<()> {
-        let Some(fields) = body.as_object_mut() else {
-            bail!("the request body is not an object");
-        };
-        fields.insert("stream".to_owned(), json!(true));
-        fields.insert("store".to_owned(), json!(false));
-        fields.entry("instructions").or_insert_with(|| json!(""));
-        for drop in [
-            "previous_response_id",
-            "max_output_tokens",
-            "max_completion_tokens",
-            "temperature",
-            "top_p",
-            "stream_options",
-            "safety_identifier",
-            "prompt_cache_retention",
-        ] {
-            fields.remove(drop);
-        }
-        Ok(())
     }
 }
 
@@ -618,29 +576,22 @@ impl PendingLogin for CodexDevice {
     }
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing {
     use super::*;
-    use crate::fsx::write_json;
-    use crate::ops::testing::OFFLINE;
-    use crate::ops::{self, LiveState};
-    use crate::store::Store;
-    use mockito::Matcher;
-    use std::io::Write;
-    use std::net::{TcpListener, TcpStream};
-
     use crate::oauth::fake_jwt as jwt;
+    use std::io::Write;
+    use std::net::TcpStream;
+    pub const WORKSPACE: &str = "ws-1";
 
-    const WORKSPACE: &str = "ws-1";
-
-    fn id_token(seat: &str, plan: &str) -> String {
+    pub fn id_token(seat: &str, plan: &str) -> String {
         jwt(json!({
             "email": format!("{seat}@example.com"),
             AUTH_CLAIMS: {"chatgpt_account_id": WORKSPACE, "chatgpt_user_id": format!("user-{seat}"), "chatgpt_plan_type": plan},
         }))
     }
 
-    fn access_token(seat: &str, tag: &str, exp_secs: i64) -> String {
+    pub fn access_token(seat: &str, tag: &str, exp_secs: i64) -> String {
         jwt(json!({
             "exp": exp_secs,
             "tag": tag,
@@ -648,7 +599,7 @@ mod tests {
         }))
     }
 
-    fn auth(seat: &str, access: &str, refresh: &str, exp_secs: i64) -> Value {
+    pub fn auth(seat: &str, access: &str, refresh: &str, exp_secs: i64) -> Value {
         json!({
             "OPENAI_API_KEY": null,
             "auth_mode": "chatgpt",
@@ -662,9 +613,48 @@ mod tests {
         })
     }
 
-    fn codex(dir: &std::path::Path, base: &str) -> Codex {
+    pub fn codex(dir: &std::path::Path, base: &str) -> Codex {
         Codex::at(dir, Api::local(base), 0)
     }
+
+    pub fn browse(url: &str) -> String {
+        let url = reqwest::Url::parse(url).unwrap();
+        let mut stream = TcpStream::connect(("127.0.0.1", url.port().unwrap())).unwrap();
+        let target = match url.query() {
+            Some(q) => format!("{}?{q}", url.path()),
+            None => url.path().to_owned(),
+        };
+        write!(stream, "GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        std::io::Read::read_to_string(&mut stream, &mut answer).unwrap();
+        answer
+    }
+
+    pub fn param(url: &str, key: &str) -> String {
+        reqwest::Url::parse(url)
+            .unwrap()
+            .query_pairs()
+            .find(|(k, _)| k == key)
+            .unwrap()
+            .1
+            .into_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fsx::write_json;
+    use crate::ops::testing::OFFLINE;
+    use crate::ops::{self, LiveState};
+    use crate::store::Store;
+    use mockito::Matcher;
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+
+    use crate::oauth::fake_jwt as jwt;
+
+    use super::testing::*;
 
     #[test]
     fn identity_plan_and_expiry_come_from_the_tokens() {
@@ -900,29 +890,6 @@ mod tests {
             "{err}"
         );
         assert_eq!(creds, before);
-    }
-
-    fn browse(url: &str) -> String {
-        let url = reqwest::Url::parse(url).unwrap();
-        let mut stream = TcpStream::connect(("127.0.0.1", url.port().unwrap())).unwrap();
-        let target = match url.query() {
-            Some(q) => format!("{}?{q}", url.path()),
-            None => url.path().to_owned(),
-        };
-        write!(stream, "GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
-        let mut answer = String::new();
-        std::io::Read::read_to_string(&mut stream, &mut answer).unwrap();
-        answer
-    }
-
-    fn param(url: &str, key: &str) -> String {
-        reqwest::Url::parse(url)
-            .unwrap()
-            .query_pairs()
-            .find(|(k, _)| k == key)
-            .unwrap()
-            .1
-            .into_owned()
     }
 
     #[test]
@@ -1249,80 +1216,6 @@ mod tests {
         assert!(forged.contains("not the sign-in"), "{forged}");
         assert!(err.to_string().contains("refused: no thanks"), "{err}");
         assert!(refused.starts_with("HTTP/1.1 400"), "{refused}");
-    }
-
-    #[test]
-    fn the_cli_login_waits_for_the_callback_without_asking_for_a_code() {
-        let mut server = mockito::Server::new();
-        server
-            .mock("POST", "/oauth/token")
-            .with_body(
-                json!({
-                    "id_token": id_token("seat-9", "pro"),
-                    "access_token": access_token("seat-9", "login", 1_900_000_000),
-                    "refresh_token": "r-new",
-                })
-                .to_string(),
-            )
-            .create();
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::open(&tmp.path().join("store"));
-        let c = codex(tmp.path(), &server.url());
-        let open = |url: &str, _: &std::path::Path| {
-            let redirect = param(url, "redirect_uri").replace("localhost", "127.0.0.1");
-            let state = param(url, "state");
-            std::thread::spawn(move || browse(&format!("{redirect}?code=c&state={state}")));
-            true
-        };
-        let (tx, lines) = std::sync::mpsc::channel();
-        tx.send(String::new()).unwrap();
-        let mut out = Vec::new();
-        crate::commands::login(
-            &store,
-            &c,
-            "nine",
-            false,
-            crate::commands::Prompt {
-                open: &open,
-                opens_in: Some("a test browser".into()),
-                lines: &lines,
-                paste: false,
-                expect: None,
-            },
-            &mut out,
-        )
-        .unwrap();
-        let out = String::from_utf8(out).unwrap();
-        assert!(out.starts_with("Sign in to Codex"), "{out}");
-        assert!(
-            out.contains(
-                "Waiting for the browser to finish, or press Enter to open it in a test browser"
-            ),
-            "{out}"
-        );
-        assert!(out.contains("Opened it in a test browser."), "{out}");
-        assert!(
-            out.ends_with("stored codex/nine (seat-9@example.com, pro)\n"),
-            "{out}"
-        );
-    }
-
-    #[test]
-    fn an_unstored_codex_login_is_listed_with_its_own_import_hint() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::open(&tmp.path().join("store"));
-        let c = codex(tmp.path(), &OFFLINE);
-        write_json(
-            &tmp.path().join("auth.json"),
-            &auth("seat-1", "a", "r", 1_900_000_000),
-        )
-        .unwrap();
-        let providers: [&dyn Provider; 1] = [&c];
-        let lives = crate::commands::sync_all(&store, &providers).unwrap();
-        let mut out = Vec::new();
-        crate::commands::list(&store, &lives, false, &mut out).unwrap();
-        let out = String::from_utf8(out).unwrap();
-        assert!(out.contains("`remuda import -p codex <name>`"), "{out}");
     }
 
     #[test]

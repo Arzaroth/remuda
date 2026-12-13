@@ -7,15 +7,12 @@ use crate::device::DeviceFlow;
 use crate::fsx::{Changed, lock_file, now_ms, read_json, rfc3339, update_json};
 use crate::oauth::{self, claims};
 use crate::paths;
-use crate::provider::{Format, Identity, Login, PendingLogin, Provider, Upstream};
+use crate::provider::{Identity, Login, PendingLogin, Provider};
 use crate::store::Entry;
 
 // Mirrors xai-org/grok-build's `xai-grok-login`.
 const ISSUER: &str = "https://auth.x.ai";
 const INFERENCE: &str = "https://cli-chat-proxy.grok.com/v1";
-/// The chat proxy refuses a client older than its floor with a 426; this is
-/// the grok CLI release its headers are copied from.
-const CLI_VERSION: &str = "1.0.46";
 const CLIENT_ID: &str = "b1a00492-073a-47ea-816f-4c329264a828";
 const OIDC_SCOPE: &str = "https://auth.x.ai::";
 const LOGIN_SCOPE: &str = "openid profile email offline_access grok-cli:access api:access conversations:read conversations:write workspaces:read workspaces:write";
@@ -45,7 +42,7 @@ impl Api {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn local(base: &str) -> Self {
         Self::at(base, base).unwrap()
     }
@@ -144,6 +141,10 @@ pub struct Grok {
 }
 
 impl Grok {
+    pub fn api_base(&self) -> &str {
+        &self.api.inference
+    }
+
     pub fn from_env() -> Result<Self> {
         Ok(Grok {
             auth_path: paths::grok_auth(),
@@ -151,7 +152,7 @@ impl Grok {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn at(dir: &std::path::Path, api: Api) -> Self {
         Grok {
             auth_path: dir.join("auth.json"),
@@ -307,30 +308,6 @@ impl Provider for Grok {
             }),
         }
         .begin()
-    }
-
-    fn formats(&self, _model: &str) -> Vec<Format> {
-        vec![Format::Responses]
-    }
-
-    fn upstream(&self, creds: &Value, format: Format, _model: &str) -> Option<Upstream> {
-        if format != Format::Responses {
-            return None;
-        }
-        Some(Upstream {
-            url: format!("{}/responses", self.api.inference),
-            headers: vec![
-                (
-                    "authorization",
-                    format!("Bearer {}", self.access_token(creds)?),
-                ),
-                ("x-xai-token-auth", "xai-grok-cli".to_owned()),
-                ("x-grok-client-version", CLI_VERSION.to_owned()),
-                ("x-grok-client-identifier", "grok-shell".to_owned()),
-                ("x-authenticateresponse", "authenticate-response".to_owned()),
-                ("user-agent", format!("xai-grok-workspace/{CLI_VERSION}")),
-            ],
-        })
     }
 }
 

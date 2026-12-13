@@ -190,14 +190,14 @@ beyond the allowlist, which it reads only when a `.remuda.toml` is found.
 
 ## Sources
 
-- [src/session.rs](../../src/session.rs)
+- [crates/remuda-core/src/session.rs](../../crates/remuda-core/src/session.rs)
 - [src/pins.rs](../../src/pins.rs)
 - [src/main.rs](../../src/main.rs) `run`, `shorthand`, `pin`, `shielded`, `exit_as`
-- [src/paths.rs](../../src/paths.rs) `outer`
-- [src/provider.rs](../../src/provider.rs) `RunSpec`, `run_spec`, `relocated`
-- [src/claude.rs](../../src/claude.rs), [src/codex.rs](../../src/codex.rs) `run_spec`
+- [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs) `outer`
+- [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs) `RunSpec`, `run_spec`, `relocated`
+- [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs), [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs) `run_spec`
 - [src/commands.rs](../../src/commands.rs) `refresh`, `refuse_in_use`
-- [src/ops.rs](../../src/ops.rs) `sync_live`, `REFRESH_BEFORE_MS`
-- [src/auto.rs](../../src/auto.rs) `running`
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `sync_live`, `REFRESH_BEFORE_MS`
+- [process.rs](../../crates/remuda-core/src/process.rs) `running`
 - [src/auto.rs](../../src/auto.rs) `Context::in_use`
-- [src/attribution.rs](../../src/attribution.rs) `RunWatch`, [src/claude.rs](../../src/claude.rs) `session_of`
+- [crates/remuda-core/src/attribution.rs](../../crates/remuda-core/src/attribution.rs) `RunWatch`, [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `session_of`

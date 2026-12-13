@@ -11,7 +11,7 @@ place the prompt names; it is still waited for meanwhile, and a pasted code
 still finishes it. `--no-browser` prints the link and offers nothing.
 `--force` signs a stored login in again under its name, for one whose refresh
 token was rejected or whose sign-in ran out; when the new tokens are the same
-account's, its label is kept (`commands::save_login`).
+account's, its label is kept (`capture::save_login`).
 
 ## Where it opens
 
@@ -90,7 +90,7 @@ browser it starts.
   polls for up to 15 minutes. Either way the stored account is the seat the
   new tokens name.
 
-- **Grok and Kimi**: a device code ([device.rs](../../src/device.rs)). The
+- **Grok and Kimi**: a device code ([device.rs](../../crates/remuda-core/src/device.rs)). The
   URL carries the code to approve, and remuda polls the token endpoint until
   the user approves or refuses, the code expires, or the page cancels. Nothing
   listens locally, so the browser can be anywhere. Grok's file is built the
@@ -118,10 +118,11 @@ The page offers the same flow in two calls; see [web-page.md](web-page.md).
 ## Sources
 
 - [src/browser.rs](../../src/browser.rs) `choose`, `Choice`, `desktop_session`, `BROWSERS`, `profile_dir`
-- [src/commands.rs](../../src/commands.rs) `login`, `save_login`
-- [src/claude.rs](../../src/claude.rs) `begin_login`, `start_login`, `finish_login`, `ClaudePending`
-- [src/callback.rs](../../src/callback.rs) `Callback`
-- [src/codex.rs](../../src/codex.rs) `begin_login`, `CodexPending`, `CodexDevice`
-- [src/device.rs](../../src/device.rs) `DeviceFlow`, `DevicePending`
-- [src/cursor.rs](../../src/cursor.rs) `CursorPending`
-- [src/apikey.rs](../../src/apikey.rs) `KeyPending`
+- [capture.rs](../../crates/remuda-core/src/capture.rs) `save_login`, `import`
+- [src/commands.rs](../../src/commands.rs) `login`
+- [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `begin_login`, `start_login`, `finish_login`, `ClaudePending`
+- [crates/remuda-core/src/callback.rs](../../crates/remuda-core/src/callback.rs) `Callback`
+- [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs) `begin_login`, `CodexPending`, `CodexDevice`
+- [crates/remuda-core/src/device.rs](../../crates/remuda-core/src/device.rs) `DeviceFlow`, `DevicePending`
+- [crates/remuda-core/src/cursor.rs](../../crates/remuda-core/src/cursor.rs) `CursorPending`
+- [crates/remuda-core/src/apikey.rs](../../crates/remuda-core/src/apikey.rs) `KeyPending`

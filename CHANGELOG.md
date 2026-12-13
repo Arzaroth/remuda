@@ -4,6 +4,9 @@
 
 ### Added
 
+- Rust applications can use [remuda-core](crates/remuda-core/README.md) to
+  manage multiple logins, refresh credentials and switch accounts without
+  building the web page or proxy. Existing stores need no migration.
 - Rust applications can embed [remuda-proxy](crates/remuda-proxy/README.md)
   with their own providers and client keys. The existing `remuda serve`
   command and proxy settings stay the same.

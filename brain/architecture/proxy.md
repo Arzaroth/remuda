@@ -6,9 +6,10 @@ listeners use HTTP primitives from `remuda_proxy::http`. The library builds
 without the page, the application or its credential store.
 
 Remuda implements the library's read-only `Provider` interface for its own
-provider objects in [the adapter](../../src/proxy/mod.rs). The application
-keeps sign-in, refresh, switching, client keys, firewall settings and log
-storage. The optional `claude` feature supplies Claude Code inference request
+provider objects in [the adapter](../../src/proxy/mod.rs).
+[Inference](../../src/proxy/providers.rs) extends the credential provider
+with the three request methods below. Core owns sign-in, refresh and switching.
+The application owns client keys, firewall settings and proxy log storage. The optional `claude` feature supplies Claude Code inference request
 handling. Remuda enables it explicitly.
 
 ## Control (`lib.rs`)
@@ -251,4 +252,4 @@ counts as the 5-minute kind.
 - [src/proxy/settings.rs](../../src/proxy/settings.rs)
 - [src/proxy/firewall.rs](../../src/proxy/firewall.rs)
 - [crates/remuda-proxy/src/translate/](../../crates/remuda-proxy/src/translate/)
-- [src/provider.rs](../../src/provider.rs)
+- [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs)

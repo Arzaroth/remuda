@@ -21,7 +21,6 @@ use crate::paths;
 use crate::pkce;
 use crate::provider::{PendingLogin, Provider};
 use crate::proxy;
-use crate::runs;
 use crate::shown;
 use crate::store::Store;
 use crate::warm;
@@ -103,7 +102,7 @@ struct FirewallSeen {
 pub struct App {
     store: Store,
     places: Places,
-    providers: Vec<Box<dyn Provider>>,
+    providers: Vec<Box<dyn crate::proxy::Inference>>,
     /// Providers this run does not serve, whose stored logins the config
     /// may still name.
     left_out: Vec<String>,
@@ -226,7 +225,7 @@ impl App {
     pub fn new(
         store: Store,
         places: Places,
-        providers: Vec<Box<dyn Provider>>,
+        providers: Vec<Box<dyn crate::proxy::Inference>>,
         token: String,
         port: u16,
         open: Box<dyn Opener>,
@@ -306,7 +305,7 @@ impl App {
                 };
                 actives.insert(id.clone(), active);
             }
-            runs::switches(&self.store)
+            remuda_core::switches::switches(&self.store)
         };
         let last = |p: &str, n: &str| {
             let m = memory.get(&format!("{p}/{n}"))?;
@@ -337,8 +336,9 @@ impl App {
                 warm::Due::Not(why) => json!({"state": "waiting", "why": why}),
                 warm::Due::Now => {
                     let Some(p) = self
-                        .providers()
-                        .into_iter()
+                        .providers
+                        .iter()
+                        .map(|p| p.as_ref())
                         .find(|p| p.id() == planned.provider)
                     else {
                         continue;
@@ -427,7 +427,7 @@ impl App {
         let Ok(_lock) = self.store.lock() else {
             return;
         };
-        let switches = runs::switches(&self.store);
+        let switches = remuda_core::switches::switches(&self.store);
         let before = self.auto.lock().unwrap().clone();
         let mut after = BTreeMap::new();
         let mut switched = false;
@@ -459,7 +459,7 @@ impl App {
             if let Some(prev) = last.and_then(|l| l.get("switched")) {
                 seen["switched"] = prev.clone();
             }
-            let ready = || match auto::sessions_open(p) {
+            let ready = || match remuda_core::process::sessions_open(p) {
                 Some(busy) => bail!("{busy}"),
                 None => Ok(()),
             };
@@ -507,7 +507,10 @@ impl App {
     }
 
     fn providers(&self) -> Vec<&(dyn Provider + 'static)> {
-        self.providers.iter().map(|p| p.as_ref()).collect()
+        self.providers
+            .iter()
+            .map(|p| p.as_ref() as &dyn Provider)
+            .collect()
     }
 
     fn proxy_file(&self) -> proxy::settings::File {
@@ -622,7 +625,7 @@ impl App {
         json!({
             "vitals": vitals,
             "tokengauge": self.places.snapshot.exists(),
-            "switchedAt": runs::switches(&self.store),
+            "switchedAt": remuda_core::switches::switches(&self.store),
         })
     }
 
@@ -1221,8 +1224,8 @@ impl App {
                     bail!("the sign-in was cancelled");
                 }
                 let p = commands::find(&providers, provider)?;
-                let entry = commands::save_login(store, p, &name, force, done)?;
-                Ok(json!({"message": commands::stored_message(p, &entry)}))
+                let entry = remuda_core::capture::save_login(store, p, &name, force, done)?;
+                Ok(json!({"message": remuda_core::capture::stored_message(p, &entry)}))
             }
             ("POST", "/api/login/cancel") => {
                 if let Some(id) = text("id")
@@ -1242,7 +1245,7 @@ impl App {
 }
 
 impl proxy::Backend for App {
-    type Provider = dyn Provider;
+    type Provider = dyn proxy::Inference;
 
     fn authentication_hint(&self) -> &'static str {
         "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one"
@@ -1254,7 +1257,7 @@ impl proxy::Backend for App {
     }
 
     fn providers(&self) -> Vec<&Self::Provider> {
-        App::providers(self)
+        self.providers.iter().map(|p| p.as_ref()).collect()
     }
 
     fn spent(&self, provider: &str, refused: Option<&str>) {
@@ -1349,7 +1352,7 @@ mod tests {
     }
 
     fn app_opening(e: &Env, api_base: &str, open: Box<dyn Opener>) -> App {
-        let providers: Vec<Box<dyn Provider>> =
+        let providers: Vec<Box<dyn crate::proxy::Inference>> =
             vec![Box::new(Claude::at(e.tmp.path(), Api::local(api_base)))];
         App::new(
             Store::open(e.store.root()),
@@ -1452,7 +1455,7 @@ mod tests {
         let e = env(&OFFLINE);
         let mut on_lan = places(&e);
         on_lan.lan_address = || Some(std::net::IpAddr::from([10, 0, 0, 7]));
-        let providers: Vec<Box<dyn Provider>> =
+        let providers: Vec<Box<dyn crate::proxy::Inference>> =
             vec![Box::new(Claude::at(e.tmp.path(), Api::local(&OFFLINE)))];
         let app = Arc::new(App::new(
             Store::open(e.store.root()),
@@ -1573,7 +1576,7 @@ mod tests {
         std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut slow = places(&e);
         slow.search = Some(bin.into_os_string());
-        let providers: Vec<Box<dyn Provider>> =
+        let providers: Vec<Box<dyn crate::proxy::Inference>> =
             vec![Box::new(Claude::at(e.tmp.path(), Api::local(&OFFLINE)))];
         let app = Arc::new(App::new(
             Store::open(e.store.root()),
@@ -1795,10 +1798,10 @@ mod tests {
             global.join("timers.target.wants/remuda-refresh.timer"),
         )
         .unwrap();
-        runs::switched(&e.store, "claude", 9);
-        runs::record(
+        remuda_core::switches::switched(&e.store, "claude", 9);
+        crate::runs::record(
             &e.store,
-            &runs::Run {
+            &crate::runs::Run {
                 at: 7,
                 refreshed: vec!["claude/work".into()],
                 problems: vec![],
@@ -2732,7 +2735,7 @@ mod tests {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
         let app = app(&e, &OFFLINE);
-        let backend: &dyn proxy::Backend<Provider = dyn Provider> = &app;
+        let backend: &dyn proxy::Backend<Provider = dyn proxy::Inference> = &app;
         let work = e.store.get("claude", "work").unwrap().unwrap();
         let claude = Claude::at(e.tmp.path(), Api::local(&OFFLINE));
 
@@ -2762,7 +2765,7 @@ mod tests {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
         let app = app(&e, &OFFLINE);
-        let backend: &dyn proxy::Backend<Provider = dyn Provider> = &app;
+        let backend: &dyn proxy::Backend<Provider = dyn proxy::Inference> = &app;
         backend.spent("claude", None);
         backend.spent("claude", Some("Claude Code is signed out"));
         backend.spent("claude", Some("Claude Code is signed out"));
@@ -3250,11 +3253,9 @@ mod tests {
             .with_body(json!({"device_auth_id": "da", "user_code": "ABCD-1234"}).to_string())
             .create();
         let e = env(&server.url());
-        let providers: Vec<Box<dyn Provider>> = vec![Box::new(crate::codex::Codex::at(
-            e.tmp.path(),
-            crate::codex::Api::local(&server.url()),
-            0,
-        ))];
+        let providers: Vec<Box<dyn crate::proxy::Inference>> = vec![Box::new(
+            crate::codex::Codex::at(e.tmp.path(), crate::codex::Api::local(&server.url()), 0),
+        )];
         let app = App::new(
             Store::open(e.store.root()),
             places(&e),
@@ -3389,7 +3390,7 @@ mod tests {
     fn a_cancelled_sign_in_stops_waiting() {
         use crate::codex::{Api as CodexApi, Codex};
         let e = env(&OFFLINE);
-        let providers: Vec<Box<dyn Provider>> = vec![Box::new(Codex::at(
+        let providers: Vec<Box<dyn crate::proxy::Inference>> = vec![Box::new(Codex::at(
             e.tmp.path(),
             CodexApi::local(&OFFLINE),
             0,
@@ -3427,7 +3428,7 @@ mod tests {
     #[test]
     fn a_key_sign_in_asks_its_fields_and_stores_the_answers() {
         let e = env(&OFFLINE);
-        let providers: Vec<Box<dyn Provider>> = vec![
+        let providers: Vec<Box<dyn crate::proxy::Inference>> = vec![
             Box::new(crate::apikey::ApiKey::minimax().with(None, |_| None)),
             Box::new(crate::apikey::ApiKey::deepseek().with(None, |_| None)),
         ];
@@ -3499,7 +3500,7 @@ mod tests {
             )
             .create();
         let e = env(&OFFLINE);
-        let providers: Vec<Box<dyn Provider>> = vec![Box::new(Codex::at(
+        let providers: Vec<Box<dyn crate::proxy::Inference>> = vec![Box::new(Codex::at(
             e.tmp.path(),
             CodexApi::local(&server.url()),
             0,
@@ -3580,7 +3581,7 @@ mod tests {
             "a fleet sync cycle rewrites the view alone"
         );
 
-        let backend: &dyn proxy::Backend<Provider = dyn Provider> = &app;
+        let backend: &dyn proxy::Backend<Provider = dyn proxy::Inference> = &app;
         backend.spent("claude", Some("signed out"));
         let logged = app.fingerprint();
         assert_ne!(logged, snapshot, "a line in the log wakes the page");

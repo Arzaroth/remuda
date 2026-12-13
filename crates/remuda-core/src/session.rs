@@ -566,6 +566,9 @@ pub fn recover(store: &Store, providers: &[&dyn Provider]) {
         let Some(spec) = p.run_spec() else {
             continue;
         };
+        if crate::store::validate_provider(p.id()).is_err() {
+            continue;
+        }
         for item in fs::read_dir(runs(store).join(p.id()))
             .into_iter()
             .flatten()

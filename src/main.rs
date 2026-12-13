@@ -1,44 +1,23 @@
-mod apikey;
 mod artifacts;
-mod attribution;
 mod auto;
 mod browser;
-mod callback;
-mod child;
-mod claude;
-mod codex;
 mod commands;
 mod config;
-mod cursor;
-mod device;
 mod dirs;
 mod doctor;
 mod export;
-mod fsx;
 mod gauge;
-mod grok;
 mod http;
-mod keychain;
-mod kimi;
 mod launchd;
-mod logbook;
-mod oauth;
-mod ops;
 mod paths;
-mod pidstart;
 mod pins;
-mod pkce;
 mod project;
-mod provider;
 mod proxy;
 mod runs;
 mod seal;
-mod securestorage;
 mod serve;
 mod served;
-mod session;
 mod shown;
-mod store;
 mod units;
 mod usage;
 mod value;
@@ -51,6 +30,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand};
+
+use remuda_core::{
+    apikey, attribution, child, claude, codex, cursor, fsx, grok, kimi, logbook, oauth, ops,
+    pidstart, pkce, provider, session, store,
+};
 
 use crate::apikey::ApiKey;
 use crate::claude::Claude;
@@ -1061,7 +1045,7 @@ fn main() -> Result<()> {
         for line in plan.iter().flat_map(|p| &p.skipped) {
             eprintln!("{line}");
         }
-        let mut providers: Vec<Box<dyn Provider>> = vec![
+        let mut providers: Vec<Box<dyn crate::proxy::Inference>> = vec![
             Box::new(claude),
             Box::new(codex),
             Box::new(copilot),

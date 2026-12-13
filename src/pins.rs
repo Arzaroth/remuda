@@ -6,7 +6,8 @@ use anyhow::{Context, Result, bail};
 use toml_edit::{DocumentMut, value};
 
 use crate::fsx::{read_record, write_record};
-use crate::store::{Store, digest, validate_name};
+use crate::store::{Store, validate_name};
+use inferfolio::credentials::digest;
 
 pub const FILE: &str = ".remuda.toml";
 
@@ -29,7 +30,7 @@ fn allowed(store: &Store) -> BTreeMap<String, String> {
 
 fn allow(store: &Store, path: &Path, text: &str) {
     let mut all = allowed(store);
-    all.insert(path.display().to_string(), digest(text));
+    all.insert(path.display().to_string(), digest(text.as_bytes()));
     write_record(&allowed_path(store), &all, "which pins are allowed");
 }
 
@@ -78,7 +79,7 @@ fn read_pin(store: &Store, path: &Path, provider: &str) -> Result<Option<String>
         .with_context(|| format!("{} pins {provider} to something not a name", path.display()))?
         .to_owned();
     validate_name(&name).with_context(|| format!("in {}", path.display()))?;
-    if allowed(store).get(&path.display().to_string()) != Some(&digest(&text)) {
+    if allowed(store).get(&path.display().to_string()) != Some(&digest(text.as_bytes())) {
         bail!(
             "ignoring {}, which pins {provider} to {name}: `remuda pin --allow` there trusts it",
             path.display()
@@ -95,7 +96,7 @@ pub fn untrusted(store: &Store, dir: &Path) -> Option<PathBuf> {
         .find(|p| std::fs::symlink_metadata(p).is_ok())?;
     let trusted = ours(&path)
         && std::fs::read_to_string(&path).is_ok_and(|text| {
-            allowed(store).get(&path.display().to_string()) == Some(&digest(&text))
+            allowed(store).get(&path.display().to_string()) == Some(&digest(text.as_bytes()))
         });
     (!trusted).then_some(path)
 }
@@ -110,7 +111,7 @@ pub fn set(store: &Store, dir: &Path, provider: &str, name: Option<&str>) -> Res
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("failed to read {}", path.display()))?;
-        if allowed(store).get(&path.display().to_string()) != Some(&digest(&text)) {
+        if allowed(store).get(&path.display().to_string()) != Some(&digest(text.as_bytes())) {
             bail!(
                 "{} was not written by remuda pin; read it, then `remuda pin --allow` trusts it",
                 path.display()

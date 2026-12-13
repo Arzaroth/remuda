@@ -16,8 +16,6 @@ pub struct Identity {
     pub oauth_account: Option<Value>,
 }
 
-pub use remuda_proxy::{Format, Upstream};
-
 pub struct Login {
     pub creds: Value,
     pub identity: Identity,
@@ -92,6 +90,7 @@ pub trait PendingLogin: Send {
 /// store's shape for that CLI: the part of its credential file that belongs to
 /// the login.
 pub trait Provider: Send + Sync {
+    /// Store directory name. Use one or more lowercase ASCII letters.
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;
     /// The directory the CLI keeps its login in, as this process resolves it.
@@ -217,18 +216,4 @@ pub trait Provider: Send + Sync {
     /// than through a callback to this machine, where the CLI offers one: a
     /// code to paste back, or a device code to type in.
     fn begin_login(&self, paste: bool) -> Result<Box<dyn PendingLogin>>;
-    /// The formats the CLI's inference endpoint takes for `model`, best
-    /// first. Empty when the proxy cannot spend this login.
-    fn formats(&self, _model: &str) -> Vec<Format> {
-        Vec::new()
-    }
-    /// Where a `format` request for `model` goes, spending `creds`.
-    fn upstream(&self, _creds: &Value, _format: Format, _model: &str) -> Option<Upstream> {
-        None
-    }
-    /// Brings a request body to what the endpoint accepts from a client
-    /// sending `user_agent`, or says why it cannot.
-    fn shape(&self, _format: Format, _body: &mut Value, _user_agent: Option<&str>) -> Result<()> {
-        Ok(())
-    }
 }

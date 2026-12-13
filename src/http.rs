@@ -203,14 +203,13 @@ mod tests {
     use super::*;
     use crate::claude::{Api, Claude};
     use crate::ops::testing::*;
-    use crate::provider::Provider;
     use crate::store::Store;
 
     const TOKEN: &str = "t0ken";
 
     fn start(e: &Env, limits: Limits) -> u16 {
         let (listener, port) = bind(0).unwrap();
-        let providers: Vec<Box<dyn Provider>> =
+        let providers: Vec<Box<dyn crate::proxy::Inference>> =
             vec![Box::new(Claude::at(e.tmp.path(), Api::local(&OFFLINE)))];
         let app = Arc::new(App::new(
             Store::open(e.store.root()),

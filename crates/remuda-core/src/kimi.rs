@@ -7,7 +7,7 @@ use crate::device::DeviceFlow;
 use crate::fsx::{Changed, read_json, update_json};
 use crate::oauth::{self, claims};
 use crate::paths;
-use crate::provider::{Format, Identity, Login, PendingLogin, Provider, Upstream};
+use crate::provider::{Identity, Login, PendingLogin, Provider};
 use crate::store::Entry;
 
 // Mirrors MoonshotAI/kimi-code's `packages/oauth`.
@@ -41,7 +41,7 @@ impl Api {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn local(base: &str) -> Self {
         Self::at(base, base).unwrap()
     }
@@ -69,6 +69,10 @@ pub struct Kimi {
 }
 
 impl Kimi {
+    pub fn api_base(&self) -> &str {
+        &self.api.api
+    }
+
     pub fn from_env() -> Result<Self> {
         Ok(Kimi {
             home: paths::kimi_home(),
@@ -76,7 +80,7 @@ impl Kimi {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn at(dir: &std::path::Path, api: Api) -> Self {
         Kimi {
             home: dir.to_path_buf(),
@@ -90,7 +94,7 @@ impl Kimi {
 
     /// The device headers the CLI sends with every OAuth call. The device id
     /// is the CLI's own and is never minted here.
-    fn headers(&self) -> Vec<(&'static str, String)> {
+    pub fn headers(&self) -> Vec<(&'static str, String)> {
         let version = env!("CARGO_PKG_VERSION").to_owned();
         let os = std::env::consts::OS;
         let mut headers = vec![
@@ -257,27 +261,6 @@ impl Provider for Kimi {
             }),
         }
         .begin()
-    }
-
-    fn formats(&self, _model: &str) -> Vec<Format> {
-        vec![Format::Chat, Format::Responses, Format::Messages]
-    }
-
-    fn upstream(&self, creds: &Value, format: Format, _model: &str) -> Option<Upstream> {
-        let path = match format {
-            Format::Chat => "chat/completions",
-            Format::Responses => "responses",
-            Format::Messages => "messages",
-        };
-        let mut headers = vec![(
-            "authorization",
-            format!("Bearer {}", self.access_token(creds)?),
-        )];
-        headers.extend(self.headers());
-        Some(Upstream {
-            url: format!("{}/{path}", self.api.api),
-            headers,
-        })
     }
 }
 

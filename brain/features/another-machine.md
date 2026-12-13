@@ -169,6 +169,6 @@ nor magic-wormhole: the `age` crate opens the file.
 - [src/export.rs](../../src/export.rs) `build`, `drop_moved`, `fleet`, `restore`, `keep_received`, `Via`, `Private`
 - [src/seal.rs](../../src/seal.rs) `Quiet`
 - [src/main.rs](../../src/main.rs) `export`, `restore`
-- [src/store.rs](../../src/store.rs) `files`, `put_files`, `set_aside`
-- [src/provider.rs](../../src/provider.rs) `portable`
+- [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs) `files`, `put_files`, `set_aside`
+- [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs) `portable`
 - [src/commands.rs](../../src/commands.rs) `Prompt::expect`

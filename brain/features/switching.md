@@ -25,7 +25,7 @@
    [providers.md](../architecture/providers.md#claude-code)); for Codex it
    replaces `auth.json`.
 6. Note the time in `<store>/.last-switch.json` under the provider id
-   (`runs::switched`, best effort), so the page can tell usage TokenGauge
+   (`switches::switched`, best effort), so the page can tell usage TokenGauge
    fetched before the switch from usage of the new login.
 7. Log the switch with who made it, the CLI, the page or auto mode, and, for
    auto mode, why ([log.md](log.md)).
@@ -105,10 +105,10 @@ login also carries its `oauthAccount` block and email back (Claude). See
 
 ## Sources
 
-- [src/ops.rs](../../src/ops.rs)
-- [src/claude.rs](../../src/claude.rs) `install`, `sign_out`
-- [src/codex.rs](../../src/codex.rs) `install`, `sign_out`
-- [src/fsx.rs](../../src/fsx.rs) `remove_json_if`
-- [src/runs.rs](../../src/runs.rs) `switched`
-- [src/attribution.rs](../../src/attribution.rs) `switched`, `noticed`
-- [src/logbook.rs](../../src/logbook.rs), each switch logged with who made it ([log.md](log.md))
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs)
+- [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `install`, `sign_out`
+- [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs) `install`, `sign_out`
+- [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs) `remove_json_if`
+- [switches.rs](../../crates/remuda-core/src/switches.rs) `switched`
+- [crates/remuda-core/src/attribution.rs](../../crates/remuda-core/src/attribution.rs) `switched`, `noticed`
+- [crates/remuda-core/src/logbook.rs](../../crates/remuda-core/src/logbook.rs), each switch logged with who made it ([log.md](log.md))

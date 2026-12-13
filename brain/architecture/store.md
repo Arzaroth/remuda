@@ -3,7 +3,7 @@
 ## Location
 
 `$REMUDA_STORE`, else `$XDG_DATA_HOME/remuda/credentials`, else
-`~/.local/share/remuda/credentials` ([paths.rs](../../src/paths.rs)
+`~/.local/share/remuda/credentials` ([paths.rs](../../crates/remuda-core/src/paths.rs)
 `store_root`).
 
 ## Layout
@@ -139,6 +139,6 @@ It reads `.proxy-requests.jsonl` the same way (`usage::requests`).
 
 ## Sources
 
-- [src/store.rs](../../src/store.rs)
-- [src/fsx.rs](../../src/fsx.rs)
-- [src/paths.rs](../../src/paths.rs)
+- [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs)
+- [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)
+- [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)

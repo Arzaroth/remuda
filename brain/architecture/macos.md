@@ -90,12 +90,12 @@ disabled), `enabled` (loaded) and `disabled` (a plist, not loaded).
 ## Processes
 
 - Start times come from `proc_pidinfo` in microseconds since the epoch
-  ([pidstart.rs](../../src/pidstart.rs)); selvedge reads only `/proc`. Claude
+  ([pidstart.rs](../../crates/remuda-core/src/pidstart.rs)); selvedge reads only `/proc`. Claude
   Code writes its `procStart` there as `LC_ALL=C TZ=UTC ps -o lstart=`
   prints it, so a session file is compared in that form, to the second.
 - Auto mode lists processes with `proc_listallpids` and reads their
   arguments and environment with `sysctl(KERN_PROCARGS2)`, which answers for
-  this user's own ([auto.rs](../../src/auto.rs)). A list that filled its
+  this user's own ([process.rs](../../crates/remuda-core/src/process.rs)). A list that filled its
   buffer on every try, or lacks remuda's own pid, is an error, and so is a
   process that still hides its arguments after three more tries 50 ms
   apart while `KERN_PROC_PID` shows it this user's (by effective uid), not
@@ -141,11 +141,11 @@ formula.
 
 ## Sources
 
-- [src/keychain.rs](../../src/keychain.rs), [src/securestorage.rs](../../src/securestorage.rs)
+- [crates/remuda-core/src/keychain.rs](../../crates/remuda-core/src/keychain.rs), [crates/remuda-core/src/securestorage.rs](../../crates/remuda-core/src/securestorage.rs)
 - [src/launchd.rs](../../src/launchd.rs), [src/units.rs](../../src/units.rs) `Manager`
-- [src/pidstart.rs](../../src/pidstart.rs)
-- [src/auto.rs](../../src/auto.rs) `listed`, `procargs`
+- [crates/remuda-core/src/pidstart.rs](../../crates/remuda-core/src/pidstart.rs)
+- [crates/remuda-core/src/process.rs](../../crates/remuda-core/src/process.rs) `listed`, `procargs`
 - [src/browser.rs](../../src/browser.rs) `OPENER`, `shows`
-- [src/cursor.rs](../../src/cursor.rs)
+- [crates/remuda-core/src/cursor.rs](../../crates/remuda-core/src/cursor.rs)
 - [scripts/install.sh](../../scripts/install.sh)
 - [.github/workflows/release.yml](../../.github/workflows/release.yml)

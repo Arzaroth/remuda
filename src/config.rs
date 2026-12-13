@@ -694,7 +694,7 @@ pub struct Loaded {
 }
 
 fn version(text: &str) -> String {
-    crate::store::digest(text)
+    inferfolio::credentials::digest(text.as_bytes())
 }
 
 pub fn read(path: &Path) -> Result<Option<String>> {

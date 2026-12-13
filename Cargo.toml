@@ -1,11 +1,14 @@
 [workspace]
-members = ["crates/remuda-proxy"]
-default-members = [".", "crates/remuda-proxy"]
+members = ["crates/remuda-core", "crates/remuda-proxy"]
+default-members = [".", "crates/remuda-core", "crates/remuda-proxy"]
 resolver = "3"
+
+[workspace.package]
+version = "0.45.1"
 
 [package]
 name = "remuda"
-version = "0.45.1"
+version.workspace = true
 edition = "2024"
 rust-version = "1.89"
 description = "Keep several Claude Code and Codex logins and switch between them"
@@ -16,23 +19,22 @@ publish = false
 [dependencies]
 age = { version = "0.11", default-features = false }
 anyhow = "1"
-base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
-getrandom = "0.3"
 inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.1.0" }
 jiff = "0.2"
 libc = "0.2"
+remuda-core = { path = "crates/remuda-core" }
 remuda-proxy = { path = "crates/remuda-proxy", features = ["claude"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls"] }
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
 selvedge = { git = "https://github.com/Arzaroth/selvedge", tag = "v0.21.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-sha2 = "0.10"
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display", "serde"] }
 
 [dev-dependencies]
+base64 = "0.22"
 mockito = "1"
-socket2 = "0.6"
+remuda-core = { path = "crates/remuda-core", features = ["test-support"] }
+sha2 = "0.10"
 tempfile = "3"

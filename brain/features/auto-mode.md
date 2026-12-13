@@ -36,7 +36,7 @@ For each CLI whose auto mode is on (`App::auto_round`), under the store lock:
 4. If the decision is a switch, switch as `remuda use` does, never
    discarding (`ops::switch_when`), then nudge TokenGauge. A CLI whose running
    sessions keep the old login (`Provider::sessions`: Codex) holds instead
-   while one runs (`auto::sessions_open`): Codex never takes up a new login
+   while one runs (`process::sessions_open`): Codex never takes up a new login
    while it runs, and a refresh it has in flight writes the old account's
    tokens into the new file. The check runs in the decision and again once the
    live login is locked, right before the write, so a session started during
@@ -112,6 +112,6 @@ wait for one. Claude Code takes up the new login on its next request.
 - [src/serve.rs](../../src/serve.rs) `watch`, `App::auto_round`
 - [src/commands.rs](../../src/commands.rs) `auto`
 - [src/config.rs](../../src/config.rs)
-- [src/ops.rs](../../src/ops.rs) `switch_when`
-- [src/codex.rs](../../src/codex.rs) `sessions`
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `switch_when`
+- [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs) `sessions`
 - [web/src/components/AutoMode.tsx](../../web/src/components/AutoMode.tsx)

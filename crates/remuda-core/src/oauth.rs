@@ -55,7 +55,7 @@ pub fn claims(jwt: &str) -> Option<Value> {
 }
 
 /// An unsigned JWT carrying `claims`, for tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn fake_jwt(claims: Value) -> String {
     let enc = |v: &Value| URL_SAFE_NO_PAD.encode(v.to_string());
     format!(

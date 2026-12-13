@@ -26,6 +26,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Standalone credential manager without the page or proxy
+        if: matrix.arch == 'x86_64'
+        run: cargo test --locked -p remuda-core
+
       - name: Standalone proxy without the page or Claude Code adapter
         if: matrix.arch == 'x86_64'
         run: cargo test --locked -p remuda-proxy

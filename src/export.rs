@@ -152,7 +152,7 @@ pub fn drop_moved(
             let entry = store
                 .get(p.id(), name)?
                 .with_context(|| format!("{at} vanished"))?;
-            crate::commands::refuse_in_use(store, *p, name)?;
+            remuda_core::capture::refuse_in_use(store, *p, name)?;
             let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
             crate::commands::remove(store, config, *p, &state, name, out)?;
             Ok(Some(kept))

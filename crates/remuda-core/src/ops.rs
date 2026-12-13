@@ -363,7 +363,7 @@ pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64
     };
     if creds_expired_for_ms(p, &outgoing).is_none_or(|ms| ms < after_ms)
         || crate::session::in_use(store, p.id(), name)
-        || crate::auto::sessions_open(p).is_some()
+        || crate::process::sessions_open(p).is_some()
     {
         return Ok(false);
     }
@@ -438,7 +438,7 @@ pub fn sign_out(store: &Store, p: &dyn Provider, discard: bool, by: By) -> Resul
             }
         }
     };
-    crate::runs::switched(store, p.id(), now_ms());
+    crate::switches::switched(store, p.id(), now_ms());
     crate::attribution::noticed(store, p, &LiveState::SignedOut);
     let message = match &was {
         Some(name) => format!("signed {} out of {name}", p.name()),
@@ -499,8 +499,8 @@ fn guards_live(discard: bool, live: &LiveState) -> bool {
     !discard || matches!(live, LiveState::Stored { synced: true, .. })
 }
 
-/// Returns what to tell the user.
-#[cfg(test)]
+/// Switch the active login while holding the store lock. Pass false for
+/// discard to protect an unsaved live login. Returns a human-readable status.
 pub fn switch(store: &Store, p: &dyn Provider, name: &str, discard: bool) -> Result<String> {
     switch_by(store, p, name, discard, By::Cli)
 }
@@ -571,7 +571,7 @@ pub fn switch_when(
             result => break result?,
         }
     }
-    crate::runs::switched(store, p.id(), now_ms());
+    crate::switches::switched(store, p.id(), now_ms());
     crate::attribution::switched(store, p, &target);
     let message = format!(
         "switched {} to {} ({})",
@@ -592,7 +592,7 @@ pub fn switch_when(
     Ok(message)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod testing {
     use serde_json::{Value, json};
 
@@ -994,7 +994,7 @@ mod tests {
         let said = switch(&e.store, &e.claude, "perso", false).unwrap();
 
         assert_eq!(said, "switched Claude Code to perso (u-perso@example.com)");
-        assert!(crate::runs::switches(&e.store)["claude"] > now_ms() - 60_000);
+        assert!(crate::switches::switches(&e.store)["claude"] > now_ms() - 60_000);
         let creds = read_json(&e.tmp.path().join(".credentials.json"))
             .unwrap()
             .unwrap();
@@ -1029,7 +1029,7 @@ mod tests {
             .unwrap();
         assert!(config.get("oauthAccount").is_none());
         assert_eq!(config["numStartups"], 7);
-        assert!(crate::runs::switches(&e.store)["claude"] > now_ms() - 60_000);
+        assert!(crate::switches::switches(&e.store)["claude"] > now_ms() - 60_000);
         assert_eq!(
             sync_live(&e.store, &e.claude).unwrap(),
             LiveState::SignedOut
@@ -1081,7 +1081,7 @@ mod tests {
 
         assert_eq!(said, "Claude Code is already signed out");
         assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r2"));
-        assert!(!crate::runs::switches(&e.store).contains_key("claude"));
+        assert!(!crate::switches::switches(&e.store).contains_key("claude"));
     }
 
     #[test]
@@ -1241,7 +1241,7 @@ mod tests {
             switch(&e.store, &e.claude, "work", false).unwrap(),
             "claude/work is already active"
         );
-        assert!(crate::runs::switches(&e.store).is_empty());
+        assert!(crate::switches::switches(&e.store).is_empty());
     }
 
     #[test]

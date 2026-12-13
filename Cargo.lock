@@ -2121,12 +2121,32 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "clap_complete",
+ "inferfolio",
+ "jiff",
+ "libc",
+ "mockito",
+ "remuda-core",
+ "remuda-proxy",
+ "reqwest",
+ "selvedge",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml_edit",
+]
+
+[[package]]
+name = "remuda-core"
+version = "0.45.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
  "getrandom 0.3.4",
  "inferfolio",
  "jiff",
  "libc",
  "mockito",
- "remuda-proxy",
  "reqwest",
  "rusqlite",
  "selvedge",
@@ -2135,7 +2155,6 @@ dependencies = [
  "sha2 0.10.9",
  "socket2",
  "tempfile",
- "toml_edit",
 ]
 
 [[package]]

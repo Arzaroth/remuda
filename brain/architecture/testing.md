@@ -1,10 +1,14 @@
 # Testing
 
+`cargo test --locked -p remuda-core` exercises credential handling without
+building the page or proxy. The [consumer test](../../crates/remuda-core/tests/credentials.rs)
+saves and reads a synthetic login through the public API.
+
 `cargo test --locked -p remuda-proxy` runs the standalone library tests with
 the Claude Code adapter disabled. Its [host test](../../crates/remuda-proxy/tests/host.rs)
 uses a local mock and checks key rejection, forwarding, logging and port reuse.
 
-`cargo test` covers both workspace members with Remuda's features enabled.
+`cargo test` covers all three workspace members with Remuda's features enabled.
 It runs the unit tests, `tests/cli.rs`, `tests/install.rs`,
 `tests/packaging.rs` and `tests/brands.rs`. Nothing reaches the network or touches the developer's
 own logins.
@@ -95,7 +99,7 @@ are tested through `launcher`, `installed_as` and `arguments`.
 
 ## Sources
 
-- [src/ops.rs](../../src/ops.rs) (`testing` module)
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) (`testing` module)
 - [tests/cli.rs](../../tests/cli.rs)
 - [scripts/coverage.sh](../../scripts/coverage.sh)
 - [web/src/](../../web/src/) (`*.test.ts`)

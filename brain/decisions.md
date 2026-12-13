@@ -14,7 +14,7 @@ on the store stops following it.
 A CLI rotates the refresh token of the account it is signed into. The copy in
 the store then holds a refresh token the server has already spent, and
 switching back to it would fail. So every command first copies the live tokens
-into the credential they belong to ([ops.rs](../src/ops.rs) `sync_live`).
+into the credential they belong to ([ops.rs](../crates/remuda-core/src/ops.rs) `sync_live`).
 
 ## Match by token, then by who the tokens say they are
 
@@ -497,11 +497,11 @@ room, because a switch moves the spending there.
 
 ## Sources
 
-- [src/ops.rs](../src/ops.rs)
-- [src/attribution.rs](../src/attribution.rs)
-- [src/claude.rs](../src/claude.rs)
+- [crates/remuda-core/src/ops.rs](../crates/remuda-core/src/ops.rs)
+- [crates/remuda-core/src/attribution.rs](../crates/remuda-core/src/attribution.rs)
+- [crates/remuda-core/src/claude.rs](../crates/remuda-core/src/claude.rs)
 - [src/browser.rs](../src/browser.rs)
-- [src/codex.rs](../src/codex.rs)
+- [crates/remuda-core/src/codex.rs](../crates/remuda-core/src/codex.rs)
 - [src/commands.rs](../src/commands.rs)
 - [src/serve.rs](../src/serve.rs)
 - [src/served.rs](../src/served.rs)

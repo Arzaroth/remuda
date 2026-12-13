@@ -60,9 +60,10 @@ store, so the log never starts one.
 
 ## Sources
 
-- [src/logbook.rs](../../src/logbook.rs)
-- [src/ops.rs](../../src/ops.rs) `switch_when`, `refresh_saved`
-- [src/commands.rs](../../src/commands.rs) `log`, `refresh`, `import`, `save_login`, `rename`, `remove`
+- [crates/remuda-core/src/logbook.rs](../../crates/remuda-core/src/logbook.rs)
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `switch_when`, `refresh_saved`
+- [capture.rs](../../crates/remuda-core/src/capture.rs) `save_login`, `import`
+- [src/commands.rs](../../src/commands.rs) `log`, `refresh`, `import`, `rename`, `remove`
 - [src/serve.rs](../../src/serve.rs) `auto_round`, `warm_round`, `spent`, `/api/log`
 - [crates/remuda-proxy/src/forward.rs](../../crates/remuda-proxy/src/forward.rs) `pick`
 - [web/src/components/Log.tsx](../../web/src/components/Log.tsx), [web/src/log.ts](../../web/src/log.ts)

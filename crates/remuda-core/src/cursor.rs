@@ -50,7 +50,7 @@ impl Api {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn local(base: &str) -> Self {
         Self::at(base, base, Duration::from_millis(50)).unwrap()
     }
@@ -110,7 +110,7 @@ impl Cursor {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn at(dir: &std::path::Path, api: Api) -> Self {
         Cursor {
             auth_path: dir.join("auth.json"),

@@ -9,11 +9,11 @@ the providers and controls client access.
 
 From the repository root, run `cargo test --locked -p remuda-proxy`.
 The library builds independently of the Remuda binary, web page and store.
-To use the crate from a local checkout, add the following dependency.
+To use the crate from a tagged release, add the following dependency.
 
 ```toml
 [dependencies]
-remuda-proxy = { path = "../remuda/crates/remuda-proxy" }
+remuda-proxy = { git = "https://github.com/Arzaroth/remuda", tag = "v0.46.0" }
 ```
 
 The optional `claude` feature exposes the Claude Code inference adapter.

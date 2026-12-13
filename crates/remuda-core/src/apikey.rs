@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::fsx::{Changed, read_json, update_json};
 use crate::paths;
-use crate::provider::{Field, Format, Identity, Login, PendingLogin, Provider, Upstream};
+use crate::provider::{Field, Identity, Login, PendingLogin, Provider};
 use crate::store::Entry;
 
 /// A provider signed into with an API key. A key has no account behind it to
@@ -37,7 +37,6 @@ pub struct ApiKey {
     region: Option<Region>,
     extras: &'static [Extra],
     inference: String,
-    routes: Routes,
 }
 
 /// The region a key answers in, stored as `region`: it picks the slot a key
@@ -83,36 +82,6 @@ fn minimax_region(slot: &str) -> &'static str {
 
 /// What each slot holds, in the CLI's order.
 type Found = Vec<(&'static str, Option<Value>)>;
-
-/// The paths under `inference` that take each format, for a model.
-type Routes = fn(&str) -> &'static [(Format, &'static str)];
-
-/// Z.ai's coding plan, whose quota only these paths draw on.
-fn glm_routes(_model: &str) -> &'static [(Format, &'static str)] {
-    &[
-        (Format::Messages, "/anthropic/v1/messages"),
-        (Format::Chat, "/coding/paas/v4/chat/completions"),
-    ]
-}
-
-/// opencode Go serves each model family in its own maker's format; Gemini's
-/// is Google's, which the proxy does not speak.
-fn opencode_routes(model: &str) -> &'static [(Format, &'static str)] {
-    if model.starts_with("gemini-") {
-        &[]
-    } else if model.starts_with("claude-") {
-        &[(Format::Messages, "/anthropic/v1/messages")]
-    } else if model.starts_with("gpt-") || model.starts_with("grok-") {
-        &[(Format::Responses, "/openai/v1/responses")]
-    } else {
-        &[(Format::Chat, "/openai/v1/chat/completions")]
-    }
-}
-
-/// The proxy reaches none of this provider's models.
-fn no_routes(_model: &str) -> &'static [(Format, &'static str)] {
-    &[]
-}
 
 type Env = dyn Fn(&str) -> Option<String> + Send + Sync;
 type Lookup = dyn Fn() -> Option<String> + Send + Sync;
@@ -189,6 +158,10 @@ fn shell_quote(value: &str) -> String {
 }
 
 impl ApiKey {
+    pub fn api_base(&self) -> &str {
+        &self.inference
+    }
+
     pub fn glm() -> Self {
         ApiKey {
             id: "glm",
@@ -205,7 +178,6 @@ impl ApiKey {
             region: None,
             extras: &[],
             inference: "https://api.z.ai/api".to_owned(),
-            routes: glm_routes,
         }
     }
 
@@ -225,7 +197,6 @@ impl ApiKey {
             region: None,
             extras: &[],
             inference: "https://opencode.ai/inference/go".to_owned(),
-            routes: opencode_routes,
         }
     }
 
@@ -246,7 +217,6 @@ impl ApiKey {
             region: None,
             extras: &[],
             inference: String::new(),
-            routes: no_routes,
         }
     }
 
@@ -278,7 +248,6 @@ impl ApiKey {
             }),
             extras: &[],
             inference: String::new(),
-            routes: no_routes,
         }
     }
 
@@ -304,7 +273,6 @@ impl ApiKey {
                 label: "the management key, which the account balance needs",
             }],
             inference: String::new(),
-            routes: no_routes,
         }
     }
 
@@ -332,13 +300,12 @@ impl ApiKey {
             region: None,
             extras: &[],
             inference: String::new(),
-            routes: no_routes,
         }
     }
 
     /// The database moves with the file: a test's file has its database
     /// beside it. Nothing outside the test is asked for a key.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with(
         mut self,
         file: Option<PathBuf>,
@@ -354,7 +321,7 @@ impl ApiKey {
         self
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn falling_back_to(
         mut self,
         lookup: impl Fn() -> Option<String> + Send + Sync + 'static,
@@ -363,7 +330,7 @@ impl ApiKey {
         self
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn inferring_at(mut self, base: &str) -> Self {
         self.inference = base.to_owned();
         self
@@ -806,23 +773,6 @@ impl Provider for ApiKey {
             asks_for: self.asks_for,
             fields: self.fields(),
         }))
-    }
-
-    fn formats(&self, model: &str) -> Vec<Format> {
-        (self.routes)(model).iter().map(|(f, _)| *f).collect()
-    }
-
-    fn upstream(&self, creds: &Value, format: Format, model: &str) -> Option<Upstream> {
-        let key = key_of(creds)?.trim();
-        let (_, path) = (self.routes)(model).iter().find(|(f, _)| *f == format)?;
-        let mut headers = vec![("authorization", format!("Bearer {key}"))];
-        if format == Format::Messages {
-            headers.push(("x-api-key", key.to_owned()));
-        }
-        Some(Upstream {
-            url: format!("{}{path}", self.inference),
-            headers,
-        })
     }
 }
 
@@ -1963,7 +1913,7 @@ mod tests {
                     json!({"management": management}).as_object().unwrap(),
                 )
                 .unwrap();
-            crate::commands::save_login(&store, &p, "o", true, done).unwrap();
+            crate::capture::save_login(&store, &p, "o", true, done).unwrap();
             store.get("openrouter", "o").unwrap().unwrap().creds
         };
         assert_eq!(

@@ -1,7 +1,7 @@
 # Providers
 
-`Provider` ([provider.rs](../../src/provider.rs)) is everything remuda needs
-from a CLI. `creds` is always the store's shape for that CLI.
+`Provider` ([provider.rs](../../crates/remuda-core/src/provider.rs)) defines how core manages a CLI's
+logins. The application adds [inference support](../../src/proxy/providers.rs). `creds` is always the store's shape for that CLI.
 
 | Method | Meaning |
 | --- | --- |
@@ -9,7 +9,7 @@ from a CLI. `creds` is always the store's shape for that CLI.
 | `home` | The directory the CLI keeps its login in, as this process resolves it |
 | `access_token`, `refresh_token`, `expires_at`, `refresh_expires_at`, `plan` | Read from `creds` |
 | `live` | The login the CLI is signed into, in store shape, or none |
-| `synced` | The stored credential once `live` is synced into it, or once a sign-in of the same account replaces it (`commands::save_login`): `live` by default; a key provider merges it over the stored one, so a field only the store holds (OpenRouter's `management` when the shell sets none) survives |
+| `synced` | The stored credential once `live` is synced into it, or once a sign-in of the same account replaces it (`capture::save_login`): `live` by default; a key provider merges it over the stored one, so a field only the store holds (OpenRouter's `management` when the shell sets none) survives |
 | `foreign_login` | A live login `live` skips because it cannot be stored (an API key), described |
 | `live_identity` | Who the CLI's own files say that login is (`Identity`) |
 | `identify` | Whose tokens these are, per the tokens or the provider, never a file beside them |
@@ -30,7 +30,7 @@ from a CLI. `creds` is always the store's shape for that CLI.
 
 Another CLI is one more implementation plus a line in `main.rs` (the
 `PROVIDERS` list for `-p` and the provider arrays) and in `serve`'s list. Token
-requests go through [oauth.rs](../../src/oauth.rs), which also turns a refused
+requests go through [oauth.rs](../../crates/remuda-core/src/oauth.rs), which also turns a refused
 refresh token into "sign this credential in again".
 
 ## Claude Code
@@ -43,8 +43,8 @@ refresh token into "sign this credential in again".
   `CLAUDE_CONFIG_DIR` set, `Claude Code-<first 8 hex of its SHA-256>-credentials`)
   for the account `$USER`, and the file is only Claude Code's fallback, read
   when the Keychain has no such item. `SecureStorage`
-  ([securestorage.rs](../../src/securestorage.rs)) reads and writes it the same
-  way, through `/usr/bin/security` ([keychain.rs](../../src/keychain.rs)):
+  ([securestorage.rs](../../crates/remuda-core/src/securestorage.rs)) reads and writes it the same
+  way, through `/usr/bin/security` ([keychain.rs](../../crates/remuda-core/src/keychain.rs)):
   - read: the item when there is one, else the file. A Keychain locked in
     this session (over SSH) that holds the item is an error naming
     `security unlock-keychain`; one without it reads the file, as Claude
@@ -225,7 +225,7 @@ refresh token into "sign this credential in again".
 
 ## API keys
 
-`ApiKey` ([apikey.rs](../../src/apikey.rs)) is GLM, opencode Go, DeepSeek,
+`ApiKey` ([apikey.rs](../../crates/remuda-core/src/apikey.rs)) is GLM, opencode Go, DeepSeek,
 MiniMax, OpenRouter and Copilot. A credential is `{"key": ...}`, plus the
 fields its sign-in asks for, filed under `key-` and the first 16 hex digits of
 the key's SHA-256: there is no account to confirm, and the key itself never
@@ -283,7 +283,7 @@ is read from, in order: the first holding a key is the live login.
 
 ## Sign-in by device code
 
-[device.rs](../../src/device.rs) is RFC 8628 for Grok and Kimi: ask for a
+[device.rs](../../crates/remuda-core/src/device.rs) is RFC 8628 for Grok and Kimi: ask for a
 device code, hand the verification URL to the browser, poll the token endpoint
 at the interval given (slower on `slow_down`) until it answers, the user
 refuses, the code expires, or the page cancels. A request that fails, a
@@ -301,16 +301,16 @@ as `PendingLogin::user_code`, which the prompt and the page show.
 
 ## Sources
 
-- [src/provider.rs](../../src/provider.rs)
-- [src/claude.rs](../../src/claude.rs)
-- [src/securestorage.rs](../../src/securestorage.rs)
-- [src/keychain.rs](../../src/keychain.rs)
-- [src/codex.rs](../../src/codex.rs)
-- [src/grok.rs](../../src/grok.rs)
-- [src/kimi.rs](../../src/kimi.rs)
-- [src/cursor.rs](../../src/cursor.rs)
-- [src/apikey.rs](../../src/apikey.rs)
-- [src/device.rs](../../src/device.rs)
-- [src/pkce.rs](../../src/pkce.rs)
-- [src/oauth.rs](../../src/oauth.rs)
-- [src/paths.rs](../../src/paths.rs)
+- [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs)
+- [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs)
+- [crates/remuda-core/src/securestorage.rs](../../crates/remuda-core/src/securestorage.rs)
+- [crates/remuda-core/src/keychain.rs](../../crates/remuda-core/src/keychain.rs)
+- [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs)
+- [crates/remuda-core/src/grok.rs](../../crates/remuda-core/src/grok.rs)
+- [crates/remuda-core/src/kimi.rs](../../crates/remuda-core/src/kimi.rs)
+- [crates/remuda-core/src/cursor.rs](../../crates/remuda-core/src/cursor.rs)
+- [crates/remuda-core/src/apikey.rs](../../crates/remuda-core/src/apikey.rs)
+- [crates/remuda-core/src/device.rs](../../crates/remuda-core/src/device.rs)
+- [crates/remuda-core/src/pkce.rs](../../crates/remuda-core/src/pkce.rs)
+- [crates/remuda-core/src/oauth.rs](../../crates/remuda-core/src/oauth.rs)
+- [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)

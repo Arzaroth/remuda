@@ -67,6 +67,13 @@ fn rekeyed(provider: &str, meta: &Meta) -> Option<String> {
     (meta.account_id == uuid && id != meta.account_id).then_some(id)
 }
 
+pub(crate) fn validate_provider(provider: &str) -> Result<()> {
+    if provider.is_empty() || !provider.chars().all(|c| c.is_ascii_lowercase()) {
+        bail!("{provider:?} is not a provider");
+    }
+    Ok(())
+}
+
 pub fn validate_name(name: &str) -> Result<()> {
     let ok = !name.is_empty()
         && !name.starts_with('.')
@@ -111,6 +118,7 @@ impl Store {
     }
 
     pub fn get(&self, provider: &str, name: &str) -> Result<Option<Entry>> {
+        validate_provider(provider)?;
         validate_name(name)?;
         let path = self.creds_path(provider, name);
         let text = match fs::read_to_string(&path) {
@@ -138,6 +146,7 @@ impl Store {
     }
 
     pub fn list(&self, provider: &str) -> Result<Vec<Entry>> {
+        validate_provider(provider)?;
         let dir = self.root.join(provider);
         let read = match fs::read_dir(&dir) {
             Ok(r) => r,
@@ -160,6 +169,7 @@ impl Store {
     }
 
     pub fn save(&self, entry: &Entry) -> Result<()> {
+        validate_provider(&entry.provider)?;
         validate_name(&entry.name)?;
         let mut creds = serde_json::to_string_pretty(&entry.creds)?;
         creds.push('\n');
@@ -214,6 +224,7 @@ impl Store {
 
     /// An entry's credential file as it is, and its sidecar.
     pub fn files(&self, provider: &str, name: &str) -> Result<Option<(String, Value)>> {
+        validate_provider(provider)?;
         validate_name(name)?;
         let path = self.creds_path(provider, name);
         let creds = match fs::read_to_string(&path) {
@@ -230,9 +241,7 @@ impl Store {
     /// credential byte for byte, so its digest still holds.
     pub fn put_files(&self, provider: &str, name: &str, creds: &str, meta: &Value) -> Result<()> {
         validate_name(name)?;
-        if provider.is_empty() || !provider.chars().all(|c| c.is_ascii_lowercase()) {
-            bail!("{provider:?} is not a provider");
-        }
+        validate_provider(provider)?;
         let mut meta = meta.clone();
         if let Some(fields) = meta.as_object_mut() {
             fields
@@ -244,6 +253,7 @@ impl Store {
 
     /// Keeps tokens nothing else would hold, in a file `list` does not show.
     pub fn set_aside(&self, provider: &str, account: &str, creds: &Value) -> Result<PathBuf> {
+        validate_provider(provider)?;
         let account: String = account
             .chars()
             .map(|c| {
@@ -283,6 +293,7 @@ impl Store {
     }
 
     pub fn remove(&self, provider: &str, name: &str) -> Result<()> {
+        validate_provider(provider)?;
         validate_name(name)?;
         fs::remove_file(self.creds_path(provider, name))
             .with_context(|| format!("no credential named {provider}/{name}"))?;
@@ -433,6 +444,31 @@ mod tests {
             .unwrap();
         assert!(meta.get("oauthAccount").is_none());
         assert_eq!(meta["accountId"], "u-1");
+    }
+
+    #[test]
+    fn provider_ids_are_checked_before_accessing_the_store() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(&tmp.path().join("store"));
+        let mut login = entry("work", "id");
+        let absolute = tmp.path().join("outside");
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../outside",
+            "some/path",
+            absolute.to_str().unwrap(),
+        ] {
+            login.provider = bad.to_owned();
+            assert!(store.save(&login).is_err());
+            assert!(store.get(bad, "work").is_err());
+            assert!(store.list(bad).is_err());
+            assert!(store.files(bad, "work").is_err());
+            assert!(store.set_aside(bad, "id", &login.creds).is_err());
+            assert!(store.remove(bad, "work").is_err());
+        }
+        assert!(!tmp.path().join("outside").exists());
     }
 
     #[test]

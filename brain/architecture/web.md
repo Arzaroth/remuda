@@ -158,7 +158,7 @@ access to anything, and it ends when they stop.
 Pending sign-ins live in memory, one per provider; starting another cancels the
 previous one. `finish` stores its login only if it is the one that takes the
 sign-in out of that map, so a cancel that lands during it wins. `App::api` takes the store lock once for every route except the
-`/api/login` ones, which lock only to save (`commands::save_login`), and the
+`/api/login` ones, which lock only to save (`capture::save_login`), and the
 `/api/usage` and `/api/versions` ones, which only read, ask GitHub and run
 TokenGauge or an update, so a slow one holds up nothing else; `/api/token`
 answers before it too. The name

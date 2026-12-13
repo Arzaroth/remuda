@@ -67,7 +67,7 @@ the entry again, and only goes on when that login is still this credential,
 confirmed (`synced: true`; one `identify` could not confirm is never
 overwritten), its tokens in the CLI's files still that long expired, no
 `remuda run` session holds it ([run.md](run.md)), and no session of a CLI that keeps its login in memory is open (Codex, through
-`auto::sessions_open`, as auto mode waits for). The new tokens are saved to the store first, then
+`process::sessions_open`, as auto mode waits for). The new tokens are saved to the store first, then
 written into the CLI's files with `Provider::install` over the login it read,
 the way `use` installs one; a running CLI adopts the file change. When the CLI's
 login moved in between, or the write fails, the tokens stay in the store and
@@ -82,8 +82,8 @@ it ([decisions](../decisions.md)).
 ## Sources
 
 - [src/commands.rs](../../src/commands.rs) `refresh`
-- [src/ops.rs](../../src/ops.rs) `refresh_entry`, `refresh_active`
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `refresh_entry`, `refresh_active`
 - [src/config.rs](../../src/config.rs) `Refresh`
-- [src/claude.rs](../../src/claude.rs) `replan`, `apply_plan`
+- [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `replan`, `apply_plan`
 - [src/runs.rs](../../src/runs.rs)
 - [systemd/remuda-refresh.timer](../../systemd/remuda-refresh.timer)

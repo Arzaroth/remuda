@@ -531,9 +531,15 @@ the smallest request the provider takes, but it is not you typing.
 
 ## Development
 
-The [remuda-proxy library](crates/remuda-proxy/README.md) can be embedded in
-another host. Run `cargo test --locked -p remuda-proxy` to test it with Rust
-alone. The full application also builds the page.
+Two independent Rust libraries live in this workspace.
+
+- [remuda-core](crates/remuda-core/README.md) manages logins, the credential
+  store, refresh and switching. Run `cargo test --locked -p remuda-core`.
+- [remuda-proxy](crates/remuda-proxy/README.md) forwards inference requests
+  with the host's own providers and client keys. Run
+  `cargo test --locked -p remuda-proxy`. Claude Code request handling is opt-in.
+
+Both work with Rust alone. The Remuda application connects them and builds the page.
 
 ```sh
 mise install             # the pinned Rust (with llvm-tools), cargo-llvm-cov, shellcheck, Node, pnpm

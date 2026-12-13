@@ -8,9 +8,12 @@ use serde_json::Value;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::path::Path;
 
-use crate::provider::{Format, Provider, Upstream};
+mod providers;
+use crate::provider::Provider;
+pub use providers::Inference;
+use remuda_proxy::{Format, Upstream};
 
-impl remuda_proxy::Provider for dyn Provider + '_ {
+impl remuda_proxy::Provider for dyn Inference + '_ {
     type Login = Value;
     fn id(&self) -> &'static str {
         Provider::id(self)
@@ -38,17 +41,17 @@ impl remuda_proxy::Provider for dyn Provider + '_ {
         )
     }
     fn formats(&self, model: &str) -> Vec<Format> {
-        Provider::formats(self, model)
+        Inference::formats(self, model)
     }
     fn upstream(&self, creds: &Value, format: Format, model: &str) -> Option<Upstream> {
-        Provider::upstream(self, creds, format, model)
+        Inference::upstream(self, creds, format, model)
     }
     fn shape(&self, format: Format, body: &mut Value, user_agent: Option<&str>) -> Result<()> {
-        Provider::shape(self, format, body, user_agent)
+        Inference::shape(self, format, body, user_agent)
     }
 }
 
-pub fn ping(p: &dyn Provider, creds: &Value) -> Result<&'static str> {
+pub fn ping(p: &dyn Inference, creds: &Value) -> Result<&'static str> {
     remuda_proxy::ping(p, creds)
 }
 
@@ -93,14 +96,14 @@ mod tests {
     const KEY: &str = "rmd-test";
 
     struct Test {
-        providers: Vec<Box<dyn Provider>>,
+        providers: Vec<Box<dyn Inference>>,
         settings: settings::Settings,
         spent: Mutex<Vec<(String, Option<String>)>>,
         recorded: Mutex<Vec<inferfolio::usage::requests::Request>>,
     }
 
     impl Backend for Test {
-        type Provider = dyn Provider;
+        type Provider = dyn Inference;
         fn authenticate(&self, presented: &str) -> Option<String> {
             self.settings.matching(presented).map(|key| key.id.clone())
         }
@@ -141,7 +144,7 @@ mod tests {
         port: u16,
     }
 
-    fn run(providers: Vec<Box<dyn Provider>>) -> Running {
+    fn run(providers: Vec<Box<dyn Inference>>) -> Running {
         let backend = Arc::new(Test {
             providers,
             settings: on(),
@@ -726,15 +729,15 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         let opencode = crate::apikey::ApiKey::opencode().with(None, |_| None);
         assert_eq!(
             opencode.formats("claude-sonnet-4-5"),
-            vec![crate::provider::Format::Messages]
+            vec![remuda_proxy::Format::Messages]
         );
         assert_eq!(
             opencode.formats("gpt-5"),
-            vec![crate::provider::Format::Responses]
+            vec![remuda_proxy::Format::Responses]
         );
         assert_eq!(
             opencode.formats("glm-4.6"),
-            vec![crate::provider::Format::Chat]
+            vec![remuda_proxy::Format::Chat]
         );
         assert_eq!(
             route::route("opencode/claude-sonnet-4-5", &["claude", "opencode"]),

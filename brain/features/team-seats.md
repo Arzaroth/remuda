@@ -35,6 +35,6 @@ the same account (`ops::profile_over`), so the key survives; a switch writes
 
 ## Sources
 
-- [src/claude.rs](../../src/claude.rs) `on_team`, `seat`, `seat_word`, `Claude::plan`
+- [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `on_team`, `seat`, `seat_word`, `Claude::plan`
 - [src/commands.rs](../../src/commands.rs) `seat_shown`, `plan_shown`, `list_json`
-- [src/ops.rs](../../src/ops.rs) `heal`, `profile_over`
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `heal`, `profile_over`
