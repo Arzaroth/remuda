@@ -1,4 +1,4 @@
-import { createSignal, For, Index, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, For, Index, onMount, Show } from 'solid-js';
 import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
 import { rename, type Rules, type Group } from '../routing';
 import { setPicked } from '../proxy';
@@ -9,7 +9,7 @@ import { AutoMode } from './AutoMode';
 import { ProviderIcon } from './ProviderIcon';
 
 type Account = { name: string; id: string; provider: string; verified: boolean };
-type Loaded = { version: string; accounts: Account[]; routing: Rules };
+type Loaded = { version: string; pending?: boolean; accounts: Account[]; routing: Rules };
 type Decision = {
   matched: string[];
   policies: string[];
@@ -20,6 +20,7 @@ type Decision = {
   managed: boolean;
 };
 
+const [error, setError] = createSignal('');
 const [busy, setBusy] = createSignal(false);
 const [saved, setSaved] = createSignal<Loaded>();
 const [draft, setDraft] = createStore<{ rules: Rules }>({ rules: {} as Rules });
@@ -135,7 +136,7 @@ function Preview() {
         value={login()}
         onInput={(e) => setLogin(e.currentTarget.value)}
       />
-      <button class="btn go">Preview {dirty() ? 'draft' : 'route'}</button>
+      <button class="btn go">Preview {!saved()?.version || dirty() ? 'draft' : 'route'}</button>
       <Show when={result()?.error}>
         {(e) => (
           <div class="late" role="alert">
@@ -180,7 +181,15 @@ function ScopedKey() {
   const [name, setName] = createSignal('');
   const [policy, setPolicy] = createSignal('');
   const [alias, setAlias] = createSignal('');
+  const hasAlias = () => draft.rules.aliases.some((a) => a.name === alias());
+  const hasPolicy = () => draft.rules.policies.some((p) => p.name === policy());
+  createEffect(() => {
+    if (!hasAlias()) setAlias('');
+    if (!hasPolicy()) setPolicy('');
+  });
+  const ready = () => !busy() && !dirty() && name().trim() && alias() && policy() && hasAlias() && hasPolicy();
   const create = async () => {
+    if (!ready()) return;
     try {
       const key = await api<{ id: string }>('/api/proxy/keys', {
         name: name(),
@@ -210,11 +219,13 @@ function ScopedKey() {
       <div class="route-row">
         <select aria-label="Allowed alias" value={alias()} onChange={(e) => setAlias(e.currentTarget.value)}>
           <option value="">Choose alias</option>
-          <For each={draft.rules.aliases}>{(a) => <option>{a.name}</option>}</For>
+          <For each={draft.rules.aliases}>
+            {(a) => <option value={a.name} selected={a.name === alias()}>{a.name}</option>}
+          </For>
         </select>
         <PolicyPicker value={policy()} change={setPolicy} />
       </div>
-      <button class="btn" disabled={dirty() || !name().trim() || !policy() || !alias()} onClick={create}>
+      <button class="btn" disabled={!ready()} onClick={create}>
         Create scoped key
       </button>
       <For each={store.s!.proxy.keys.filter((k) => k.scope)}>
@@ -230,7 +241,6 @@ function ScopedKey() {
 
 export function Routing() {
   const [tab, setTab] = createSignal('Projects');
-  const [error, setError] = createSignal('');
   const [global, setGlobal] = createSignal('claude');
   const rules = () => draft.rules;
   const fetchRules = async (save = false) => {
@@ -286,7 +296,9 @@ export function Routing() {
           <Show when={saved()}>
             <Show when={!saved()!.version}>
               <div class="note">
-                Routing is off until you save. Strict mode will refuse unmatched launches through Remuda.
+                {saved()!.pending
+                  ? 'Setup was interrupted. Remuda refuses launches until you finish saving these rules.'
+                  : 'Routing is off until you save. Strict mode will refuse unmatched launches through Remuda.'}
               </div>
             </Show>
             <div class="auto-grid" inert={busy()}>
@@ -535,9 +547,9 @@ export function Routing() {
                 <Preview />
               </Show>
             </div>
-            <Show when={dirty()}>
+            <Show when={dirty() || saved()?.pending}>
               <div class="savebar">
-                <span>Unsaved routing changes</span>
+                <span>{saved()?.pending ? 'Finish routing setup' : 'Unsaved routing changes'}</span>
                 <button class="btn" disabled={busy()} onClick={() => fetchRules()}>
                   Revert
                 </button>
