@@ -16,16 +16,18 @@
 //! keeps the weeks that ended before the move; a week the move cut through
 //! is not counted, since its percent covers the whole of it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use inferfolio::usage::export::UsageExport;
+use inferfolio::snapshot::samples;
+use inferfolio::usage::export::{Row, UsageExport};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use serde::Serialize;
 use serde_json::Value;
 
+const HOUR_MS: i64 = 3_600_000;
 const WEEK_MINUTES: u64 = 10_080;
 const FIXED: [&str; 3] = ["primary", "secondary", "tertiary"];
 
@@ -55,10 +57,14 @@ pub struct Week {
     /// Some usage no record attributes to a login had no price, so
     /// `unattributed_usd` is short.
     pub unattributed_unpriced: bool,
+    /// Changes in Claude's shared allowance matched to hourly model spend.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub intervals: Vec<Interval>,
 }
 
 /// One weekly window instance as the history file has it.
-struct Span {
+struct Span<'a> {
+    record: &'a Value,
     provider: String,
     login: Option<String>,
     digest: Option<String>,
@@ -73,7 +79,7 @@ fn ms(v: Option<&Value>) -> Option<i64> {
     Some(v?.as_str()?.parse::<Timestamp>().ok()?.as_millisecond())
 }
 
-fn spans(history: &Value, now: i64) -> Vec<Span> {
+fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     let weekly = |v: &Value| {
         v.get("windowMinutes").and_then(Value::as_u64) == Some(WEEK_MINUTES)
@@ -101,6 +107,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
             continue;
         };
         out.push(Span {
+            record: c,
             provider,
             login: text(c, "credential"),
             digest: text(c, "accountDigest"),
@@ -128,6 +135,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
         }
         let due = resets - WEEK_MINUTES as i64 * 60_000;
         out.push(Span {
+            record: t,
             provider,
             login: text(t, "credential"),
             digest: text(t, "accountDigest"),
@@ -139,6 +147,97 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
         });
     }
     out
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Interval {
+    from: i64,
+    until: i64,
+    used: u64,
+    usd: BTreeMap<String, f64>,
+    #[serde(skip)]
+    incomplete: bool,
+}
+
+/// TokenGauge saves the first and last sighting of each integer percent.
+/// Only cut at an hour where we know the reading: exactly on a sample, or
+/// between equal ones. A change straddling the hour joins the hours on
+/// either side. Keep flat intervals too, or rounding biases the rate up.
+fn intervals(s: &Span, start: i64, end: i64) -> Vec<Interval> {
+    let Some(digest) = s.digest.as_deref() else {
+        return vec![];
+    };
+    if s.provider != "claude"
+        || s.record.get("accountDigest").and_then(Value::as_str) != Some(digest)
+        || start >= end
+    {
+        return vec![];
+    }
+    let Some(samples) = samples(s.record) else {
+        return vec![];
+    };
+    // Stop at a cap or a possible refill, even if a later poll came
+    // back below 100. Earlier observations are still usable.
+    let mut previous = None;
+    let mut out = Vec::new();
+    let mut boundary = None;
+    for (at, used) in samples {
+        if at > end || used == 100 {
+            break;
+        }
+        if at < start {
+            continue;
+        }
+        let mut first = at;
+        if let Some((last, before)) = previous {
+            if at <= last || used < before {
+                break;
+            }
+            if used == before {
+                first = last + 1;
+            }
+        }
+        previous = Some((at, used));
+        let mut hour = first + (-first).rem_euclid(HOUR_MS);
+        while hour <= at && out.len() < (WEEK_MINUTES / 60) as usize {
+            if let Some((from, before)) = boundary {
+                out.push(Interval {
+                    from,
+                    until: hour,
+                    used: used - before,
+                    usd: BTreeMap::new(),
+                    incomplete: false,
+                });
+            }
+            boundary = Some((hour, used));
+            hour += HOUR_MS;
+        }
+    }
+    out
+}
+
+/// An unclaimed or unpriced row could explain any part of the change.
+/// Discard the whole interval it touches, likewise for daily totals.
+fn match_spend(intervals: &mut [Interval], row: &Row, start: i64, end: i64) {
+    let cost = row.usd.map(|c| c.total()).unwrap_or_default();
+    if cost == 0.0 && row.tokens.total() == 0 {
+        return;
+    }
+    let first = intervals.partition_point(|i| i.until <= start);
+    for i in intervals[first..].iter_mut().take_while(|i| i.from < end) {
+        if row.login.is_none()
+            || row.from.is_none()
+            || end - start != HOUR_MS
+            || start < i.from
+            || end > i.until
+            || cost <= 0.0
+            || row.model.is_empty()
+        {
+            i.incomplete = true;
+        } else {
+            *i.usd.entry(row.model.clone()).or_default() += cost;
+        }
+    }
 }
 
 /// The weeks of every login, newest first. A week's login is the account
@@ -225,6 +324,11 @@ pub fn weeks(
         let digest = s.digest.as_ref();
         let (mut usd, mut unattributed, mut unpriced, mut nobody_unpriced) =
             (0.0, 0.0, false, false);
+        let mut matched = intervals(
+            s,
+            s.opened.max(covers_from.unwrap_or(i64::MAX)),
+            ends.min(seen),
+        );
         for (row, stretch) in export.rows.iter().zip(&stretches) {
             let Some((start, end)) = *stretch else {
                 continue;
@@ -235,6 +339,9 @@ pub fn weeks(
             let overlap = (end.min(ends).min(seen) - start.max(s.opened)).max(0);
             if overlap == 0 {
                 continue;
+            }
+            if !matched.is_empty() && (row.login.is_none() || row.login.as_ref() == digest) {
+                match_spend(&mut matched, row, start, end);
             }
             let Some(cost) = row.usd else {
                 nobody_unpriced |= row.tokens.total() > 0 && row.login.is_none();
@@ -252,7 +359,9 @@ pub fn weeks(
                 _ => {}
             }
         }
+        matched.retain(|i| !i.incomplete && !i.usd.is_empty());
         out.push(Week {
+            intervals: matched,
             provider: s.provider.clone(),
             login: s.login.clone(),
             account: s.digest.clone(),
