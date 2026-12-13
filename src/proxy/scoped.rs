@@ -6,7 +6,11 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::{Inference, settings};
-use crate::{fsx::now_ms, routing, session, store::Store};
+use crate::{
+    fsx::now_ms,
+    routing, session,
+    store::{Entry, Store},
+};
 use remuda_proxy::{Feedback, Format, Refusal, RouteRequest, Selection};
 
 #[derive(Default)]
@@ -23,6 +27,13 @@ pub struct Router<'a> {
     pub settings: settings::File,
 }
 
+struct Candidate<'a> {
+    provider: &'a (dyn Inference + 'static),
+    entry: Entry,
+    choice: Choice,
+}
+
+#[derive(PartialEq)]
 struct Choice {
     target: String,
     account: String,
@@ -49,6 +60,50 @@ impl<'a> Router<'a> {
         providers: Vec<&'a (dyn Inference + 'static)>,
         request: RouteRequest<'_>,
     ) -> Result<Selection<'a, dyn Inference>, Refusal> {
+        let checked = self.candidate(&providers, &request)?;
+        // A provider profile request may block. Do not hold up key revocation,
+        // refresh or policy edits while it runs.
+        checked
+            .entry
+            .confirm_identity(checked.provider, &checked.entry.creds)
+            .map_err(|_| refuse(401, "upstream login expired or unverified"))?;
+        let Candidate {
+            provider,
+            entry,
+            choice,
+        } = self.candidate(&providers, &request)?;
+        if choice != checked.choice
+            || entry.name != checked.entry.name
+            || entry.creds != checked.entry.creds
+        {
+            return Err(unavailable());
+        }
+        let memory = self.memory;
+        Ok(Selection {
+            provider,
+            model: choice
+                .target
+                .split_once('/')
+                .ok_or_else(forbidden)?
+                .1
+                .into(),
+            login: entry.creds,
+            account_id: entry.meta.account_id,
+            name: entry.name,
+            feedback: Box::new(move |feedback| match feedback {
+                Feedback::Temporary { retry_after_secs } => {
+                    memory.cooldown(&choice, retry_after_secs.unwrap_or(60))
+                }
+                Feedback::Accepted => memory.remember(&choice),
+            }),
+        })
+    }
+
+    fn candidate(
+        &self,
+        providers: &[&'a (dyn Inference + 'static)],
+        request: &RouteRequest<'_>,
+    ) -> Result<Candidate<'a>, Refusal> {
         let _lock = self.store.lock().map_err(|_| unavailable())?;
         let settings = self.settings.read().map_err(|_| forbidden())?;
         let key = settings
@@ -96,12 +151,19 @@ impl<'a> Router<'a> {
             {
                 continue;
             }
-            // Sync under the same lock as refresh. Only the access token
-            // snapshot is spent once the lock is released.
-            crate::ops::sync_live(self.store, p).map_err(|_| unavailable())?;
-            let mut inputs =
-                routing::Inputs::read(self.store, provider, self.config, self.snapshot)
-                    .map_err(|_| unavailable())?;
+            // Scoped requests never sync or heal a provider. Those operations
+            // can rotate unrelated credentials and belong to the store owner.
+            let mut entries = self.store.list(provider).map_err(|_| unavailable())?;
+            let at = now_ms();
+            entries.retain(|entry| p.expires_at(&entry.creds).is_none_or(|t| t > at));
+            let mut inputs = routing::Inputs::from_entries(
+                self.store,
+                provider,
+                self.config,
+                self.snapshot,
+                &entries,
+            )
+            .map_err(|_| unavailable())?;
             {
                 let cooldown = self.memory.until.lock().map_err(|_| unavailable())?;
                 inputs.retain(|a| {
@@ -127,35 +189,19 @@ impl<'a> Router<'a> {
             let Some(name) = decision.selected else {
                 continue;
             };
-            let entry = self
-                .store
-                .get(provider, &name)
-                .map_err(|_| unavailable())?
+            let entry = entries
+                .into_iter()
+                .find(|e| e.name == name)
                 .ok_or_else(unavailable)?;
-            let account = routing::Account::from(&entry).id;
-            if p.expires_at(&entry.creds).is_some_and(|t| t <= now_ms())
-                || entry.confirm_identity(p, &entry.creds).is_err()
-            {
-                return Err(refuse(401, "upstream login expired or unverified"));
-            }
             let choice = Choice {
                 target: target.clone(),
-                account,
+                account: routing::Account::from(&entry).id,
                 affinity,
             };
-            let memory = self.memory;
-            return Ok(Selection {
+            return Ok(Candidate {
                 provider: p,
-                model: model.into(),
-                login: entry.creds,
-                account_id: entry.meta.account_id,
-                name: entry.name,
-                feedback: Box::new(move |feedback| match feedback {
-                    Feedback::Temporary { retry_after_secs } => {
-                        memory.cooldown(&choice, retry_after_secs.unwrap_or(60))
-                    }
-                    Feedback::Accepted => memory.remember(&choice),
-                }),
+                entry,
+                choice,
             });
         }
         Err(unavailable())
@@ -181,7 +227,7 @@ impl Memory {
         {
             let now = Instant::now();
             map.retain(|_, (_, _, until)| *until > now);
-            if map.len() < 1024 {
+            if map.len() < 1024 || map.contains_key(key) {
                 map.insert(
                     key.clone(),
                     (
@@ -198,6 +244,24 @@ impl Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn affinity_can_change_at_capacity() {
+        let memory = Memory::default();
+        let choice = |i: usize, target: &str| Choice {
+            target: target.into(),
+            account: "seat".into(),
+            affinity: Some(i.to_string()),
+        };
+        for i in 0..=1024 {
+            memory.remember(&choice(i, "first"));
+        }
+        memory.remember(&choice(0, "second"));
+        let map = memory.preferred.lock().unwrap();
+        assert_eq!(map.len(), 1024);
+        assert_eq!(map["0"].0, "second");
+        assert!(!map.contains_key("1024"));
+    }
 
     #[test]
     fn concurrent_failures_cannot_shorten_a_cooldown() {

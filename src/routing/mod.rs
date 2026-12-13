@@ -294,6 +294,16 @@ impl Inputs {
     }
 
     pub fn read(store: &Store, provider: &str, config: &Path, snapshot: &Path) -> Result<Self> {
+        Self::from_entries(store, provider, config, snapshot, &store.list(provider)?)
+    }
+
+    pub fn from_entries(
+        store: &Store,
+        provider: &str,
+        config: &Path,
+        snapshot: &Path,
+        entries: &[Entry],
+    ) -> Result<Self> {
         let now = Zoned::now();
         let usage = gauge::read(snapshot);
         let metered = usage
@@ -320,7 +330,7 @@ impl Inputs {
                 }
             }
         }
-        let accounts = store.list(provider)?.iter().map(Account::from).collect();
+        let accounts = entries.iter().map(Account::from).collect();
         Ok(Self {
             accounts,
             metered,

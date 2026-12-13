@@ -442,7 +442,7 @@ pub fn restore(
         writeln!(out, "kept config.toml as it is here: {e:#}")?;
     }
     if let Some(proxy) = &bundle.proxy
-        && let Err(e) = restore_proxy(places.proxy, proxy, force, out)
+        && let Err(e) = restore_proxy(store, places.proxy, proxy, force, out)
     {
         writeln!(out, "kept the proxy's settings here: {e:#}")?;
     }
@@ -598,7 +598,15 @@ fn restore_config(
     Ok(())
 }
 
-fn restore_proxy(path: &Path, proxy: &Value, force: bool, out: &mut dyn Write) -> Result<()> {
+fn restore_proxy(
+    store: &Store,
+    path: &Path,
+    proxy: &Value,
+    force: bool,
+    out: &mut dyn Write,
+) -> Result<()> {
+    // Serialize the entire read/modify/write with key creation and revocation.
+    let _lock = store.lock()?;
     if force || !path.exists() {
         let mut settings: crate::proxy::settings::Settings =
             serde_json::from_value(proxy.clone()).context("the ones sent are malformed")?;

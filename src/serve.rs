@@ -1531,6 +1531,7 @@ mod tests {
         let mut server = mockito::Server::new();
         let e = env(&server.url());
         e.stored("team", "company", HOUR);
+        e.stored("expired", "expired", -HOUR);
         e.stored("other", "personal", HOUR);
         e.sign_in(oauth("a-other", "r-other", HOUR), account("personal"));
         let app = Arc::new(app(&e, &server.url()));
@@ -1540,8 +1541,8 @@ mod tests {
         let mut rules = json!({
             "groups":[],"projects":[],"unmatched":"deny",
             "policies":[
-                {"name":"all","accounts":[grant("other"),grant("team")],"groups":[],"useAuto":false,"requireQuota":false},
-                {"name":"ci","accounts":[grant("team")],"groups":[],"useAuto":false,"requireQuota":false}
+                {"name":"all","accounts":[grant("other"),grant("expired"),grant("team")],"groups":[],"useAuto":false,"requireQuota":false},
+                {"name":"ci","accounts":[grant("expired"),grant("team")],"groups":[],"useAuto":false,"requireQuota":false}
             ],
             "aliases":[{"name":"ocr","policy":"all","models":["claude/first","claude/second"]}]
         });
@@ -1609,7 +1610,18 @@ mod tests {
         let mut removed = rules.clone();
         removed["aliases"] = json!([]);
         assert_ne!(save(&removed, version).0, 200);
-        let _profile = server
+        // An unrelated interrupted write must never trigger healing here.
+        e.stored("broken", "broken", HOUR);
+        let broken = e.store.root().join("claude/broken.json");
+        let mut data = crate::fsx::read_json(&broken).unwrap().unwrap();
+        data["changed"] = json!(true);
+        crate::fsx::write_json(&broken, &data).unwrap();
+        let unrelated = server
+            .mock("GET", "/api/oauth/profile")
+            .match_header("authorization", "Bearer a-broken")
+            .expect(0)
+            .create();
+        let profile = server
             .mock("GET", "/api/oauth/profile")
             .match_header("authorization", "Bearer a-team")
             .with_body(profile_body("company"))
@@ -1638,6 +1650,7 @@ mod tests {
         }
         first.assert();
         second.assert();
+        unrelated.assert();
         let denied = server
             .mock("POST", "/v1/messages")
             .match_query(mockito::Matcher::Any)
@@ -1668,10 +1681,35 @@ mod tests {
         streamed.assert();
         second.assert();
         rules["policies"][0]["accounts"] = json!([grant("other")]);
-        assert_eq!(save(&rules, updated["version"].as_str().unwrap()).0, 200);
+        let (status, restricted) = save(&rules, updated["version"].as_str().unwrap());
+        assert_eq!(status, 200);
         let refusal = request("ocr");
         assert_eq!(refusal.status(), 503);
         assert!(!refusal.text().unwrap().contains("other"));
+
+        // Revocation during a slow profile lookup must win, without waiting
+        // for the lookup or sending the request to inference.
+        rules["policies"][0]["accounts"] = json!([grant("team")]);
+        assert_eq!(save(&rules, restricted["version"].as_str().unwrap()).0, 200);
+        profile.remove();
+        let root = e.store.root().to_owned();
+        let file = app.proxy_file();
+        let id = key.id.clone();
+        let revoke = server
+            .mock("GET", "/api/oauth/profile")
+            .match_header("authorization", "Bearer a-team")
+            .with_body_from_request(move |_| {
+                let _lock = crate::fsx::lock_within(&root, std::time::Duration::ZERO)
+                    .unwrap()
+                    .expect("profile lookup must not hold the store lock");
+                file.remove_key(&id).unwrap();
+                profile_body("company").into_bytes()
+            })
+            .expect(1)
+            .create();
+        assert_eq!(request("ocr").status(), 403);
+        revoke.assert();
+        streamed.assert();
         assert_eq!(e.live_refresh_token().as_deref(), Some("r-other"));
     }
 
