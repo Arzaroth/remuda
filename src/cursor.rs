@@ -63,9 +63,8 @@ fn text<'a>(creds: &'a Value, key: &str) -> Option<&'a str> {
 /// The user id in the token's `sub`, which reads `<provider>|<user id>`,
 /// read the way TokenGauge reads it to build cursor.com's session cookie.
 fn user_of(access_token: &str) -> Option<String> {
-    let sub = claims(access_token)?.get("sub")?.as_str()?.to_owned();
-    let user = sub.split('|').nth(1)?.trim();
-    (!user.is_empty()).then(|| user.to_owned())
+    inferfolio::accounts::cursor_user(claims(access_token)?.get("sub")?.as_str()?)
+        .map(str::to_owned)
 }
 
 fn identity_of(creds: &Value) -> Option<Identity> {
@@ -190,8 +189,8 @@ impl Provider for Cursor {
     }
 
     fn expires_at(&self, creds: &Value) -> Option<i64> {
-        let exp = claims(self.access_token(creds)?)?.get("exp")?.as_i64()?;
-        Some(exp * 1000)
+        inferfolio::credentials::expiry_seconds(&claims(self.access_token(creds)?)?)?
+            .checked_mul(1000)
     }
 
     fn portable(&self) -> bool {

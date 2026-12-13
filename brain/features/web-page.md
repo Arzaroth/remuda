@@ -23,7 +23,7 @@ along the top with the logo, the page's name and a menu button, which opens
 every place as a panel of tiles under it: the CLIs first, then Overview and
 the rest, with the foot below them. Picking a place, tapping outside or
 Escape closes it. Each CLI is shown by its own logo, in its own colour, both shared with
-TokenGauge through selvedge (`icons.ts`), in the sidebar, the page heads, the overview, the proxy and
+TokenGauge through Inferfolio (`icons.ts`), in the sidebar, the page heads, the overview, the proxy and
 Add a login.
 
 - **Overview** has one tile per CLI, headed by its logo, with a combined meter: one usage window
@@ -40,7 +40,7 @@ Add a login.
   login with no known weight is left out and named. A window no login with
   a weight reports is counted once per login instead. The figures are
   rounded half to even, as TokenGauge prints them: the server adds them up
-  with `selvedge::plans`, TokenGauge's own code, and sends both sums
+  with `inferfolio::plans`, TokenGauge's own code, and sends both sums
   (`shown` in the state), so the switch needs no round trip.
   Absolute counts every login once ("131% of 200%"). The switch shows only
   where there are weights, also on the CLI's Quota card, and the choice is

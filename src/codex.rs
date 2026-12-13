@@ -179,8 +179,8 @@ impl Provider for Codex {
     }
 
     fn expires_at(&self, creds: &Value) -> Option<i64> {
-        let exp = claims(self.access_token(creds)?)?.get("exp")?.as_i64()?;
-        Some(exp * 1000)
+        inferfolio::credentials::expiry_seconds(&claims(self.access_token(creds)?)?)?
+            .checked_mul(1000)
     }
 
     fn plan(&self, creds: &Value) -> String {

@@ -72,7 +72,7 @@ own logins.
   `systemd/` is in `nfpm.yaml` and `check-package.sh`, runs the binary by the
   prefix the packages rewrite, and every completion script reaches each
   package.
-- **`tests/brands.rs`** checks `web/src/icons.ts` is `selvedge::brands`
+- **`tests/brands.rs`** checks `web/src/icons.ts` is `inferfolio::brands`
   written out, and rewrites it under `REMUDA_BLESS=1`.
 
 The page's own logic is tested with Vitest under `web/` (`pnpm test`): which

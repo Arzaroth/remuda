@@ -29,7 +29,7 @@ pub trait Backend: Send + Sync {
         None
     }
     /// Told of each request once it is over.
-    fn record(&self, _request: selvedge::usage::requests::Request) {}
+    fn record(&self, _request: inferfolio::usage::requests::Request) {}
 }
 
 /// Whether the listener runs, and on which port; started, moved and stopped
@@ -120,7 +120,7 @@ mod tests {
         providers: Vec<Box<dyn Provider>>,
         settings: settings::Settings,
         spent: Mutex<Vec<(String, Option<String>)>>,
-        recorded: Mutex<Vec<selvedge::usage::requests::Request>>,
+        recorded: Mutex<Vec<inferfolio::usage::requests::Request>>,
     }
 
     impl Backend for Test {
@@ -139,7 +139,7 @@ mod tests {
         fn whose(&self, p: &dyn Provider, creds: &Value) -> Option<(String, String)> {
             (p.access_token(creds) == Some("a-live")).then(|| ("u-1".into(), "work".into()))
         }
-        fn record(&self, request: selvedge::usage::requests::Request) {
+        fn record(&self, request: inferfolio::usage::requests::Request) {
             self.recorded.lock().unwrap().push(request);
         }
     }
@@ -989,13 +989,13 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         assert_eq!(body["stop_reason"], "end_turn");
     }
 
-    fn recorded(p: &Running) -> Vec<selvedge::usage::requests::Request> {
+    fn recorded(p: &Running) -> Vec<inferfolio::usage::requests::Request> {
         p.backend.recorded.lock().unwrap().clone()
     }
 
     #[test]
     fn a_passed_through_answer_is_logged_with_the_ids_the_client_got() {
-        use selvedge::usage::requests::Outcome;
+        use inferfolio::usage::requests::Outcome;
         let mut server = mockito::Server::new();
         server
             .mock("POST", "/v1/messages")
@@ -1093,7 +1093,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 
     #[test]
     fn a_translated_answer_that_failed_is_logged_with_the_status_the_client_got() {
-        use selvedge::usage::requests::Outcome;
+        use inferfolio::usage::requests::Outcome;
         let mut server = mockito::Server::new();
         server
             .mock("POST", "/v1/messages")
@@ -1117,7 +1117,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 
     #[test]
     fn failures_are_logged_and_a_token_count_is_not() {
-        use selvedge::usage::requests::Outcome;
+        use inferfolio::usage::requests::Outcome;
         let mut server = mockito::Server::new();
         server
             .mock("POST", "/v1/messages")

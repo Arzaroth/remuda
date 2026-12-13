@@ -2,28 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
+pub use inferfolio::credentials::Meta;
 use serde_json::Value;
 
 use crate::fsx::{read_json, write_json, write_private};
 use crate::provider::Identity;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Meta {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    pub account_id: String,
-    pub email: String,
-    pub captured_at: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub oauth_account: Option<Value>,
-    /// SHA-256 of the credential file this sidecar was written with. The two
-    /// files are two renames; a sidecar that names other tokens than the ones
-    /// beside it is caught by this.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub creds_digest: Option<String>,
-}
 
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -66,11 +49,7 @@ impl Entry {
 }
 
 pub(crate) fn digest(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    inferfolio::credentials::digest(text.as_bytes())
 }
 
 /// The id a Claude sidecar written before logins were keyed on their
@@ -81,7 +60,7 @@ fn rekeyed(provider: &str, meta: &Meta) -> Option<String> {
     }
     let account = meta.oauth_account.as_ref()?;
     let uuid = account.get("accountUuid")?.as_str()?;
-    let id = selvedge::accounts::claude(
+    let id = inferfolio::accounts::claude(
         uuid,
         account.get("organizationUuid").and_then(Value::as_str),
     );
@@ -148,10 +127,7 @@ impl Store {
         if let Some(id) = rekeyed(provider, &meta) {
             meta.account_id = id;
         }
-        let verified = meta
-            .creds_digest
-            .as_ref()
-            .is_none_or(|d| *d == digest(&text));
+        let verified = meta.matches(text.as_bytes());
         Ok(Some(Entry {
             provider: provider.to_owned(),
             name: name.to_owned(),
@@ -170,12 +146,7 @@ impl Store {
                 return Err(e).with_context(|| format!("failed to read {}", dir.display()));
             }
         };
-        let mut names: Vec<String> = read
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
-            .filter(|f| !f.starts_with('.') && !f.ends_with(".meta.json"))
-            .filter_map(|f| f.strip_suffix(".json").map(str::to_owned))
-            .collect();
-        names.sort();
+        let names = inferfolio::credentials::names(read);
         Ok(names
             .iter()
             .filter_map(|n| match self.get(provider, n) {

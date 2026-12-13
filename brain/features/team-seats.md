@@ -10,7 +10,7 @@ away is its own allowance, a rate-limit tier naming a multiplier
 
 So `claude::seat` reads a login on a Team plan (`on_team`: its tokens'
 `subscriptionType` says `team`, or says nothing and its profile reported a
-`team_` seat tier; a token naming another plan has left Team) through `selvedge::plans::team_seat`, the rule TokenGauge uses for its
+`team_` seat tier; a token naming another plan has left Team) through `inferfolio::plans::team_seat`, the rule TokenGauge uses for its
 weights:
 
 1. Premium when a rate-limit tier the login carries names a multiplier (or

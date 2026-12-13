@@ -4,7 +4,6 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::fsx::{Changed, read_json, update_json};
 use crate::paths;
@@ -156,11 +155,6 @@ fn key_of_field<'a>(creds: &'a Value, field: &str) -> Option<&'a str> {
 }
 
 fn identity_of(key: &str) -> Identity {
-    let digest: String = Sha256::digest(key.trim().as_bytes())
-        .iter()
-        .take(8)
-        .map(|b| format!("{b:02x}"))
-        .collect();
     let tail: String = key
         .trim()
         .chars()
@@ -171,7 +165,7 @@ fn identity_of(key: &str) -> Identity {
         .rev()
         .collect();
     Identity {
-        account_id: format!("key-{digest}"),
+        account_id: inferfolio::accounts::api_key(key),
         email: format!("key ending {tail}"),
         oauth_account: None,
     }
@@ -1442,6 +1436,8 @@ mod tests {
 
     #[test]
     fn a_key_is_named_as_tokengauge_names_it() {
+        use sha2::{Digest, Sha256};
+
         let hex: String = Sha256::digest(b"sk-or-v1-abc")
             .iter()
             .map(|b| format!("{b:02x}"))

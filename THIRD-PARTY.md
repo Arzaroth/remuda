@@ -5,9 +5,9 @@ material that is not remuda's.
 
 ## Provider marks
 
-`web/src/icons.ts` is written out from selvedge's `brands`
-(https://github.com/Arzaroth/selvedge, `assets/providers/`), the marks
-TokenGauge draws too. selvedge's notice for them:
+`web/src/icons.ts` is written out from `inferfolio::brands`, the same
+marks TokenGauge draws. [Inferfolio](https://github.com/Arzaroth/inferfolio) carries the original notices in
+`assets/providers/NOTICE`.
 
 ```text
 Every provider mark in this directory but antigravity.svg, codex.svg, copilot.svg,

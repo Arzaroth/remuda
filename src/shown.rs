@@ -1,10 +1,10 @@
-use selvedge::plans::{Share, pool, whole_percent};
+use inferfolio::plans::{Share, pool, whole_percent};
 use serde_json::{Map, Value, json};
 
 /// What the page draws from TokenGauge's figures, per CLI: the usage each
 /// stored login shows, and every window added up across them, weighted and
 /// absolute. Worked out here so the page only draws, and so the sum is the
-/// one TokenGauge's panels print (`selvedge::plans`).
+/// one TokenGauge's panels print (`inferfolio::plans`).
 ///
 /// `state` is the page's state as `/api/state` builds it: `credentials`,
 /// `usage` (from [`crate::gauge::read`]) and `health.switchedAt`.

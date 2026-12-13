@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use inferfolio::snapshot::{Key, Samples, Snapshot, key, samples};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
@@ -29,9 +30,7 @@ fn load(snapshot: &Path) -> Option<Value> {
 /// provider, credential and window: the instance's reset, and `[ms, percent]`
 /// samples, oldest first.
 type Trails = HashMap<Key, Trail>;
-type Key = (String, Option<String>, String);
 type Trail = (Timestamp, Samples);
-type Samples = Vec<(i64, u64)>;
 /// A closed instance TokenGauge kept the samples of: its opening, and them.
 type Past = (i64, Samples);
 type Seen<'t> = (Option<&'t Trail>, &'t [Past]);
@@ -40,21 +39,6 @@ type Seen<'t> = (Option<&'t Trail>, &'t [Past]);
 struct History {
     open: Trails,
     closed: HashMap<Key, Vec<Past>>,
-}
-
-fn key(t: &Value) -> Option<Key> {
-    let text = |key: &str| t.get(key).and_then(Value::as_str).map(str::to_owned);
-    Some((text("provider")?, text("credential"), text("window")?))
-}
-
-fn samples(t: &Value) -> Option<Samples> {
-    let samples = t.get("samples")?.as_array()?.iter().filter_map(|s| {
-        let [at, used] = s.as_array()?.as_slice() else {
-            return None;
-        };
-        Some((at.as_i64()?, used.as_u64()?.min(100)))
-    });
-    Some(samples.collect())
 }
 
 fn trails(snapshot: &Path, now: Timestamp) -> History {
@@ -137,10 +121,10 @@ pub fn read(snapshot: &Path) -> Option<Value> {
 /// TokenGauge read it is empty again.
 fn read_at(snapshot: &Path, now: Timestamp) -> Option<Value> {
     let data = load(snapshot)?;
-    let payloads = data.get("payloads").unwrap_or(&data).as_array()?;
+    let view = Snapshot::read(&data)?;
     let trails = trails(snapshot, now);
     let mut providers = Map::new();
-    for p in payloads {
+    for p in view.payloads {
         let Some(id) = p.get("provider").and_then(Value::as_str) else {
             continue;
         };
@@ -162,8 +146,7 @@ fn read_at(snapshot: &Path, now: Timestamp) -> Option<Value> {
             slot.extend(fields);
         }
     }
-    let errors = data.get("errors").and_then(Value::as_array);
-    for e in errors.into_iter().flatten() {
+    for e in view.errors {
         let (Some(id), Some(message)) = (
             e.get("provider").and_then(Value::as_str),
             e.get("message").and_then(Value::as_str),
@@ -174,9 +157,7 @@ fn read_at(snapshot: &Path, now: Timestamp) -> Option<Value> {
     }
     Some(json!({
         // A snapshot from before TokenGauge stamped it is as old as the file.
-        "updatedAt": data
-            .pointer("/meta/updatedAtMs")
-            .and_then(Value::as_i64)
+        "updatedAt": view.updated_at_ms
             .or_else(|| modified_ms(snapshot)),
         "providers": providers,
     }))

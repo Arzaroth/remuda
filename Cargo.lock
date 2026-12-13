@@ -1373,6 +1373,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "inferfolio"
+version = "0.1.0"
+source = "git+https://github.com/Arzaroth/inferfolio?tag=v0.1.0#e20ec469246533619e5236262d99cbbf729b2054"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "inout"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2112,6 +2122,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "getrandom 0.3.4",
+ "inferfolio",
  "jiff",
  "libc",
  "mockito",
@@ -2482,8 +2493,8 @@ dependencies = [
 
 [[package]]
 name = "selvedge"
-version = "0.19.0"
-source = "git+https://github.com/Arzaroth/selvedge?tag=v0.19.0#5a6e9465d1f5b4d5c9f1018d70648a3b905c1b2c"
+version = "0.21.0"
+source = "git+https://github.com/Arzaroth/selvedge?tag=v0.21.0#585f9433b0a86215359bff91fe9692f2fbc96677"
 dependencies = [
  "anyhow",
  "http",
@@ -2492,7 +2503,6 @@ dependencies = [
  "self_update",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "zip",
 ]
 

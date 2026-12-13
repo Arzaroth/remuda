@@ -1,5 +1,5 @@
 //! What remuda writes to the ledger TokenGauge attributes spend with
-//! (`selvedge::usage::ledger`): which login each CLI's files hold, and from
+//! (`inferfolio::usage::ledger`): which login each CLI's files hold, and from
 //! when. A failed write costs that line and nothing else: no command fails
 //! for it.
 
@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
-use selvedge::usage::ledger::{self, Entry as Line, Ledger};
+use inferfolio::usage::ledger::{self, Entry as Line, Ledger};
 
 use crate::fsx::now_ms;
 use crate::ops::LiveState;
@@ -165,7 +165,7 @@ impl Drop for RunWatch {
 
 #[cfg(test)]
 mod tests {
-    use selvedge::usage::ledger::{self, Entry as Line, Ledger};
+    use inferfolio::usage::ledger::{self, Entry as Line, Ledger};
 
     use crate::fsx::now_ms;
     use crate::ops::testing::*;

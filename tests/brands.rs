@@ -1,7 +1,7 @@
 //! The page draws each provider with the mark and colour TokenGauge draws it
-//! with, which both take from `selvedge::brands`. `web/src/icons.ts` is that
+//! with, which both take from `inferfolio::brands`. `web/src/icons.ts` is that
 //! table written out for the page; `REMUDA_BLESS=1 cargo test --test brands`
-//! rewrites it after selvedge moves.
+//! rewrites it after inferfolio moves.
 
 const ICONS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/web/src/icons.ts");
 
@@ -50,10 +50,10 @@ fn attributes(tag: &str) -> Vec<&str> {
 
 fn expected() -> String {
     let mut ts = String::from(
-        "// Written by tests/brands.rs from selvedge::brands.\n\
+        "// Written by tests/brands.rs from inferfolio::brands.\n\
          export const ICONS: Record<string, { viewBox: string; inner: string; color: string | null; mark: string | null }> = {\n",
     );
-    for b in selvedge::brands::BRANDS {
+    for b in inferfolio::brands::BRANDS {
         ts += &format!(
             "  {}: {{ viewBox: {}, inner: {}, color: {}, mark: {} }},\n",
             b.id,
@@ -67,7 +67,7 @@ fn expected() -> String {
 }
 
 #[test]
-fn the_page_draws_every_provider_as_selvedge_does() {
+fn the_page_draws_every_provider_as_inferfolio_does() {
     let want = expected();
     if std::env::var_os("REMUDA_BLESS").is_some() {
         std::fs::write(ICONS, &want).unwrap();
@@ -75,6 +75,6 @@ fn the_page_draws_every_provider_as_selvedge_does() {
     let have = std::fs::read_to_string(ICONS).unwrap();
     assert!(
         have == want,
-        "web/src/icons.ts is not selvedge's marks; run REMUDA_BLESS=1 cargo test --test brands, then pnpm build in web/"
+        "web/src/icons.ts is not inferfolio's marks; run REMUDA_BLESS=1 cargo test --test brands, then pnpm build in web/"
     );
 }

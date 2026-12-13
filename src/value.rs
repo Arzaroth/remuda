@@ -19,10 +19,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use inferfolio::usage::export::UsageExport;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use selvedge::usage::export::UsageExport;
 use serde::Serialize;
 use serde_json::Value;
 

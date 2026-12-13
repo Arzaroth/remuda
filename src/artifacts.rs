@@ -111,7 +111,7 @@ fn owner_logins(store: &Store, p: &dyn Provider, account: &str) -> Result<Vec<St
         .filter(|e| {
             e.verified
                 && (e.meta.account_id == account
-                    || selvedge::accounts::claude_account(&e.meta.account_id) == account)
+                    || inferfolio::accounts::claude_account(&e.meta.account_id) == account)
         })
         .map(|e| e.name)
         .collect())
@@ -451,7 +451,7 @@ mod tests {
         let entry = e.store.get("claude", name).unwrap().unwrap();
         e.sign_in(
             entry.creds,
-            account(selvedge::accounts::claude_account(&entry.meta.account_id)),
+            account(inferfolio::accounts::claude_account(&entry.meta.account_id)),
         );
     }
 

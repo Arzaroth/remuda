@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Remuda now uses [Inferfolio](https://github.com/Arzaroth/inferfolio)
+  for account IDs, credential metadata, provider marks, plan data and usage
+  records. Existing credentials and usage history need no migration.
+
 ## [0.45.0] - 2026-12-10
 
 ### Fixed

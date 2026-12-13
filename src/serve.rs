@@ -769,7 +769,7 @@ impl App {
     fn value(&self) -> Value {
         let spent = self.spend(400, true);
         let Some(export) = spent.get("export").and_then(|e| {
-            serde_json::from_value::<selvedge::usage::export::UsageExport>(e.clone()).ok()
+            serde_json::from_value::<inferfolio::usage::export::UsageExport>(e.clone()).ok()
         }) else {
             return json!({ "unavailable": spent.get("unavailable") });
         };
@@ -1298,8 +1298,8 @@ impl proxy::Backend for App {
             .map(|e| (e.meta.account_id, e.name))
     }
 
-    fn record(&self, request: selvedge::usage::requests::Request) {
-        let _ = selvedge::usage::requests::append(self.store.root(), &request);
+    fn record(&self, request: inferfolio::usage::requests::Request) {
+        let _ = inferfolio::usage::requests::append(self.store.root(), &request);
     }
 }
 
@@ -2473,7 +2473,7 @@ mod tests {
         let export = json!({
             "schemaVersion": 1, "generatedAt": 5, "currency": "USD",
             "rows": [{"date": "2026-10-30", "provider": "claude", "model": "claude-x",
-                      "login": selvedge::usage::account_digest(&crate::ops::testing::id("u-work")), "source": "cli",
+                      "login": inferfolio::usage::account_digest(&crate::ops::testing::id("u-work")), "source": "cli",
                       "tokens": {"o": 3}, "usd": {"input": 0.0, "output": 1.5, "cacheWrite": 0.0, "cacheRead": 0.0}}],
         });
         let app = app_with_tokengauge(
@@ -2485,7 +2485,7 @@ mod tests {
 
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["export"]["rows"][0]["usd"]["output"], 1.5);
-        let digest = selvedge::usage::account_digest(&crate::ops::testing::id("u-work"));
+        let digest = inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"));
         assert_eq!(body["logins"][&digest]["name"], "work");
         assert_eq!(body["logins"][&digest]["provider"], "claude");
     }
@@ -2494,7 +2494,7 @@ mod tests {
     fn the_value_is_each_login_s_weeks_against_its_spend() {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
-        let digest = selvedge::usage::account_digest(&crate::ops::testing::id("u-work"));
+        let digest = inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"));
         let export = json!({
             "schemaVersion": 1, "generatedAt": crate::fsx::now_ms(), "currency": "USD", "coversFrom": "2026-01-01",
             "rows": [{"date": "2026-10-06", "provider": "claude", "model": "claude-x",
@@ -2532,7 +2532,7 @@ mod tests {
         let export = json!({
             "schemaVersion": 1, "generatedAt": crate::fsx::now_ms(), "currency": "USD", "coversFrom": "2026-01-01",
             "rows": [{"date": "2026-10-06", "provider": "claude", "model": "claude-x",
-                      "login": selvedge::usage::account_digest(&crate::ops::testing::id("u-work")), "source": "cli",
+                      "login": inferfolio::usage::account_digest(&crate::ops::testing::id("u-work")), "source": "cli",
                       "tokens": {"o": 3}, "usd": {"input": 0.0, "output": 20.0, "cacheWrite": 0.0, "cacheRead": 0.0}}],
         });
         std::fs::write(
@@ -2558,7 +2558,7 @@ mod tests {
 
     #[test]
     fn a_removed_login_keeps_the_last_name_the_ledger_gave_it() {
-        use selvedge::usage::ledger::{self, Entry as Line};
+        use inferfolio::usage::ledger::{self, Entry as Line};
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
         let live = |at, account: &str, name: &str| Line::Live {
@@ -2580,14 +2580,14 @@ mod tests {
         let (status, body) = call(&app, "POST", "/api/usage/spend", json!({"days": 7}));
 
         assert_eq!(status, 200, "{body}");
-        let gone = &body["logins"][selvedge::usage::account_digest("u-gone")];
+        let gone = &body["logins"][inferfolio::usage::account_digest("u-gone")];
         assert_eq!(gone["name"], "Axeo");
         assert_eq!(gone["removed"], true);
         let work =
-            &body["logins"][selvedge::usage::account_digest(&crate::ops::testing::id("u-work"))];
+            &body["logins"][inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"))];
         assert_eq!(work["name"], "work");
         assert!(work.get("removed").is_none());
-        let before_organizations = &body["logins"][selvedge::usage::account_digest("u-work")];
+        let before_organizations = &body["logins"][inferfolio::usage::account_digest("u-work")];
         assert_eq!(before_organizations["name"], "work");
         assert!(before_organizations.get("removed").is_none());
     }
@@ -2684,7 +2684,7 @@ mod tests {
 
     #[test]
     fn the_proxy_s_requests_are_summed_per_hour_model_login_key_and_outcome() {
-        use selvedge::usage::requests::{Outcome, Request, append};
+        use inferfolio::usage::requests::{Outcome, Request, append};
         let e = env(&OFFLINE);
         std::fs::create_dir_all(e.store.root()).unwrap();
         let app = app(&e, &OFFLINE);
@@ -2702,7 +2702,7 @@ mod tests {
             status: 200,
             first_byte_ms: Some(100),
             latency_ms: 1100,
-            tokens: selvedge::usage::TokenCounts {
+            tokens: inferfolio::usage::TokenCounts {
                 output,
                 ..Default::default()
             },
@@ -2754,14 +2754,14 @@ mod tests {
             None
         );
 
-        let request: selvedge::usage::requests::Request = serde_json::from_value(json!({
+        let request: inferfolio::usage::requests::Request = serde_json::from_value(json!({
             "at": 1, "provider": "claude", "model": "claude-x", "format": "messages",
             "stream": false, "outcome": "ok", "status": 200, "latencyMs": 5,
         }))
         .unwrap();
         backend.record(request.clone());
         assert_eq!(
-            selvedge::usage::requests::read(e.store.root()).unwrap(),
+            inferfolio::usage::requests::read(e.store.root()).unwrap(),
             vec![request]
         );
     }

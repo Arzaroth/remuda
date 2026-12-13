@@ -1,13 +1,13 @@
 use std::time::{Duration, Instant};
 
-use selvedge::usage::TokenCounts;
-use selvedge::usage::requests::{Outcome, Request};
+use inferfolio::usage::TokenCounts;
+use inferfolio::usage::requests::{Outcome, Request};
 
 use super::translate::Seen;
 use crate::provider::Format;
 
 /// What one request went through, gathered as it is forwarded and written to
-/// the request log once it is over (`selvedge::usage::requests`).
+/// the request log once it is over (`inferfolio::usage::requests`).
 pub struct Trace {
     pub at: i64,
     pub started: Instant,

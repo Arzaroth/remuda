@@ -211,7 +211,7 @@ the provider and model once `pick` has them, the login from `Backend::whose`
 (the stored, verified entry whose refresh or access token the live login
 holds), the upstream's status, the time to its headers and its
 `request-id`, then what the client was told (`translate::Seen`). After it,
-`Trace::request` turns that into a `selvedge::usage::requests::Request` for
+`Trace::request` turns that into an `inferfolio::usage::requests::Request` for
 `Backend::record`, which `serve` appends to the store.
 
 What the client was told depends on the path:

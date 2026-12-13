@@ -8,10 +8,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use selvedge::usage::export::{self, UsageExport};
-use selvedge::usage::ledger::{self, Entry as Line};
-use selvedge::usage::requests::{self, Outcome};
-use selvedge::usage::{TokenCounts, account_digest};
+use inferfolio::usage::export::{self, UsageExport};
+use inferfolio::usage::ledger::{self, Entry as Line};
+use inferfolio::usage::requests::{self, Outcome};
+use inferfolio::usage::{TokenCounts, account_digest};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -47,7 +47,7 @@ pub fn logins(store: &Store, providers: &[&dyn Provider]) -> Value {
     }
     for p in providers.iter().filter(|p| p.id() == "claude") {
         for entry in store.list(p.id()).unwrap_or_default() {
-            let account = selvedge::accounts::claude_account(&entry.meta.account_id);
+            let account = inferfolio::accounts::claude_account(&entry.meta.account_id);
             out.entry(account_digest(account)).or_insert_with(
                 || json!({"provider": p.id(), "name": entry.name, "label": entry.meta.label}),
             );

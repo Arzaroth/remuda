@@ -198,6 +198,9 @@ target's `.wants` directory that still resolves exists in any of them,
 `disabled` when only the unit does, else `absent`. An enabled timer that was
 stopped still reads as enabled, and shows as a late last run.
 
+The `inferfolio::snapshot` reader accepts both legacy arrays and current
+snapshots. It also reads the window keys and samples from history.
+
 `usage` is `gauge::read` of TokenGauge's snapshot, or null. The snapshot is
 where TokenGauge puts it: the top-level `cache_file` of its config
 (`$TOKENGAUGE_CONFIG`, else `$XDG_CONFIG_HOME/tokengauge/config.toml`),
@@ -250,7 +253,7 @@ lookup above, `{passive}` or `{missing}` when TokenGauge has nothing for it),
 `weighable`, and `weighted` and `absolute`: every window added up across the
 logins that report it, each with `title`, `weighted`, `used`, `of`, `pooled`,
 `parts` (`name`, `active`, `window`, `weight`), `widths` and `leftOut`. The sum
-is `selvedge::plans`, the same code TokenGauge's ALL PLANS header runs, so the
+is `inferfolio::plans`, the same code TokenGauge's ALL PLANS header runs, so the
 two cannot disagree. `App`
 takes both locations as `Places`, so tests point them at a temporary
 directory.
@@ -272,8 +275,8 @@ Origin check, leaving the token as the only guard. The page makes no external
 requests and has a light and a dark theme and two looks; its fonts
 (Archivo and Schibsted Grotesk, Latin subsets, from `@fontsource-variable`)
 and the provider marks and colours (`web/src/icons.ts`) are inlined too.
-`icons.ts` is `selvedge::brands` written out, the table TokenGauge draws from:
-`tests/brands.rs` fails when it differs from the pinned selvedge, and
+`icons.ts` is `inferfolio::brands` written out, the table TokenGauge draws from:
+`tests/brands.rs` fails when it differs from Inferfolio, and
 `REMUDA_BLESS=1 cargo test --test brands` rewrites it. A mark is tinted in its
 `mark` colour and accents use `color` (`brand.ts`); either one missing is the
 page's ink, so Grok, Z.ai and opencode are drawn in ink, and Kimi's K too,

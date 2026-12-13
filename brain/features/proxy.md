@@ -108,7 +108,7 @@ JSON object or names no model, a model no provider serves) is not one of
 anyone's and is not logged, and neither is a `count_tokens`. Once a provider
 is picked, a refusal is logged as `failed` with the status the client got:
 a signed-out or expired login, or a body the provider's endpoint cannot
-take. The format is `selvedge::usage::requests`, which TokenGauge
+take. The format is `inferfolio::usage::requests`, which TokenGauge
 reads too: Claude Code going through the proxy writes the same ids in its
 transcript, so TokenGauge counts the request once and takes its login from
 here.

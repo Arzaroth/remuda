@@ -36,17 +36,19 @@ key, which a switch never writes anywhere. Both are part of the TokenGauge
 contract below, for its readers of those providers. Claude's holds only
 `claudeAiOauth`: `mcpOAuth` stays in the live file, shared.
 
-The sidecar (`store::Meta`, camelCase): `accountId`, `email`, `capturedAt`
+The sidecar (`inferfolio::credentials::Meta`, re-exported as `store::Meta`, camelCase): `accountId`, `email`, `capturedAt`
 (ms), optional `label`, `credsDigest`, and for Claude `oauthAccount`, the block restored into
 `.claude.json` on a switch, whose tiers say which Team seat a login holds
 ([team seats](../features/team-seats.md)). `accountId` is Claude's `accountUuid` and
-`organizationUuid` joined with `__` (`selvedge::accounts::claude`; a sidecar
+`organizationUuid` joined with `__` (`inferfolio::accounts::claude`; a sidecar
 written before that keeps the bare `accountUuid` until `Store::get` reads it
 under the joined id and `ops::heal`'s `Store::rekey` writes that into it), and for
 Codex the seat (`chatgpt_account_user_id`), not the workspace id in
 `auth.json`. For Grok it is the access token's `sub`, for Kimi the `user_id`
 kimi.com's `/me` answers, for Cursor the user id in the token's `sub`, and for
-an API key `key-` and the first 16 hex digits of the key's SHA-256.
+an API key `key-` and the first 16 hex digits of the key's SHA-256
+(`inferfolio::accounts::api_key`). Both applications use
+`inferfolio::credentials` to enumerate login names and compute sidecar digests.
 
 Files starting with `.` are never credentials. A credential that cannot be
 read (no sidecar, bad JSON) is skipped with a warning rather than failing the
@@ -112,7 +114,7 @@ artifact and the switches back the artifact hook owes; see
 to under `<store>/.log.lock`; see [../features/log.md](../features/log.md).
 `<store>/.attribution.jsonl` is the ledger of which login each CLI spent and
 when, appended to under `<store>/.attribution.lock`; its format belongs to
-`selvedge::usage::ledger`, and TokenGauge reads it (below).
+`inferfolio::usage::ledger`, and TokenGauge reads it (below).
 `<store>/.proxy-requests.jsonl` (and `.proxy-requests.1.jsonl` once it
 rotates) is the proxy's request log, appended to under
 `<store>/.proxy-requests.lock`; see [../features/proxy.md](../features/proxy.md#the-request-log).
@@ -130,7 +132,7 @@ computed included), and `oauthAccount`'s `seatTier` and
 change to that ADR as well.
 
 TokenGauge also reads `.attribution.jsonl` to give each billed request a
-login. Its lines are declared in selvedge (`usage::ledger`), not here, so
+login. Its lines are declared in Inferfolio (`usage::ledger`), not here, so
 the writer and the reader share one definition: `live` lines (from when a CLI's
 files hold a login) and `run` lines (a Claude session a `remuda run` spent).
 It reads `.proxy-requests.jsonl` the same way (`usage::requests`).

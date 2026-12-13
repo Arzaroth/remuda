@@ -36,7 +36,7 @@ One Claude account can hold a personal plan and a seat on a Team, each its own
 organization with its own tokens, plan and limits, and `oauthAccount` names
 the same `accountUuid` for both. Keying on it filed the second sign-in as the
 first, so the two shared one entry and TokenGauge one meter. The id is
-`<accountUuid>__<organizationUuid>`, derived in selvedge so TokenGauge finds
+`<accountUuid>__<organizationUuid>`, derived in Inferfolio so TokenGauge finds
 the live login the same way. Older sidecars move to it on the next sync, and
 the usage page still names a login by its bare `accountUuid`'s digest, which
 TokenGauge recorded before.
@@ -431,10 +431,10 @@ touching the store, so routing costs nothing where nothing is pinned.
 TokenGauge prices the transcripts, which name no login, and remuda is the one
 that installs logins. So remuda writes down, as it happens, which login each
 CLI's files hold and which Claude session a `remuda run` spent, and TokenGauge
-reads that ledger (`selvedge::usage::ledger`). Nothing is reconstructed from
+reads that ledger (`inferfolio::usage::ledger`). Nothing is reconstructed from
 the switch log after the fact: it misses `remuda run` sessions running beside
 the live login, and logins changed outside remuda. Spend from before the
-ledger is unattributed. The ledger's format lives in selvedge rather than in
+ledger is unattributed. The ledger's format lives in Inferfolio rather than in
 either repository, so its writer and its reader cannot drift. A Claude Code
 hook would have told remuda each session's id too, but it would mean writing
 into Claude Code's settings; `sessions/<pid>.json`, which Claude Code already
@@ -448,7 +448,7 @@ TokenGauge's table, its archive of past prices and its long-context tiers, and
 the two would disagree, as the page and the panel once did over a window
 drawn in the wrong slot. remuda runs the binary rather than reading TokenGauge's
 store, because the store holds tokens and the prices are TokenGauge's to apply;
-the format between them is `selvedge::usage::export`. Requests are the
+the format between them is `inferfolio::usage::export`. Requests are the
 exception: only the proxy saw their outcome, timing and key, so that view is
 remuda's own log, and puts no price on a request.
 

@@ -21,7 +21,7 @@ export const loginsOf = (s: State, id: string): Credential[] => s.credentials.fi
 export const liveOf = (s: State, id: string): Live | undefined => s.live.find((l) => l.provider === id);
 
 // The figures below are the server's (`src/shown.rs`), which adds logins up
-// with `selvedge::plans`, as TokenGauge's panels do; the page only draws them.
+// with `inferfolio::plans`, as TokenGauge's panels do; the page only draws them.
 
 // What a login's card shows, or null when TokenGauge has nothing for its CLI.
 export function shownFor(s: State, c: Credential): Shown | null {

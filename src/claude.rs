@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use selvedge::plans::{Seat, max_plan, team_seat, tier_multiplier};
+use inferfolio::plans::{Seat, max_plan, team_seat, tier_multiplier};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -134,7 +134,7 @@ fn refresh(api: &Api, oauth: &mut Map<String, Value>) -> Result<Option<String>> 
     let t = post_token(api, &body)?;
     apply_tokens(oauth, &t);
     Ok(t.account.map(|a| {
-        selvedge::accounts::claude(&a.uuid, t.organization.as_ref().map(|o| o.uuid.as_str()))
+        inferfolio::accounts::claude(&a.uuid, t.organization.as_ref().map(|o| o.uuid.as_str()))
     }))
 }
 
@@ -459,7 +459,7 @@ fn identity_of(oauth_account: Value) -> Result<Identity> {
             .map(str::to_owned)
     };
     Ok(Identity {
-        account_id: selvedge::accounts::claude(
+        account_id: inferfolio::accounts::claude(
             &field("accountUuid").context("oauthAccount has no accountUuid")?,
             field("organizationUuid").as_deref(),
         ),
@@ -952,7 +952,7 @@ fn account_field<'a>(e: &'a Entry, key: &str) -> Option<&'a str> {
 }
 
 /// The seat a Team login holds, read off its seat tier and every rate-limit
-/// tier it carries (`selvedge::plans::team_seat`). `None` off a Team plan, and
+/// tier it carries (`inferfolio::plans::team_seat`). `None` off a Team plan, and
 /// for a seat tier nothing says the weight of.
 pub fn seat(e: &Entry) -> Option<Seat> {
     if !on_team(e) {
