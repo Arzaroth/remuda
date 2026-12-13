@@ -4,15 +4,19 @@
 
 ### Added
 
-- Usage's Value tab estimates, for each Claude login, how much of the shared
-  weekly allowance $1 at API prices uses on each model, and how the models
-  compare. It reads the hourly spend and quota readings TokenGauge already
-  keeps (0.62 or later), and shows the likely range of a rate too loose to
-  trust.
+- In Usage → Value, **All models** estimates how much of each Claude
+  login's shared weekly allowance $1 at API prices uses on each model.
+  It uses TokenGauge's hourly spend and quota readings (0.62 or later)
+  and shows a range for rough estimates.
+- Choose **Fable only** to see how many API dollars each 1% of the
+  separate Fable limit bought.
 
 ### Fixed
 
-- A usage record with a row of absurd bounds no longer risks an arithmetic
+- Value uses the time Claude confirmed a banked reset, even if the next
+  usage check misses zero. After a Fable reset, the all-model rate measures
+  changes from the first weekly reading so it does not count carryover twice.
+- Extreme timestamps in a usage record no longer risk an arithmetic
   overflow in the Value tab.
 
 ## [0.47.0] - 2026-12-13

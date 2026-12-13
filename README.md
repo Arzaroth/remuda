@@ -322,9 +322,13 @@ CLIs, so it starts from when you install this version.
 Its Value view turns that into what a week of each login bought: API dollars
 per percent of the weekly allowance, week by week, so a plan whose limits were
 raised or cut shows as a step (TokenGauge 0.56 or later, which records each
-week as it closes).
+week as it closes). Choose **Fable only** to measure Fable spend against its
+own limit. When you reset Fable, Value starts that meter at zero. The weekly
+meter retains other models' usage, so Value measures weekly changes from
+the first reading after the reset and shows any spend excluded before it.
+Spend within the hour of a reset is prorated.
 
-For each Claude login, Value also estimates how much of the shared week $1
+For each Claude login, **All models** estimates how much of the shared week $1
 at API prices uses on each model, so you can see whether a dollar of one
 model costs more of the plan than a dollar of another. A model at ×2 uses
 twice as much of the week per dollar as the baseline. It reads the hourly

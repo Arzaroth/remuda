@@ -48,7 +48,10 @@ page as a store change does.
 ## Where it is
 
 `<store>/.log.jsonl`, one JSON object per line, 0600: `at` (ms), `kind`,
-`provider`, `name`, `by`, `ok`, `message`. At 1 MiB it moves to
+`provider`, `name`, `by`, `ok`, `message`. A confirmed Claude reset also keeps
+`reset` with the account digest, grant kind, window keys it clears and any
+weekly and Fable percentages seen just before redemption. Value uses the
+event time to split usage. At 1 MiB it moves to
 `<store>/.log.1.jsonl`, replacing the one there, so the log never holds much
 more than two MiB. Appends and reads take a `flock` on `<store>/.log.lock`
 (0600) of their own, never the store's, since most appends are made under the

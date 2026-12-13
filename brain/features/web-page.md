@@ -241,8 +241,10 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   view when fleet sync keeps one; the
   weeks it recorded as they closed, TokenGauge 0.56 or later, and the one
   still open) with the spend export of the last 400 days by login. A login's
-  week is its first weekly window of the three fixed ones at the time, since a
-  model's own window counts one model and the spend is every model's; a login
+  all-model week is its first weekly window of the three fixed ones at the
+  time. **Fable only** pairs Claude's `claude-weekly-scoped-fable` window
+  (older title `Fable only`) with `claude-fable` and `claude-fable-*` spend.
+  This series has its own comparisons and never sets plan weights. A login
   whose weekly window moved to another slot keeps the weeks that ended before
   the move, and the week the move cut through is not counted, since its
   percent covers the whole of it. A week is matched to the spend by the account
@@ -254,12 +256,19 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   TokenGauge or past its hourly retention) the week covers in part counts in
   proportion, the row still running as spent when the export was made, a
   week reset early ends where the next one opened and says after how many
-  days, and the open week runs to now ("so far"). TokenGauge, not remuda,
-  tells a reset: a figure that went down starts a new instance, whether the
-  reset moved `resetsAt` (Codex) or left it in place (Claude), and in the
-  second case the instance opens at the last sighting of the one before,
-  which the open week reads from the trail's `openedAt`. A reset seen at 0%,
-  or missed until the figure climbed past the old one, leaves one week. Spend no record attributes is shown beside the week, a week
+  days, and the open week runs to now ("so far").
+  For a confirmed reset from the page, Value uses the time in the local
+  [log](log.md) and any readings taken just before redemption. It adjusts
+  the split TokenGauge observed or splits a trail itself if polling missed
+  the drop. Older log events without grant details can only adjust an
+  observed split. A coincident Fable split indicates a Fable reset.
+  Without a matching event, TokenGauge's opening time stands.
+  A fully cleared meter starts at zero. A Fable reset leaves other models'
+  weekly use on the meter. When the first weekly reading is nonzero, Value
+  counts the change from that reading and reports the prorated spend before
+  it separately as `excludedUsd`. Without a retained reading it shows no
+  weekly rate. The history files themselves stay unchanged.
+  Spend no record attributes is shown beside the week, a week
   with unpriced use of its login or from before the usage record starts is
   marked, and a week of a login neither the store nor the attribution ledger
   names has no figure. An unreadable window history says so rather than
@@ -284,7 +293,7 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   comparison with the weeks before and the measured weight read every week.
   A card says how many of its weeks are hidden, and a login left with none
   is named under the cards.
-- **Claude model value** estimates, for each exact model name, the
+- **Claude model value** appears under **All models**. It estimates, for each exact model name, the
   percentage points of the shared week one API dollar uses, and its
   inverse. Within one login and account, the baseline is the model with the
   most matched spend among those rated above zero. Unlike the comparison
@@ -294,7 +303,8 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   TokenGauge rolls hours into days after 35 days. The five-hour and
   model-specific windows stay out.
   - `value::intervals` uses only the recorded account digest, within the
-    export's coverage and before a cap or a drop. An hour boundary needs a
+    export's coverage and before a cap or a drop. It uses each side of
+    a confirmed reset separately and skips hours that cross it. An hour boundary needs a
     reading on it or equal readings either side. An uncertain boundary
     joins adjacent hours. A flat interval with spend counts. Unclaimed,
     unpriced or daily usage rules out the interval it touches, and an hour

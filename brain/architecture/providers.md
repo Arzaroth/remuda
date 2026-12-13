@@ -107,6 +107,9 @@ refresh token into "sign this credential in again".
   `/api/organizations/<organizationUuid>/reset_rate_limits`. Both send Claude
   Code's own user agent, `claude-cli/2.1.304 (external, cli)`, as TokenGauge does: the endpoint
   offers the grants to no other client (`ineligible_reason: "surface"`).
+  `redeem_reset_with_details` returns the selected grant's kind and window
+  keys, account digest and available pre-reset percentages for the log when
+  Claude returns `reset` or `applied`. `redeem_reset` still returns the message.
 - A login builds `oauthAccount` from the profile the way Claude Code does
   (`oauth_account_from_profile`) and maps `organization_type` onto
   `subscriptionType`.
