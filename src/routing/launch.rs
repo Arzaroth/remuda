@@ -192,19 +192,30 @@ mod tests {
 
     #[test]
     fn attached_directories_preserve_bytes_and_equals_signs() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join(OsStr::from_bytes(b"project-\xff"));
-        std::fs::create_dir(&path).unwrap();
+        // Some filesystems reject non-UTF-8 names before the CLI can run.
+        let raw = OsStr::from_bytes(b"project-\xff");
         for flag in ["-C", "-C=", "--cd="] {
             let mut arg = OsString::from(flag);
-            arg.push(&path);
-            assert_eq!(
-                directory("codex", &[arg]).unwrap().0,
-                path.canonicalize().unwrap()
-            );
+            arg.push(raw);
+            assert_eq!(attached(arg.as_bytes()), Some(PathBuf::from(raw)));
         }
         for arg in ["--cd==work", "-C==work"] {
             assert_eq!(attached(arg.as_bytes()), Some(PathBuf::from("=work")));
+        }
+    }
+
+    #[test]
+    fn attached_directories_resolve_to_the_same_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("project = work");
+        std::fs::create_dir(&path).unwrap();
+        let expected = path.canonicalize().unwrap();
+        for flag in ["-C", "-C=", "--cd="] {
+            let mut arg = OsString::from(flag);
+            arg.push(&path);
+            let (dir, rest) = directory("codex", &[arg, "exec".into()]).unwrap();
+            assert_eq!(dir, expected);
+            assert_eq!(rest, ["exec"]);
         }
     }
 
