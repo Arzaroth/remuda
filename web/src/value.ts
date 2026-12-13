@@ -73,54 +73,73 @@ export function rate(weeks: Week[], last = 4): number | null {
 
 const dot = (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0);
 
-// Remove the part of a model's spend explained by the other models. This
-// gives its own least-squares slope even if two *other* models always run
-// together. A fixed mix leaves neither of those two a slope of its own.
-function independent(target: number[], columns: number[][]): number[] {
+const against = (basis: number[][], column: number[]) =>
+  basis.reduce((v, q) => {
+    const along = dot(q, v);
+    return v.map((x, i) => x - along * q[i]);
+  }, column);
+
+function orthonormal(columns: number[][]): number[][] {
   const basis: number[][] = [];
-  const residual = (column: number[]) => {
-    let v = column;
-    for (const q of basis) {
-      const along = dot(q, v);
-      v = v.map((x, i) => x - along * q[i]);
-    }
-    return v;
-  };
   for (const column of columns) {
-    if (column === target) continue;
-    const v = residual(column);
+    const v = against(basis, column);
     const length = Math.sqrt(dot(v, v));
     if (length > 1e-10 * Math.sqrt(dot(column, column))) basis.push(v.map((x) => x / length));
   }
-  return residual(target);
+  return basis;
 }
 
-// Fit weekly percentage points per API dollar for one login's visible
-// weeks. Weight each interval's rate by spend, so a single-model fit is
-// sum(points) / sum(dollars), including the intervals that stayed flat.
-export function modelRates(weeks: Week[]) {
-  const intervals = weeks.flatMap((w) => w.intervals ?? []);
-  if (!intervals.length) return [];
-  const models = [...new Set(intervals.flatMap((i) => Object.keys(i.usd)))];
-  const totals = intervals.map((i) => Object.values(i.usd).reduce((a, b) => a + b, 0));
+export type ModelRate = {
+  model: string;
+  usd: number;
+  count: number;
+  /** Percentage points of the week per API dollar; `null` when the readings cannot tell. */
+  perDollar: number | null;
+  /** Its standard error; `null` with too few intervals to measure the scatter. */
+  error: number | null;
+};
+
+const POINTS = 2;
+const SPARE = 3;
+
+export function modelRates(weeks: Week[]): ModelRate[] {
+  const spent = (i: Interval) => Object.values(i.usd).reduce((a, b) => a + b, 0);
+  const intervals = weeks.flatMap((w) => w.intervals ?? []).filter((i) => spent(i) > 0);
+  const totals = intervals.map(spent);
+  const average = intervals.reduce((n, i) => n + i.used, 0) / totals.reduce((a, b) => a + b, 0);
+  const samples = [...new Set(intervals.flatMap((i) => Object.keys(i.usd)))].map((model) => {
+    const matches = intervals.filter((i) => i.usd[model] > 0);
+    return { model, usd: matches.reduce((n, i) => n + i.usd[model], 0), count: matches.length };
+  });
+  // A column's size does not limit what it takes from the others in a fit:
+  // one worth less than the readings resolve stays out, or a few cents of
+  // one model would decide the rate of the model beside it.
+  const fitted = samples.filter((s) => s.usd * average >= POINTS);
   const roots = totals.map(Math.sqrt);
   const points = intervals.map((i, j) => i.used / roots[j]);
-  const columns = models.map((m) => intervals.map((i, j) => (i.usd[m] ?? 0) / roots[j]));
-  const average = intervals.reduce((n, i) => n + i.used, 0) / totals.reduce((a, b) => a + b, 0);
-  return models.map((model, index) => {
-    const matches = intervals.filter((i) => i.usd[model] > 0);
-    const usd = matches.reduce((n, i) => n + i.usd[model], 0);
-    const sample = { model, usd, count: matches.length };
-    if (matches.length < 2 || usd * average < 2) return { ...sample, perDollar: null };
-    const v = independent(columns[index], columns);
-    const dollars = dot(v, v);
-    const used = dot(v, points);
-    // Whole-percent readings cannot resolve a tiny residual. Require two
-    // intervals and enough independent spend for at least two points at
-    // both the pooled and fitted rates.
-    const enough = dollars * average >= 2 && used >= 2;
-    return { ...sample, perDollar: enough ? used / dollars : null };
-  }).sort((a, b) => b.usd - a.usd);
+  const columns = fitted.map((s) => intervals.map((i, j) => (i.usd[s.model] ?? 0) / roots[j]));
+  const all = orthonormal(columns);
+  const left = against(all, points);
+  const spare = intervals.length - all.length;
+  const scatter = spare > 0 ? dot(left, left) / spare : 0;
+  return samples
+    .map((s) => {
+      const index = fitted.indexOf(s);
+      const none = { ...s, perDollar: null, error: null };
+      if (index < 0 || s.count < 2) return none;
+      const own = against(orthonormal(columns.filter((_, k) => k !== index)), columns[index]);
+      const dollars = dot(own, own);
+      if (dollars * average < POINTS) return none;
+      // Each reading is a whole percent: a difference of two is off by up
+      // to one point, a variance of 1/6.
+      const rounding = own.reduce((n, x, j) => n + (x * x) / totals[j], 0) / 6;
+      return {
+        ...s,
+        perDollar: Math.max(0, dot(own, points) / dollars),
+        error: spare >= SPARE ? Math.sqrt(Math.max(scatter * dollars, rounding)) / dollars : null,
+      };
+    })
+    .sort((a, b) => b.usd - a.usd);
 }
 
 export type Weight = { advertised: number; measured: number };
