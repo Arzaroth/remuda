@@ -9,6 +9,9 @@
 ## Layout
 
 ```
+<store>/.routing-enabled          opt-in marker retained if the rules directory is lost
+<store>/.routing/rules.json       local permissions and mappings, never exported
+<store>/.shims/{claude,codex}     optional links to remuda
 <store>/.lock
 <store>/claude/<name>.json        {"claudeAiOauth": {...}}, the login only
 <store>/claude/<name>.meta.json
@@ -136,6 +139,19 @@ login. Its lines are declared in Inferfolio (`usage::ledger`), not here, so
 the writer and the reader share one definition: `live` lines (from when a CLI's
 files hold a login) and `run` lines (a Claude session a `remuda run` spent).
 It reads `.proxy-requests.jsonl` the same way (`usage::requests`).
+
+## Routing
+
+The [routing editor](../features/routing.md) writes private JSON atomically
+under the store lock. The version is the SHA-256 digest of the compact JSON
+rules. It prevents stale saves and detects accidental edits, including a
+missing mapping in an otherwise valid document. The version and rules are
+written together. Edit through the page and restore a damaged file from a
+trusted backup.
+A remaining marker or rules directory with missing rules makes a launch
+fail closed. The trust boundary is the local store. Replacing the whole
+store or pointing Remuda at a different one also changes the policies.
+The credential and sidecar formats read by TokenGauge are unchanged.
 
 ## Sources
 

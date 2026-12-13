@@ -7,6 +7,12 @@ shell-init` makes typing `claude` or `codex` there start the pinned one.
 
 ## What a run starts
 
+[Project routing](routing.md) runs first when configured. Managed launches
+check explicit and pinned logins against every matching policy and always
+use an isolated directory. If the login is globally active, only its access
+token goes into the session and the global CLI keeps renewal. The table
+below describes unmanaged launches.
+
 `remuda run <target> [-- args]`, where the target is one of:
 
 | Target | Starts |

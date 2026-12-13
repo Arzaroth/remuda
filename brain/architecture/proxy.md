@@ -23,7 +23,7 @@ It runs at start, after every `/api/proxy/settings`, and from `serve::watch`
 whenever the store's files change, so a hand edit takes effect within seconds.
 A file that cannot be read leaves the listener as it was and shows as the
 card's error, without its content (serde's message would quote a key). The listener sees the app through the `proxy::Backend` trait
-(`authenticate`, providers, `whose` login a credential is, `record` for the request
+(`authorize`, `select`, providers, `whose` login a credential is, `record` for the request
 log), which tests implement on their own.
 
 ## The listener (`listen.rs`)
@@ -86,9 +86,30 @@ again. It asks only while the proxy is on with `lan`. The places are
 `Places::etc`, `Places::search`, `Places::route` and `Places::lan_address`:
 a temporary directory, none, a missing file and no address in tests.
 
+## Scoped keys (`scoped.rs`)
+
+`settings::File` keeps scoped credentials in `scopedKeys` alongside the
+legacy `keys` array. Old readers see only unrestricted keys. Rewriting
+settings with an old binary can drop scoped keys. The authenticated page
+gets the combined list. Both kinds stay out of exports.
+
+The library calls `Backend::authorize` before reading the body. Its
+default maps the original `authenticate` result to unrestricted access.
+Remuda supplies a key ID and an optional alias. With an alias, the library
+restricts model listings and refuses other model names. It calls
+`Backend::select` for each attempt, which defaults to refusal.
+
+[Remuda's selector](../../src/proxy/scoped.rs) rechecks the key,
+[policy intersection](../features/routing.md#scoped-requests), quota,
+leases and credential identity under the store lock. It returns one
+target and a feedback callback for cooldowns and review preferences.
+Each attempt starts from the original client body and records its own
+trace. Only a temporary refusal before output can advance to another
+configured target. The proxy library never opens the credential store.
+
 ## Forwarding (`forward.rs`, `route.rs`)
 
-`route::route` turns the model into a provider and the model name to send.
+For unrestricted keys, `route::route` turns the model into a provider and the model name to send.
 `forward` then takes the provider's live login (`Provider::live`), refuses an
 expired one, and asks the provider for its side of the request through three
 `Provider` methods:

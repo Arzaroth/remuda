@@ -8,7 +8,7 @@ sessions. It builds without the web page, command parser or inference proxy.
 
 ```toml
 [dependencies]
-remuda-core = { git = "https://github.com/Arzaroth/remuda", tag = "v0.46.0" }
+remuda-core = { git = "https://github.com/Arzaroth/remuda", tag = "v0.47.0" }
 ```
 
 This example lists the verified names in a stored snapshot. It does not open a
@@ -53,3 +53,17 @@ secrets, including when logging errors or debug output.
 
 Run `cargo test --locked -p remuda-core` from the workspace root. The
 `test-support` feature supplies fixtures to Remuda's own tests.
+
+## Managed sessions in the workspace
+
+Call `session::start_managed` under the store lock after the application
+has decided which login to allow. Core synchronizes the live login,
+checks the selected identity and returns an isolated session even for
+the active account. Check `Lease::access_only()` to tell the caller when
+the global CLI retains renewal and the session ends at token expiry.
+Release the store lock while the process runs. Use `Lease::started` to
+register the child and `session::leave` under the lock when it exits.
+
+`Entry::has_verified_identity` checks the stored metadata and digest.
+`Entry::confirm_identity` compares the actual credential with that
+identity through its provider. These APIs are available from v0.47.0.

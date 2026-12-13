@@ -4,8 +4,8 @@ The `remuda` binary connects two independent libraries. [remuda-core](../../crat
 owns login storage and changes to live credentials. [remuda-proxy](../../crates/remuda-proxy/README.md)
 forwards requests using the read-only interface its host provides.
 [Remuda's adapters](../../src/proxy/providers.rs) choose formats, endpoints and
-headers. Neither library depends on the other. The CLI, web page, scheduling
-and service management stay in the application.
+headers. Neither library depends on the other. The CLI, web page, scheduling,
+project permissions and service management stay in the application.
 
 Every command reads the CLI's
 files, the store, or both, does its work under the store lock, and exits.
@@ -35,6 +35,8 @@ running.
 | `pidstart.rs` | When a process started, from `/proc` or `proc_pidinfo` |
 | `doctor.rs` | The vitals `remuda doctor` prints and the page's Status shows |
 | `http.rs` | The page's HTTP listener: bounded reads, checks before bodies, a connection limit, the event stream |
+| `src/routing/` | Project discovery, identity grants, quota ranking and launch checks shared by the page, CLI and scoped proxy |
+| `src/shims.rs` | Optional PATH links and lookup of the real CLI beyond dispatchers |
 | `src/proxy/` | Remuda's provider adapter, settings, client keys and firewall controls |
 | `crates/remuda-proxy/` | The listener, model routing, translation, forwarding and usage callbacks |
 | `oauth.rs` | The HTTP client and token requests both providers share |
@@ -54,6 +56,11 @@ running.
 | `project.rs` | The selvedge project declaration and the release-contract tests |
 
 ## How a command flows
+
+[Routing](../features/routing.md) has two earlier entry points. A preview
+reads the inputs without syncing or launching. A managed run selects under
+the store lock before it syncs and verifies the session login. For ordinary
+store commands the sequence is as follows.
 
 1. `main` builds `Claude` and `Codex` and resolves the name (`commands::resolve`)
    or the `-p` flag (`commands::find`) to one provider.

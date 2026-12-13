@@ -5,6 +5,11 @@ or Anthropic client can point at, answered by whichever CLI login the model
 name picks. It is off until it is switched on, from the page's API proxy card
 or by setting `enabled` in its settings file.
 
+[Routing](routing.md#scoped-requests) can issue a key limited to one alias
+and policy. The active-login and model selection rules below apply to
+unrestricted keys. Scoped requests use the intersection of key and alias
+permissions without switching the global login.
+
 ## What a client sets
 
 | Protocol | Base URL | Key sent as |
@@ -33,7 +38,7 @@ names the provider outright and is taken off before the request goes on, which
 is the only way to reach opencode Go, whose models carry other makers' names
 (`opencode/glm-4.6`). Cursor's API is not one the proxy speaks.
 
-The request spends that provider's active login, the one `remuda use` made
+An unrestricted request spends that provider's active login, the one `remuda use` made
 live, read again on every request, so a switch switches the proxy too. The
 proxy never refreshes it ([decisions](../decisions.md)): an expired access
 token answers 401 and says to run the CLI once or switch, until `refresh`

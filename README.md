@@ -128,6 +128,8 @@ take `-p <cli>`: `claude` (the default), `codex`, `copilot`, `cursor`,
 | `remuda restore [file] [--force] [--no-sign-in] [--paste\|--no-paste]` | Set this machine up from what `export` sent, then sign in again the logins that cannot be copied |
 | `remuda signout <cli>` | Sign the CLI out, keeping its login in the store, so remuda can refresh and sign in again every login |
 | `remuda run <name> [-- args]` | Start Claude Code or Codex on a stored login for this session only, without switching; `remuda claude <name>` is the same |
+| `remuda route <cli> [path] [--repository host/owner/repo] [--login name]` | Explain a project decision without launching or refreshing |
+| `remuda shims [--remove]` | Create or remove private Claude and Codex links and print their directory |
 | `remuda pin [name] [--remove <cli>] [--allow]` | Pin a login to this directory in `.remuda.toml`, show the pins in force, or trust a `.remuda.toml` as it is |
 | `remuda shell-init <shell>` | Print functions that start `claude` and `codex` on the login pinned where they run |
 | `remuda env <name>` | Print the `export` line that selects a stored API key in a shell |
@@ -211,6 +213,41 @@ of a provider the new machine's remuda does not know is skipped without being
 set aside there, so keep the set-aside file `--move` printed here until that
 login works over there.
 
+## Keep work and personal accounts apart
+
+Open **Routing** on the local page. Create a group of work accounts, allow
+it in a policy, then map your work directory tree to that policy. Add a Git
+namespace or exact repository for clones elsewhere. Preview a path before
+saving. The first save turns routing on for `remuda run` and its shorthands.
+By default unmatched launches are refused. With no saved rules, launches
+keep their previous behavior.
+
+```sh
+remuda route claude ~/src/work/widget
+remuda route codex --repository github.com/example/widget
+remuda run codex -- -C ~/src/work/widget
+```
+
+All matching policies must permit the same account. A pin or explicit
+login can narrow the choice. Renaming a login keeps its grant, replacing
+it with a different account does not. New policies require fresh TokenGauge
+figures. A policy can also use auto mode's schedules and ceilings without
+enabling global switches. If every allowed login is full, the launch stops.
+
+To intercept ordinary `claude` and `codex` commands, put the directory
+printed by `remuda shims` first on PATH. Remove those links with
+`remuda shims --remove`. Neither edits your shell or Omarchy dispatchers.
+Once routing is configured, intercepted launches skip Omarchy's account
+dispatcher so nested commands still reach the shim. Keep the real CLI on
+PATH. Only intercepted launches are covered. Keep a directory rule for sensitive
+work since repository remotes can change. Managed launches start a new
+session and reject resume and known authentication overrides. When the
+global login is selected, the session gets an isolated access token.
+Close it and relaunch at expiry.
+
+See [Routing](brain/features/routing.md) for exceptions, worktrees,
+pin migration, supported options and the limits of isolation.
+
 ## A login per session, and per repository
 
 `remuda run work` starts Claude Code on `work` without switching what every
@@ -235,7 +272,7 @@ eval "$(remuda shell-init zsh)"             # in ~/.zshrc
 claude                                      # Claude Code on work, here only
 ```
 
-Elsewhere, `claude` runs as it always did. A `.remuda.toml` that `remuda pin`
+Outside managed projects and pins, `claude` runs as it always did. A `.remuda.toml` that `remuda pin`
 did not write, one that came with a clone say, is ignored until `remuda pin
 --allow` trusts it.
 
@@ -394,7 +431,15 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_API_KEY=rmd-... claude
 The page's Shell field copies the matching `export` lines for the protocol
 and key it shows.
 
-The model name picks the CLI whose login answers (`claude-*` Claude Code,
+For a client such as Open Code Review, use **Routing → API aliases** to
+save a stable name like `ocr`, a policy and an ordered list of explicit
+`provider/model` targets. Issue a scoped key with its own policy. The client
+can request only that alias. Both policies must allow the account on every
+attempt. Only a 429 or 503 before output permits retry on a later target.
+Check [provider permissions and review checkpoints](brain/features/routing.md#open-code-review-and-remaining-limits)
+before deploying. Keep secrets away from untrusted PR code.
+
+With an unrestricted key, the model name picks the CLI whose login answers (`claude-*` Claude Code,
 `gpt-*` Codex, `grok-*`, `kimi-*`, `glm-*`, or `provider/model`, which opencode
 Go needs), and the request spends that CLI's active login: `remuda use`
 switches the proxy too. The proxy never refreshes that login, so once its
@@ -501,6 +546,9 @@ copilot/<name>.json       {"key": ...}, a GitHub token
                           CLI's login, for the refresh timer
 .runs/<cli>/<name>/       a `remuda run` session's directory, until its
                           tokens are back in the store
+.routing/rules.json       local project policies, account groups and aliases
+.routing-enabled          remembers that the rules are required
+.shims/                   optional private Claude and Codex links
 .pins.json                the .remuda.toml files allowed, with their digests
 .log.jsonl                what remuda did, one event per line, for
                           `remuda log` and the page's Log; it moves to

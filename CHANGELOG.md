@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- Routing on the local page lets you restrict new Claude Code and Codex
+  sessions by directory or Git remote. Group accounts across providers,
+  preview a decision in the page or with `remuda route`, and opt into
+  PATH shims with `remuda shims`. A managed session keeps its login across
+  global switches, even when it started on the active account.
+- Scoped proxy keys accept one model alias and select only accounts allowed
+  by both the key and the alias. Ordered fallback can handle a temporary
+  upstream refusal before any output.
+
+### Changed
+
+- Switching between Simple and Advanced in auto mode keeps all rules.
+  Resetting the advanced settings is a separate, confirmed action.
+- The API proxy shows each key's scope. Creating a scoped key selects it
+  for copying. Removing it clears the selection.
+
 ## [0.46.0] - 2026-12-13
 
 ### Added

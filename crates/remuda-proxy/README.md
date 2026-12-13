@@ -13,7 +13,7 @@ To use the crate from a tagged release, add the following dependency.
 
 ```toml
 [dependencies]
-remuda-proxy = { git = "https://github.com/Arzaroth/remuda", tag = "v0.46.0" }
+remuda-proxy = { git = "https://github.com/Arzaroth/remuda", tag = "v0.47.0" }
 ```
 
 The optional `claude` feature exposes the Claude Code inference adapter.
@@ -42,3 +42,19 @@ Remuda opts in. Standard Messages translation works with the feature off.
 The [independent host test](tests/host.rs) shows the complete setup using a
 mock endpoint and a synthetic login. Remuda's own [adapter](../../src/proxy/mod.rs)
 connects these interfaces to the application's existing providers.
+
+## Scoped access in the workspace
+
+Existing hosts can continue implementing `Backend::authenticate` to return
+a key ID. To restrict a client to an alias, implement `Backend::authorize`
+and return an `Access` with that alias. The listener then calls
+`Backend::select` before each upstream attempt. The default refuses
+scoped requests, even if a live login is available.
+
+Recheck the client's permission on every selection. Return a `Selection`
+with the provider, actual model, login, journal identity and a feedback
+callback. Release any store lock before returning. A 429 or 503 before
+output can trigger another selection, up to 16 different targets per
+request. The host sees the earlier targets in `RouteRequest::attempted`.
+The [host tests](tests/host.rs) exercise both interfaces, including
+revocation between attempts. These APIs are available from v0.47.0.

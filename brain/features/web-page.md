@@ -2,7 +2,7 @@
 
 `remuda serve` opens a page with a sidebar of places and one page for each,
 picked by the address's hash (`#/`, `#/cli/<id>`, `#/cli/<id>/automation`,
-`#/usage`, `#/usage/requests`, `#/quota`, `#/quota/<id>`, `#/proxy`, `#/status`; `route.ts`), so the
+`#/usage`, `#/usage/requests`, `#/quota`, `#/quota/<id>`, `#/routing`, `#/proxy`, `#/status`; `hash.ts`), so the
 browser's back button and a
 bookmark work. The token, which also travels in the hash, is read only from
 a hash that does not start with `#/`.
@@ -10,7 +10,7 @@ a hash that does not start with `#/`.
 The sidebar lists, top to bottom: Overview; one link per CLI in use, with
 its icon, the login in use (or "signed out"), the share used of that login's
 own window closest to full (a model's own limit only when it has no other)
-over a small meter, the figure its card shows, and an "auto" tag when auto mode is on; Usage; Quota; the
+over a small meter, the figure its card shows, and an "auto" tag when auto mode is on; Usage; Quota; [Routing](routing.md); the
 API proxy, with an on/off dot; Status, with a dot that turns amber when a
 vital is a warning and red when one is bad (`healthTone`,
 [doctor.md](doctor.md)); Versions, with a blue dot while remuda or TokenGauge
@@ -389,10 +389,11 @@ its switch and two views, remembered per CLI in `localStorage`
 
 The card opens on Simple unless the config holds what only Advanced shows
 (`advancedOnly`): a rule, a fallback, `balance`, or a login whose two
-ceilings differ where both apply. Asking for Simple then names what it would
-drop, and a second click drops it (`simplify`), two ceilings becoming the
-lower one, or the long one for a login with one window; Save or Revert
-still decides.
+ceilings differ where both apply. Changing views keeps those settings and lists what
+is still in effect. Reset advanced settings requires a second click in
+Advanced. Only this action calls `simplify`, combining split ceilings.
+Save or Revert still decides. The same editor appears under Routing's
+Global auto mode tab.
 
 Beside it, a card of the logins kept warm ([keep-warm.md](keep-warm.md)),
 apart from auto mode since it runs whether auto mode is on or off, which

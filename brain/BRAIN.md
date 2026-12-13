@@ -31,6 +31,7 @@ shared.
 | Why would a stored login stop working? | [features/refresh.md](features/refresh.md), [decisions.md](decisions.md) |
 | Where are credentials kept, and in what shape? | [architecture/store.md](architecture/store.md) |
 | Where are remuda's settings, and how does the page edit them? | [architecture/config.md](architecture/config.md) |
+| Which accounts may run this project or answer a scoped request? | [features/routing.md](features/routing.md) |
 | Why did auto mode switch, or not? | [features/auto-mode.md](features/auto-mode.md) |
 | Why was a login pinged, or not? | [features/keep-warm.md](features/keep-warm.md) |
 | How long will a CLI's logins last at this pace? | [features/web-page.md](features/web-page.md#quota) |
@@ -62,6 +63,7 @@ shared.
 | Setting up another machine | [features/another-machine.md](features/another-machine.md) |
 | Token refresh | [features/refresh.md](features/refresh.md) |
 | Names and labels | [features/names-and-labels.md](features/names-and-labels.md) |
+| Routing | [features/routing.md](features/routing.md) |
 | Auto mode | [features/auto-mode.md](features/auto-mode.md) |
 | Keep-warm | [features/keep-warm.md](features/keep-warm.md) |
 | The local page | [features/web-page.md](features/web-page.md) |

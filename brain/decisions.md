@@ -13,7 +13,7 @@ on the store stops following it.
 
 A CLI rotates the refresh token of the account it is signed into. The copy in
 the store then holds a refresh token the server has already spent, and
-switching back to it would fail. So every command first copies the live tokens
+switching back to it would fail. So commands that use credentials first copy the live tokens
 into the credential they belong to ([ops.rs](../crates/remuda-core/src/ops.rs) `sync_live`).
 
 ## Match by token, then by who the tokens say they are
@@ -317,9 +317,26 @@ tokens into the new file (codex-cli 0.162.1,
 `codex-rs/login/src/auth/manager.rs`). So auto mode switches Codex only while
 no `codex` process runs.
 
-## The proxy spends the active login and never refreshes it
+## Project permissions precede selection
 
-A request through the proxy uses the login `remuda use` made live, read again
+[Routing](features/routing.md) grants account identities because login
+names can be reused. Directory and remote matches intersect so a fork or a
+nested checkout cannot cancel a work tree's restriction. Forced auto mode
+fallback would bypass the grant or the ceiling, so managed decisions stop
+when the eligible set runs out. An active login still needs an isolated
+session because global switching could otherwise change a running project.
+Only the global CLI can renew that login. This limits the isolated session
+to the access token's lifetime.
+
+A PATH shim sees a launch directory. An API request has no trustworthy
+working directory. A scoped key therefore represents the client and
+constrains every alias target. A client-supplied project header has no
+authority. Only a temporary upstream refusal before output permits fallback
+because a transport failure can follow a billable generation.
+
+## Unrestricted proxy keys spend the active login without refreshing it
+
+An unrestricted request through the proxy uses the login `remuda use` made live, read again
 on every request, so switching a CLI switches its clients too and there is no
 second "active" login to keep in step. Refreshing it is the CLI's job, as
 everywhere else in remuda ("Refresh the active credential only once it has

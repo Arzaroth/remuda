@@ -7,6 +7,13 @@ directory name in the store and the prefix in `provider/name`.
 **Credential**: one stored login: a credentials file and its sidecar, under a
 name. Called an *entry* in the code (`store::Entry`).
 
+**Routing policy** grants access to specific verified accounts, individually
+or through groups. The [routing resolver](features/routing.md) intersects
+all applicable policies before using quota figures to choose a login.
+
+**Model alias** gives a scoped proxy client one stable name for an ordered
+list of provider and model pairs. The key and the alias each impose a policy.
+
 **Live login**: what the CLI is signed into right now, read from the CLI's own
 files (`Provider::live`). It is not stored until someone imports it.
 
