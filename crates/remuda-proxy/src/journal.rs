@@ -102,7 +102,7 @@ fn millis(d: Duration) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proxy::translate::Usage;
+    use crate::translate::Usage;
 
     fn trace() -> Trace {
         let mut t = Trace::new(1, Instant::now(), Some("k".into()), Format::Chat);

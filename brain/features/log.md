@@ -64,5 +64,5 @@ store, so the log never starts one.
 - [src/ops.rs](../../src/ops.rs) `switch_when`, `refresh_saved`
 - [src/commands.rs](../../src/commands.rs) `log`, `refresh`, `import`, `save_login`, `rename`, `remove`
 - [src/serve.rs](../../src/serve.rs) `auto_round`, `warm_round`, `spent`, `/api/log`
-- [src/proxy/forward.rs](../../src/proxy/forward.rs) `pick`
+- [crates/remuda-proxy/src/forward.rs](../../crates/remuda-proxy/src/forward.rs) `pick`
 - [web/src/components/Log.tsx](../../web/src/components/Log.tsx), [web/src/log.ts](../../web/src/log.ts)

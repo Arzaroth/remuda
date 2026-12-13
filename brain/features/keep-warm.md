@@ -80,7 +80,7 @@ error changes.
 ## Sources
 
 - [src/warm.rs](../../src/warm.rs)
-- [src/proxy/ping.rs](../../src/proxy/ping.rs)
+- [crates/remuda-proxy/src/ping.rs](../../crates/remuda-proxy/src/ping.rs)
 - [src/serve.rs](../../src/serve.rs) `warm_round`
 - [src/config.rs](../../src/config.rs) `warm`
 - [web/src/components/AutoMode.tsx](../../web/src/components/AutoMode.tsx), [web/src/warm.ts](../../web/src/warm.ts)

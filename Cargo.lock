@@ -2126,6 +2126,7 @@ dependencies = [
  "jiff",
  "libc",
  "mockito",
+ "remuda-proxy",
  "reqwest",
  "rusqlite",
  "selvedge",
@@ -2135,6 +2136,18 @@ dependencies = [
  "socket2",
  "tempfile",
  "toml_edit",
+]
+
+[[package]]
+name = "remuda-proxy"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "inferfolio",
+ "mockito",
+ "reqwest",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

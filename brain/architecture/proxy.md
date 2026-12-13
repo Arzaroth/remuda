@@ -1,22 +1,28 @@
 # The proxy
 
-The proxy ([src/proxy/](../../src/proxy/)) is a second listener in the
-`remuda serve` process, beside the page's own ([web.md](web.md)), and shares
-nothing with it but the providers and a few pieces of `http.rs` (`read_head`,
-`Slot`).
+The [remuda-proxy library](../../crates/remuda-proxy/README.md) runs a second
+listener in the `remuda serve` process beside the [page](web.md). Both
+listeners use HTTP primitives from `remuda_proxy::http`. The library builds
+without the page, the application or its credential store.
 
-## Control (`mod.rs`)
+Remuda implements the library's read-only `Provider` interface for its own
+provider objects in [the adapter](../../src/proxy/mod.rs). The application
+keeps sign-in, refresh, switching, client keys, firewall settings and log
+storage. The optional `claude` feature supplies Claude Code inference request
+handling. Remuda enables it explicitly.
+
+## Control (`lib.rs`)
 
 `App` holds a `proxy::Control` and a weak reference to itself, set by
 `App::start` once `main` has put it in an `Arc`. `App::apply_proxy` reads
-`<store>/.proxy.json` and hands it to `Control::apply`, which starts, moves or
+`<store>/.proxy.json` and passes the binding to `Control::apply`, which starts, moves or
 stops the listener to match `enabled`, `port` and `lan`; a port it cannot bind is kept
 as the error the page shows, and `/api/proxy/settings` answers it as an error.
 It runs at start, after every `/api/proxy/settings`, and from `serve::watch`
 whenever the store's files change, so a hand edit takes effect within seconds.
 A file that cannot be read leaves the listener as it was and shows as the
 card's error, without its content (serde's message would quote a key). The listener sees the app through the `proxy::Backend` trait
-(settings, providers, `whose` login a credential is, `record` for the request
+(`authenticate`, providers, `whose` login a credential is, `record` for the request
 log), which tests implement on their own.
 
 ## The listener (`listen.rs`)
@@ -38,7 +44,7 @@ runs on its own thread.
    with 30 s allowed between reads and 5 minutes in all, and must be a JSON
    object.
 
-Refusals go out through the page's `close_with` and `write_head`, so a client
+Refusals go out through the shared `close_with` and `write_head`, so a client
 still sending a body reads the refusal rather than a reset. A client that
 stops reading the answer is dropped after a minute of blocked writes.
 
@@ -234,11 +240,15 @@ counts as the 5-minute kind.
 ## Sources
 
 - [src/proxy/mod.rs](../../src/proxy/mod.rs)
-- [src/proxy/journal.rs](../../src/proxy/journal.rs)
-- [src/proxy/listen.rs](../../src/proxy/listen.rs)
-- [src/proxy/forward.rs](../../src/proxy/forward.rs)
-- [src/proxy/route.rs](../../src/proxy/route.rs)
+- [Library and backend](../../crates/remuda-proxy/src/lib.rs)
+- [Provider interface](../../crates/remuda-proxy/src/provider.rs)
+- [Claude inference adapter](../../crates/remuda-proxy/src/claude.rs)
+- [HTTP primitives](../../crates/remuda-proxy/src/http.rs)
+- [crates/remuda-proxy/src/journal.rs](../../crates/remuda-proxy/src/journal.rs)
+- [crates/remuda-proxy/src/listen.rs](../../crates/remuda-proxy/src/listen.rs)
+- [crates/remuda-proxy/src/forward.rs](../../crates/remuda-proxy/src/forward.rs)
+- [crates/remuda-proxy/src/route.rs](../../crates/remuda-proxy/src/route.rs)
 - [src/proxy/settings.rs](../../src/proxy/settings.rs)
 - [src/proxy/firewall.rs](../../src/proxy/firewall.rs)
-- [src/proxy/translate/](../../src/proxy/translate/)
+- [crates/remuda-proxy/src/translate/](../../crates/remuda-proxy/src/translate/)
 - [src/provider.rs](../../src/provider.rs)

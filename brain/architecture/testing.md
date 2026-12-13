@@ -1,6 +1,11 @@
 # Testing
 
-`cargo test` runs the unit tests, `tests/cli.rs`, `tests/install.rs`,
+`cargo test --locked -p remuda-proxy` runs the standalone library tests with
+the Claude Code adapter disabled. Its [host test](../../crates/remuda-proxy/tests/host.rs)
+uses a local mock and checks key rejection, forwarding, logging and port reuse.
+
+`cargo test` covers both workspace members with Remuda's features enabled.
+It runs the unit tests, `tests/cli.rs`, `tests/install.rs`,
 `tests/packaging.rs` and `tests/brands.rs`. Nothing reaches the network or touches the developer's
 own logins.
 

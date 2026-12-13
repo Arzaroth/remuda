@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 
 use super::Backend;
 use super::forward;
+use crate::http::Response;
 use crate::http::{Head, LINGER, Slot, close_with, read_head, write_head};
 use crate::provider::Format;
-use crate::serve::Response;
 
 /// Requests carry whole conversations, attachments included.
 const MAX_BODY: usize = 32 * 1024 * 1024;
@@ -32,20 +32,22 @@ pub struct Running {
     pub addr: SocketAddr,
     stop: Arc<AtomicBool>,
     accepting: Option<JoinHandle<()>>,
+    pub backend: Weak<dyn Send + Sync>,
 }
 
-impl Running {
-    /// Stops accepting and frees the port. Requests already being answered
-    /// run to their end.
-    pub fn stop(mut self) {
+impl Drop for Running {
+    // Release the listening socket before a replacement binds the same port.
+    fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(t) = self.accepting.take() {
+        if let Some(t) = self.accepting.take()
+            && t.thread().id() != std::thread::current().id()
+        {
             let _ = t.join();
         }
     }
 }
 
-pub fn start(backend: Weak<dyn Backend>, port: u16, lan: bool) -> Result<Running> {
+pub fn start<B: Backend + 'static>(backend: Weak<B>, port: u16, lan: bool) -> Result<Running> {
     let host = if lan {
         Ipv4Addr::UNSPECIFIED
     } else {
@@ -57,6 +59,7 @@ pub fn start(backend: Weak<dyn Backend>, port: u16, lan: bool) -> Result<Running
     listener.set_nonblocking(true)?;
     let stop = Arc::new(AtomicBool::new(false));
     let stopping = Arc::clone(&stop);
+    let owner = backend.clone();
     let accepting = std::thread::Builder::new()
         .name("remuda-proxy".into())
         .spawn(move || accept(listener, backend, &stopping))?;
@@ -64,12 +67,13 @@ pub fn start(backend: Weak<dyn Backend>, port: u16, lan: bool) -> Result<Running
         addr,
         stop,
         accepting: Some(accepting),
+        backend: owner,
     })
 }
 
-fn accept(listener: TcpListener, backend: Weak<dyn Backend>, stop: &AtomicBool) {
+fn accept<B: Backend + 'static>(listener: TcpListener, backend: Weak<B>, stop: &AtomicBool) {
     let busy = Arc::new(AtomicUsize::new(0));
-    while !stop.load(Ordering::SeqCst) {
+    while !stop.load(Ordering::SeqCst) && backend.strong_count() > 0 {
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
             Err(_) => {
@@ -152,25 +156,17 @@ fn presented(head: &Head) -> Option<&str> {
         .map(str::trim)
 }
 
-fn answer(backend: &dyn Backend, mut stream: TcpStream) {
+fn answer(backend: &impl Backend, mut stream: TcpStream) {
     let started = Instant::now();
-    let at = crate::fsx::now_ms();
+    let at = crate::now_ms();
     let Some(head) = read_head(&mut stream, Instant::now() + HEAD_WITHIN) else {
         refuse(stream, 400, None, "bad request");
         return;
     };
     let format = format_of(&head.path);
-    let key = match backend.settings() {
-        Ok(s) => presented(&head).and_then(|k| s.matching(k).map(|k| k.id.clone())),
-        Err(_) => None,
-    };
+    let key = presented(&head).and_then(|k| backend.authenticate(k));
     let Some(key) = key else {
-        refuse(
-            stream,
-            401,
-            format,
-            "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one",
-        );
+        refuse(stream, 401, format, backend.authentication_hint());
         return;
     };
     if stream.set_write_timeout(Some(WRITE_STALL)).is_err() {

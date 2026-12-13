@@ -1,3 +1,8 @@
+[workspace]
+members = ["crates/remuda-proxy"]
+default-members = [".", "crates/remuda-proxy"]
+resolver = "3"
+
 [package]
 name = "remuda"
 version = "0.45.1"
@@ -18,6 +23,7 @@ getrandom = "0.3"
 inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.1.0" }
 jiff = "0.2"
 libc = "0.2"
+remuda-proxy = { path = "crates/remuda-proxy", features = ["claude"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls"] }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
 selvedge = { git = "https://github.com/Arzaroth/selvedge", tag = "v0.21.0" }

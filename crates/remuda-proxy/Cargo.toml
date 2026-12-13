@@ -1,0 +1,22 @@
+[package]
+name = "remuda-proxy"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Embeddable AI request proxy with host-managed credentials"
+license = "MIT OR WTFPL"
+repository = "https://github.com/Arzaroth/remuda"
+publish = false
+
+[features]
+claude = []
+
+[dependencies]
+anyhow = "1"
+inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.1.0" }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+mockito = "1"

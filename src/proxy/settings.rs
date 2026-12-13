@@ -114,6 +114,13 @@ impl File {
 }
 
 impl Settings {
+    pub fn bind(&self) -> Option<remuda_proxy::Bind> {
+        self.enabled.then_some(remuda_proxy::Bind {
+            port: self.port,
+            lan: self.lan,
+        })
+    }
+
     /// The key `presented` is. Compares every key in full, so the time taken
     /// says nothing about how much of a guess was right, or which key it was.
     pub fn matching(&self, presented: &str) -> Option<&Key> {

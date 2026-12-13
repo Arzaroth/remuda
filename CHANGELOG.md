@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Rust applications can embed [remuda-proxy](crates/remuda-proxy/README.md)
+  with their own providers and client keys. The existing `remuda serve`
+  command and proxy settings stay the same.
+
 ## [0.45.1] - 2026-12-13
 
 ### Changed

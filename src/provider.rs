@@ -16,32 +16,7 @@ pub struct Identity {
     pub oauth_account: Option<Value>,
 }
 
-/// A wire format the proxy takes from clients and sends upstream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Format {
-    /// OpenAI's `/v1/chat/completions`.
-    Chat,
-    /// OpenAI's `/v1/responses`.
-    Responses,
-    /// Anthropic's `/v1/messages`.
-    Messages,
-}
-
-impl Format {
-    pub fn name(self) -> &'static str {
-        match self {
-            Format::Chat => "OpenAI chat completions",
-            Format::Responses => "OpenAI responses",
-            Format::Messages => "Anthropic messages",
-        }
-    }
-}
-
-/// Where the proxy sends a request that spends a login, and with what.
-pub struct Upstream {
-    pub url: String,
-    pub headers: Vec<(&'static str, String)>,
-}
+pub use remuda_proxy::{Format, Upstream};
 
 pub struct Login {
     pub creds: Value,

@@ -1,6 +1,6 @@
 # Overview
 
-One binary, one crate, no daemon of its own. Every command reads the CLI's
+The workspace builds one binary and a reusable proxy library. Every command reads the CLI's
 files, the store, or both, does its work under the store lock, and exits.
 `serve` is the only long-running mode; `remuda-serve.service` can keep it
 running.
@@ -25,7 +25,8 @@ running.
 | `pidstart.rs` | When a process started, from `/proc` or `proc_pidinfo` |
 | `doctor.rs` | The vitals `remuda doctor` prints and the page's Status shows |
 | `http.rs` | The page's HTTP listener: bounded reads, checks before bodies, a connection limit, the event stream |
-| `proxy/` | The API proxy: its settings and keys, its own listener, model routing, forwarding to each CLI's endpoint |
+| `src/proxy/` | Remuda's provider adapter, settings, client keys and firewall controls |
+| `crates/remuda-proxy/` | The listener, model routing, translation, forwarding and usage callbacks |
 | `oauth.rs` | The HTTP client and token requests both providers share |
 | `dirs.rs` | The directories interactive commands used, for the scheduled refresh to check |
 | `runs.rs` | The last scheduled refresh's record, for the page |

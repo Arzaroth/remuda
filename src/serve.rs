@@ -199,22 +199,7 @@ pub struct Request<'a> {
     pub body: &'a str,
 }
 
-#[derive(Debug)]
-pub struct Response {
-    pub status: u16,
-    pub content_type: &'static str,
-    pub body: String,
-}
-
-impl Response {
-    pub(crate) fn json(status: u16, body: Value) -> Self {
-        Response {
-            status,
-            content_type: "application/json",
-            body: body.to_string(),
-        }
-    }
-}
+pub use remuda_proxy::http::Response;
 
 fn hostname() -> Option<String> {
     let mut buf = [0u8; 256];
@@ -282,9 +267,8 @@ impl App {
         let Some(me) = self.me.get() else {
             return;
         };
-        let backend: Weak<dyn proxy::Backend> = me.clone();
         match self.proxy_file().read() {
-            Ok(settings) => self.proxy.apply(backend, &settings),
+            Ok(settings) => self.proxy.apply(me.clone(), settings.bind()),
             Err(e) => eprintln!("warning: the proxy is not running: {e:#}"),
         }
     }
@@ -522,7 +506,7 @@ impl App {
         *self.auto.lock().unwrap() = after;
     }
 
-    fn providers(&self) -> Vec<&dyn Provider> {
+    fn providers(&self) -> Vec<&(dyn Provider + 'static)> {
         self.providers.iter().map(|p| p.as_ref()).collect()
     }
 
@@ -1258,11 +1242,18 @@ impl App {
 }
 
 impl proxy::Backend for App {
-    fn settings(&self) -> Result<proxy::settings::Settings> {
-        self.proxy_file().read()
+    type Provider = dyn Provider;
+
+    fn authentication_hint(&self) -> &'static str {
+        "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one"
     }
 
-    fn providers(&self) -> Vec<&dyn Provider> {
+    fn authenticate(&self, presented: &str) -> Option<String> {
+        let settings = self.proxy_file().read().ok()?;
+        settings.matching(presented).map(|key| key.id.clone())
+    }
+
+    fn providers(&self) -> Vec<&Self::Provider> {
         App::providers(self)
     }
 
@@ -1283,7 +1274,7 @@ impl proxy::Backend for App {
         logbook::note(&self.store, event.about(provider, None));
     }
 
-    fn whose(&self, p: &dyn Provider, creds: &Value) -> Option<(String, String)> {
+    fn whose(&self, p: &Self::Provider, creds: &Value) -> Option<(String, String)> {
         let refresh = p.refresh_token(creds);
         let access = p.access_token(creds);
         self.store
@@ -2741,7 +2732,7 @@ mod tests {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
         let app = app(&e, &OFFLINE);
-        let backend: &dyn proxy::Backend = &app;
+        let backend: &dyn proxy::Backend<Provider = dyn Provider> = &app;
         let work = e.store.get("claude", "work").unwrap().unwrap();
         let claude = Claude::at(e.tmp.path(), Api::local(&OFFLINE));
 
@@ -2771,7 +2762,7 @@ mod tests {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
         let app = app(&e, &OFFLINE);
-        let backend: &dyn proxy::Backend = &app;
+        let backend: &dyn proxy::Backend<Provider = dyn Provider> = &app;
         backend.spent("claude", None);
         backend.spent("claude", Some("Claude Code is signed out"));
         backend.spent("claude", Some("Claude Code is signed out"));
@@ -3589,7 +3580,7 @@ mod tests {
             "a fleet sync cycle rewrites the view alone"
         );
 
-        let backend: &dyn proxy::Backend = &app;
+        let backend: &dyn proxy::Backend<Provider = dyn Provider> = &app;
         backend.spent("claude", Some("signed out"));
         let logged = app.fingerprint();
         assert_ne!(logged, snapshot, "a line in the log wakes the page");

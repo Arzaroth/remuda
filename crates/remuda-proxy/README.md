@@ -1,0 +1,40 @@
+# remuda-proxy
+
+A Rust library for embedding a blocking HTTP proxy that accepts Chat
+Completions, Responses and Messages requests. It forwards compatible requests,
+translates between formats, and relays streaming answers. The host chooses
+the providers and controls client access.
+
+## Build and test
+
+From the repository root, run `cargo test --locked -p remuda-proxy`.
+The library builds independently of the Remuda binary, web page and store.
+To use the crate from a local checkout, add the following dependency.
+
+```toml
+[dependencies]
+remuda-proxy = { path = "../remuda/crates/remuda-proxy" }
+```
+
+The optional `claude` feature exposes the Claude Code inference adapter.
+Remuda opts in. Standard Messages translation works with the feature off.
+
+## Embed a listener
+
+1. Implement [Provider](src/provider.rs) for each upstream. Its `Login` type
+   belongs to your application and can be an opaque handle. Choose the supported
+   formats in preference order and supply the endpoint and headers for a request.
+2. Implement [Backend](src/lib.rs) for a shared host. Authenticate each key
+   and return a non-secret identifier for logging. A missing or rejected key
+   gets HTTP 401 before the proxy reads the request body. Use the optional
+   callbacks to attribute requests and record usage.
+3. Keep the host in an `Arc`. Pass `Arc::downgrade(&host)` and
+   `Some(Bind { port: 0, lan: false })` to `Control::apply`. Read the assigned
+   address from `Control::status`. Use `provider/model` for custom providers.
+4. Call `apply` with `None` or drop the controller to release the port.
+   In-flight requests can finish. The listener serves plain HTTP. Keep
+   `lan` false unless the network is trusted.
+
+The [independent host test](tests/host.rs) shows the complete setup using a
+mock endpoint and a synthetic login. Remuda's own [adapter](../../src/proxy/mod.rs)
+connects these interfaces to the application's existing providers.

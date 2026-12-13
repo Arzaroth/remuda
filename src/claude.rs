@@ -22,9 +22,6 @@ const REDIRECT_URI: &str = "https://platform.claude.com/oauth/code/callback";
 const SIGNED_IN_URL: &str = "https://platform.claude.com/oauth/code/success?app=claude-code";
 const API_URL: &str = "https://api.anthropic.com";
 const CLI_USER_AGENT: &str = "claude-cli/2.1.304 (external, cli)";
-const INFERENCE_BETAS: &str =
-    "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14";
-const IDENTITY: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
 /// The rate-limit tier of an account with no Claude plan.
 const FREE_TIER: &str = "default_claude_ai";
 const LOGIN_SCOPES: &[&str] = &[
@@ -818,53 +815,16 @@ impl Provider for Claude {
     }
 
     fn upstream(&self, creds: &Value, format: Format, _model: &str) -> Option<Upstream> {
-        if format != Format::Messages {
-            return None;
-        }
-        let token = self.access_token(creds)?;
-        Some(Upstream {
-            url: format!("{}/v1/messages?beta=true", self.api.api_url),
-            headers: vec![
-                ("authorization", format!("Bearer {token}")),
-                ("anthropic-version", "2023-06-01".to_owned()),
-                ("anthropic-beta", INFERENCE_BETAS.to_owned()),
-                (
-                    "anthropic-dangerous-direct-browser-access",
-                    "true".to_owned(),
-                ),
-                ("x-app", "cli".to_owned()),
-                ("user-agent", CLI_USER_AGENT.to_owned()),
-            ],
-        })
+        remuda_proxy::claude::upstream(
+            &self.api.api_url,
+            self.access_token(creds)?,
+            format,
+            CLI_USER_AGENT,
+        )
     }
 
-    /// A subscription token is taken for Claude Code's own requests only, so
-    /// another client's request opens with Claude Code's system line.
     fn shape(&self, _format: Format, body: &mut Value, user_agent: Option<&str>) -> Result<()> {
-        if user_agent.is_some_and(|ua| ua.starts_with("claude-cli/")) {
-            return Ok(());
-        }
-        let identity = json!({"type": "text", "text": IDENTITY});
-        let system = match body.get_mut("system").map(Value::take) {
-            None | Some(Value::Null) => vec![identity],
-            Some(Value::String(s)) if s.is_empty() => vec![identity],
-            Some(Value::String(s)) => vec![identity, json!({"type": "text", "text": s})],
-            Some(Value::Array(blocks)) => {
-                let already = blocks
-                    .first()
-                    .and_then(|b| b.get("text"))
-                    .and_then(Value::as_str)
-                    == Some(IDENTITY);
-                if already {
-                    blocks
-                } else {
-                    std::iter::once(identity).chain(blocks).collect()
-                }
-            }
-            Some(_) => bail!("system must be a string or a list of blocks"),
-        };
-        body["system"] = Value::Array(system);
-        Ok(())
+        remuda_proxy::claude::shape(body, user_agent)
     }
 }
 
@@ -1092,50 +1052,6 @@ mod tests {
         assert!(pending.needs_code());
         assert!(!pending.local_only());
         assert_eq!(param(pending.url(), "redirect_uri"), REDIRECT_URI);
-    }
-
-    #[test]
-    fn another_clients_request_opens_with_claude_codes_line() {
-        let claude = Claude::at(
-            std::path::Path::new("/nonexistent"),
-            Api::local("http://127.0.0.1:1"),
-        );
-        let shaped = |system: Option<Value>, ua: Option<&str>| {
-            let mut body = json!({"model": "claude-x"});
-            if let Some(s) = system {
-                body["system"] = s;
-            }
-            claude
-                .shape(Format::Messages, &mut body, ua)
-                .map(|()| body["system"].clone())
-        };
-        let identity = json!({"type": "text", "text": IDENTITY});
-        assert_eq!(shaped(None, None).unwrap(), json!([identity]));
-        assert_eq!(shaped(Some(Value::Null), None).unwrap(), json!([identity]));
-        assert_eq!(shaped(Some(json!("")), None).unwrap(), json!([identity]));
-        assert_eq!(
-            shaped(Some(json!("mine")), None).unwrap(),
-            json!([identity, {"type": "text", "text": "mine"}])
-        );
-        let cached =
-            json!({"type": "text", "text": "mine", "cache_control": {"type": "ephemeral"}});
-        assert_eq!(
-            shaped(Some(json!([cached])), None).unwrap(),
-            json!([identity, cached])
-        );
-        assert_eq!(
-            shaped(Some(json!([identity, cached])), None).unwrap(),
-            json!([identity, cached])
-        );
-        assert!(shaped(Some(json!(7)), None).is_err());
-        assert_eq!(
-            shaped(
-                Some(json!("mine")),
-                Some("claude-cli/2.1.304 (external, cli)")
-            )
-            .unwrap(),
-            json!("mine")
-        );
     }
 
     #[test]

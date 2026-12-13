@@ -1,0 +1,116 @@
+//! A blocking inference proxy. Hosts supply client authentication, live logins
+//! and endpoints. Dropping the controller stops accepting new connections.
+#![forbid(unsafe_code)]
+
+#[cfg(feature = "claude")]
+pub mod claude;
+mod forward;
+pub mod http;
+mod journal;
+mod listen;
+mod ping;
+mod provider;
+pub mod route;
+mod translate;
+
+pub use ping::ping;
+pub use provider::{Format, Provider, Upstream};
+use std::net::SocketAddr;
+use std::sync::{Mutex, Weak};
+
+/// The host supplies a stable set of providers. Authentication runs on
+/// every request and returns a key identifier suitable for the journal.
+pub trait Backend: Send + Sync {
+    type Provider: Provider + ?Sized;
+    fn authenticate(&self, presented: &str) -> Option<String>;
+    fn authentication_hint(&self) -> &'static str {
+        "send a valid proxy key as a bearer token or x-api-key"
+    }
+    fn providers(&self) -> Vec<&Self::Provider>;
+    /// Told on each request whether the provider's active login could be
+    /// spent, and why not.
+    fn spent(&self, _provider: &str, _refused: Option<&str>) {}
+    /// The stored login whose tokens `creds` are, as its account id and name.
+    fn whose(
+        &self,
+        _p: &Self::Provider,
+        _creds: &<Self::Provider as Provider>::Login,
+    ) -> Option<(String, String)> {
+        None
+    }
+    /// Told of each request once it is over.
+    fn record(&self, _request: inferfolio::usage::requests::Request) {}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Bind {
+    /// Zero asks the OS for an unused port.
+    pub port: u16,
+    /// False binds only to IPv4 loopback.
+    pub lan: bool,
+}
+
+/// Whether the listener runs, and on which port; started, moved and stopped
+/// to follow the settings.
+#[derive(Default)]
+pub struct Control {
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    running: Option<listen::Running>,
+    /// The port asked for, which differs from the one bound when it is 0,
+    /// and whether other machines may reach it.
+    asked: Option<Bind>,
+    error: Option<String>,
+}
+
+impl Control {
+    /// Pass None to stop accepting. Keep the backend alive while serving.
+    pub fn apply<B: Backend + 'static>(&self, backend: Weak<B>, want: Option<Bind>) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let owner: Weak<dyn Send + Sync> = backend.clone();
+        if state.asked == want
+            && (want.is_none()
+                || state
+                    .running
+                    .as_ref()
+                    .is_some_and(|r| r.backend.ptr_eq(&owner)))
+        {
+            return;
+        }
+        state.running = None;
+        state.asked = want;
+        state.error = None;
+        if let Some(Bind { port, lan }) = want {
+            match listen::start(backend, port, lan) {
+                Ok(running) => state.running = Some(running),
+                Err(e) => state.error = Some(format!("{e:#}")),
+            }
+        }
+    }
+
+    /// The bound address, or why there is none while it is enabled.
+    pub fn status(&self) -> (Option<SocketAddr>, Option<String>) {
+        match self.state.lock() {
+            Ok(s) => (
+                s.running
+                    .as_ref()
+                    .filter(|r| r.backend.strong_count() > 0)
+                    .map(|r| r.addr),
+                s.error.clone(),
+            ),
+            Err(_) => (None, Some("the proxy's state is poisoned".to_owned())),
+        }
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}

@@ -17,6 +17,7 @@ on:
       - 'packaging/**'
       - 'systemd/**'
       - 'Cargo.toml'
+      - 'crates/*/Cargo.toml'
       - 'build.rs'
       - 'web/package.json'
       - 'web/pnpm-lock.yaml'

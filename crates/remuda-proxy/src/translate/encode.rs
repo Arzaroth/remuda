@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::emit::{CLAUDE_SIGNATURE, SIGNATURE};
 use super::sse;
 use super::{Conversation, Event, Names, Stop, Usage};
-use crate::fsx::now_ms;
+use crate::now_ms;
 use crate::provider::Format;
 
 #[derive(Debug, Clone, PartialEq)]

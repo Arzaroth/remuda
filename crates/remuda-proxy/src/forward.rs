@@ -9,9 +9,9 @@ use super::journal::Trace;
 use super::listen::error_body;
 use super::route;
 use super::translate;
-use crate::fsx::now_ms;
 use crate::http::Head;
 use crate::http::write_head;
+use crate::now_ms;
 use crate::provider::{Format, Provider};
 
 /// A request the proxy has read and accepted, about to be sent on.
@@ -85,11 +85,19 @@ fn merged_betas(ours: Option<&str>, theirs: Option<&str>) -> Option<String> {
 
 /// The active login of the provider `model` goes to, and the model name to
 /// send it.
-fn pick<'b>(
-    backend: &'b dyn Backend,
+struct Target<'a, P: Provider + ?Sized> {
+    provider: &'a P,
+    model: String,
+    creds: P::Login,
+    format: Format,
+}
+
+fn pick<'b, B: Backend>(
+    backend: &'b B,
     model: &str,
+    requested: Format,
     trace: &mut Trace,
-) -> Result<(&'b dyn Provider, String, Value), Refusal> {
+) -> Result<Target<'b, B::Provider>, Refusal> {
     let providers = backend.providers();
     let ids: Vec<&str> = providers.iter().map(|p| p.id()).collect();
     let (id, model) = route::route(model, &ids).ok_or_else(|| {
@@ -105,51 +113,45 @@ fn pick<'b>(
         .iter()
         .find(|p| p.id() == id)
         .ok_or_else(|| refuse(404, format!("no provider {id}")))?;
-    if p.formats(model).is_empty() {
+    let formats = p.formats(model);
+    let Some(&first) = formats.first() else {
         return Err(refuse(
             400,
             format!("the proxy cannot spend {} logins", p.name()),
         ));
-    }
+    };
     trace.provider = Some(p.id());
     trace.model = model.to_owned();
     let creds = active(p);
     backend.spent(p.id(), creds.as_ref().err().map(|r| r.message.as_str()));
     let creds = creds?;
     trace.login = backend.whose(p, &creds);
-    Ok((p, model.to_owned(), creds))
+    Ok(Target {
+        provider: p,
+        model: model.to_owned(),
+        format: if formats.contains(&requested) {
+            requested
+        } else {
+            first
+        },
+        creds,
+    })
 }
 
-fn active(p: &dyn Provider) -> Result<Value, Refusal> {
+fn active<P: Provider + ?Sized>(p: &P) -> Result<P::Login, Refusal> {
     let creds = p
         .live()
         .map_err(|e| refuse(503, format!("{} login unreadable: {e:#}", p.name())))?
-        .ok_or_else(|| {
-            refuse(
-                503,
-                format!(
-                    "{} is signed out; `remuda use {}/<name>` makes a stored login active",
-                    p.name(),
-                    p.id()
-                ),
-            )
-        })?;
+        .ok_or_else(|| refuse(503, p.signed_out_message()))?;
     if p.expires_at(&creds).is_some_and(|at| at <= now_ms()) {
-        return Err(refuse(
-            401,
-            format!(
-                "the active {} login's access token has expired, and remuda never refreshes the login a CLI is using; run {} once, or switch with `remuda use`",
-                p.name(),
-                p.name()
-            ),
-        ));
+        return Err(refuse(401, p.expired_message()));
     }
     Ok(creds)
 }
 
 /// Sends `call` on and writes the answer back, then logs it, unless it only
 /// counted tokens.
-pub fn forward(backend: &dyn Backend, call: Call, out: &mut impl Write) -> Result<(), Refusal> {
+pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Result<(), Refusal> {
     let mut trace = Trace::new(call.at, call.started, call.key.clone(), call.format);
     let counting = call.count_tokens;
     let result = send(backend, call, out, &mut trace);
@@ -160,7 +162,7 @@ pub fn forward(backend: &dyn Backend, call: Call, out: &mut impl Write) -> Resul
 }
 
 fn send(
-    backend: &dyn Backend,
+    backend: &impl Backend,
     mut call: Call,
     out: &mut impl Write,
     trace: &mut Trace,
@@ -172,13 +174,12 @@ fn send(
         .filter(|m| !m.is_empty())
         .ok_or_else(|| refuse(400, "the request names no model"))?
         .to_owned();
-    let (p, model, creds) = pick(backend, &model, trace)?;
-    let formats = p.formats(&model);
-    let target = if formats.contains(&call.format) {
-        call.format
-    } else {
-        formats[0]
-    };
+    let Target {
+        provider: p,
+        model,
+        creds,
+        format: target,
+    } = pick(backend, &model, call.format, trace)?;
     let asked_stream = call.body.get("stream").and_then(Value::as_bool) == Some(true);
     trace.stream = asked_stream;
     let translated = target != call.format;
@@ -366,7 +367,7 @@ const KEPT_BODY: usize = 8 << 20;
 
 /// The models of every provider with an active login, in the shape the
 /// client asked for.
-pub fn models(backend: &dyn Backend, anthropic: bool) -> Value {
+pub fn models(backend: &impl Backend, anthropic: bool) -> Value {
     let mut ids = Vec::new();
     for p in backend.providers() {
         let live = matches!(p.live(), Ok(Some(_)));

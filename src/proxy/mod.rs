@@ -1,82 +1,55 @@
 pub mod firewall;
-mod forward;
-mod journal;
-mod listen;
-mod ping;
-pub mod route;
 pub mod settings;
-mod translate;
 
-pub use ping::ping;
-
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
-use std::path::Path;
-use std::sync::{Mutex, Weak};
+pub use remuda_proxy::{Backend, Control, route};
 
 use anyhow::Result;
+use serde_json::Value;
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::path::Path;
 
-use crate::provider::Provider;
+use crate::provider::{Format, Provider, Upstream};
 
-/// What the listener needs from the process that runs it.
-pub trait Backend: Send + Sync {
-    fn settings(&self) -> Result<settings::Settings>;
-    fn providers(&self) -> Vec<&dyn Provider>;
-    /// Told on each request whether the provider's active login could be
-    /// spent, and why not.
-    fn spent(&self, _provider: &str, _refused: Option<&str>) {}
-    /// The stored login whose tokens `creds` are, as its account id and name.
-    fn whose(&self, _p: &dyn Provider, _creds: &serde_json::Value) -> Option<(String, String)> {
-        None
+impl remuda_proxy::Provider for dyn Provider + '_ {
+    type Login = Value;
+    fn id(&self) -> &'static str {
+        Provider::id(self)
     }
-    /// Told of each request once it is over.
-    fn record(&self, _request: inferfolio::usage::requests::Request) {}
+    fn name(&self) -> &'static str {
+        Provider::name(self)
+    }
+    fn live(&self) -> Result<Option<Value>> {
+        Provider::live(self)
+    }
+    fn expires_at(&self, creds: &Value) -> Option<i64> {
+        Provider::expires_at(self, creds)
+    }
+    fn signed_out_message(&self) -> String {
+        format!(
+            "{} is signed out; `remuda use {}/<name>` makes a stored login active",
+            Provider::name(self),
+            Provider::id(self)
+        )
+    }
+    fn expired_message(&self) -> String {
+        let name = Provider::name(self);
+        format!(
+            "the active {name} login's access token has expired, and remuda never refreshes the login a CLI is using; run {name} once, or switch with `remuda use`"
+        )
+    }
+    fn formats(&self, model: &str) -> Vec<Format> {
+        Provider::formats(self, model)
+    }
+    fn upstream(&self, creds: &Value, format: Format, model: &str) -> Option<Upstream> {
+        Provider::upstream(self, creds, format, model)
+    }
+    fn shape(&self, format: Format, body: &mut Value, user_agent: Option<&str>) -> Result<()> {
+        Provider::shape(self, format, body, user_agent)
+    }
 }
 
-/// Whether the listener runs, and on which port; started, moved and stopped
-/// to follow the settings.
-#[derive(Default)]
-pub struct Control {
-    state: Mutex<State>,
-}
-
-#[derive(Default)]
-struct State {
-    running: Option<listen::Running>,
-    /// The port asked for, which differs from the one bound when it is 0,
-    /// and whether other machines may reach it.
-    asked: Option<(u16, bool)>,
-    error: Option<String>,
-}
-
-impl Control {
-    pub fn apply(&self, backend: Weak<dyn Backend>, settings: &settings::Settings) {
-        let Ok(mut state) = self.state.lock() else {
-            return;
-        };
-        let want = settings.enabled.then_some((settings.port, settings.lan));
-        if state.asked == want && (state.running.is_some() || want.is_none()) {
-            return;
-        }
-        if let Some(running) = state.running.take() {
-            running.stop();
-        }
-        state.asked = want;
-        state.error = None;
-        if let Some((port, lan)) = want {
-            match listen::start(backend, port, lan) {
-                Ok(running) => state.running = Some(running),
-                Err(e) => state.error = Some(format!("{e:#}")),
-            }
-        }
-    }
-
-    /// The bound address, or why there is none while it is enabled.
-    pub fn status(&self) -> (Option<SocketAddr>, Option<String>) {
-        match self.state.lock() {
-            Ok(s) => (s.running.as_ref().map(|r| r.addr), s.error.clone()),
-            Err(_) => (None, Some("the proxy's state is poisoned".to_owned())),
-        }
-    }
+pub fn ping(p: &dyn Provider, creds: &Value) -> Result<&'static str> {
+    remuda_proxy::ping(p, creds)
 }
 
 /// The address other machines reach this one at, the one the default route
@@ -100,10 +73,13 @@ pub fn default_interface(route: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
+mod ping_tests;
+
+#[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpStream;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use mockito::Matcher;
     use serde_json::{Value, json};
@@ -124,10 +100,11 @@ mod tests {
     }
 
     impl Backend for Test {
-        fn settings(&self) -> Result<settings::Settings> {
-            Ok(self.settings.clone())
+        type Provider = dyn Provider;
+        fn authenticate(&self, presented: &str) -> Option<String> {
+            self.settings.matching(presented).map(|key| key.id.clone())
         }
-        fn providers(&self) -> Vec<&dyn Provider> {
+        fn providers(&self) -> Vec<&Self::Provider> {
             self.providers.iter().map(|p| p.as_ref()).collect()
         }
         fn spent(&self, provider: &str, refused: Option<&str>) {
@@ -136,7 +113,7 @@ mod tests {
                 .unwrap()
                 .push((provider.to_owned(), refused.map(str::to_owned)));
         }
-        fn whose(&self, p: &dyn Provider, creds: &Value) -> Option<(String, String)> {
+        fn whose(&self, p: &Self::Provider, creds: &Value) -> Option<(String, String)> {
             (p.access_token(creds) == Some("a-live")).then(|| ("u-1".into(), "work".into()))
         }
         fn record(&self, request: inferfolio::usage::requests::Request) {
@@ -172,8 +149,8 @@ mod tests {
             recorded: Mutex::default(),
         });
         let control = Control::default();
-        let weak: Weak<dyn Backend> = Arc::downgrade(&backend) as Weak<dyn Backend>;
-        control.apply(weak, &backend.settings);
+        let weak = Arc::downgrade(&backend);
+        control.apply(weak, backend.settings.bind());
         let port = control.status().0.expect("the proxy did not start").port();
         Running {
             backend,
@@ -640,7 +617,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
     #[test]
     fn turning_it_off_frees_the_port() {
         let p = run(Vec::new());
-        let backend: Arc<dyn Backend> = Arc::new(Test {
+        let backend = Arc::new(Test {
             providers: Vec::new(),
             settings: on(),
             spent: Mutex::default(),
@@ -650,7 +627,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             enabled: false,
             ..on()
         };
-        p.control.apply(Arc::downgrade(&backend), &off);
+        p.control.apply(Arc::downgrade(&backend), off.bind());
         assert_eq!(p.control.status(), (None, None));
         assert!(std::net::TcpListener::bind(("127.0.0.1", p.port)).is_ok());
 
@@ -659,7 +636,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             port: taken.local_addr().unwrap().port(),
             ..on()
         };
-        p.control.apply(Arc::downgrade(&backend), &busy);
+        p.control.apply(Arc::downgrade(&backend), busy.bind());
         let (running, error) = p.control.status();
         assert_eq!(running, None);
         assert!(error.unwrap().contains("cannot listen"));
@@ -667,7 +644,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 
     #[test]
     fn lan_listens_on_every_interface_and_back() {
-        let backend: Arc<dyn Backend> = Arc::new(Test {
+        let backend = Arc::new(Test {
             providers: Vec::new(),
             settings: on(),
             spent: Mutex::default(),
@@ -675,7 +652,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         });
         let control = Control::default();
         let lan = settings::Settings { lan: true, ..on() };
-        control.apply(Arc::downgrade(&backend), &lan);
+        control.apply(Arc::downgrade(&backend), lan.bind());
         let addr = control.status().0.expect("the proxy did not start");
         assert!(addr.ip().is_unspecified(), "{addr}");
         assert!(TcpStream::connect(("127.0.0.1", addr.port())).is_ok());
@@ -684,7 +661,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             port: addr.port(),
             ..on()
         };
-        control.apply(Arc::downgrade(&backend), &local);
+        control.apply(Arc::downgrade(&backend), local.bind());
         let addr = control.status().0.expect("the proxy did not restart");
         assert!(addr.ip().is_loopback(), "{addr}");
     }
