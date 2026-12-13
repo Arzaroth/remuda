@@ -1,8 +1,16 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
+
+fn attached(s: &[u8]) -> Option<PathBuf> {
+    s.strip_prefix(b"--cd=")
+        .or_else(|| s.strip_prefix(b"-C="))
+        .or_else(|| s.strip_prefix(b"-C"))
+        .map(|v| PathBuf::from(OsStr::from_bytes(v)))
+}
 
 /// Resolve the CLI's actual launch location. Strip the directory option and
 /// start the real executable there so it cannot interpret a second path.
@@ -16,16 +24,14 @@ pub fn directory(provider: &str, args: &[OsString]) -> Result<(PathBuf, Vec<OsSt
             rest.extend(iter.cloned());
             break;
         }
-        let s = arg.to_string_lossy();
+        let s = arg.as_bytes();
         let value = if provider == "codex" {
-            if s == "--cd" || s == "-C" {
+            if s == b"--cd" || s == b"-C" {
                 Some(PathBuf::from(
                     iter.next().context("missing working directory")?,
                 ))
             } else {
-                s.strip_prefix("--cd=")
-                    .or_else(|| s.strip_prefix("-C"))
-                    .map(|v| PathBuf::from(v.trim_start_matches('=')))
+                attached(s)
             }
         } else {
             None
@@ -45,12 +51,31 @@ pub fn directory(provider: &str, args: &[OsString]) -> Result<(PathBuf, Vec<OsSt
 }
 
 pub fn protect(cmd: &mut Command, provider: &str, args: &[OsString]) -> Result<()> {
+    let mut print = false;
+    let mut takes_value = false;
     for arg in args {
         if arg == "--" {
             break;
         }
         let s = arg.to_string_lossy();
         let flag = s.split('=').next().unwrap_or_default();
+        // In print mode Claude treats a bare word as the prompt. A required
+        // option value can also have the same spelling as a subcommand.
+        let command = !print && !takes_value;
+        if provider == "claude" {
+            print |= matches!(s.as_ref(), "-p" | "--print");
+            takes_value = matches!(
+                s.as_ref(),
+                "--model"
+                    | "--effort"
+                    | "--output-format"
+                    | "--input-format"
+                    | "--system-prompt"
+                    | "--append-system-prompt"
+                    | "--permission-mode"
+                    | "--json-schema"
+            );
+        }
         ensure!(
             !matches!(
                 flag,
@@ -110,16 +135,17 @@ pub fn protect(cmd: &mut Command, provider: &str, args: &[OsString]) -> Result<(
                         options
                             .trim_start_matches(['p', 'v', 'h'])
                             .starts_with(['w', 'r', 'c'])
-                    }) || matches!(
-                        flag,
-                        "auth"
-                            | "setup-token"
-                            | "agents"
-                            | "attach"
-                            | "respawn"
-                            | "ultrareview"
-                            | "gateway"
-                    ))),
+                    }) || command
+                        && matches!(
+                            flag,
+                            "auth"
+                                | "setup-token"
+                                | "agents"
+                                | "attach"
+                                | "respawn"
+                                | "ultrareview"
+                                | "gateway"
+                        ))),
             "this option or subcommand cannot be safely routed; start a new session in one project"
         );
     }
@@ -165,6 +191,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn attached_directories_preserve_bytes_and_equals_signs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(OsStr::from_bytes(b"project-\xff"));
+        std::fs::create_dir(&path).unwrap();
+        for flag in ["-C", "-C=", "--cd="] {
+            let mut arg = OsString::from(flag);
+            arg.push(&path);
+            assert_eq!(
+                directory("codex", &[arg]).unwrap().0,
+                path.canonicalize().unwrap()
+            );
+        }
+        for arg in ["--cd==work", "-C==work"] {
+            assert_eq!(attached(arg.as_bytes()), Some(PathBuf::from("=work")));
+        }
+    }
+
+    #[test]
     fn managed_launches_stay_local_and_start_fresh() {
         let allowed =
             |cli: &str, arg: &str| protect(&mut Command::new(cli), cli, &[arg.into()]).is_ok();
@@ -190,6 +234,18 @@ mod tests {
         ] {
             assert!(!allowed("codex", arg), "{arg}");
         }
+        let claude = |args: &[&str]| {
+            protect(
+                &mut Command::new("claude"),
+                "claude",
+                &args.iter().map(OsString::from).collect::<Vec<_>>(),
+            )
+            .is_ok()
+        };
+        assert!(claude(&["-p", "agents"]));
+        assert!(claude(&["--model", "agents", "hello"]));
+        assert!(!claude(&["--model", "sonnet", "agents"]));
+        assert!(!claude(&["-p", "--resume"]));
         assert!(allowed("claude", "-p"));
         assert!(allowed("codex", "--no-daemon"));
     }

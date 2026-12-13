@@ -691,15 +691,17 @@ fn start_with(
         let access_only = base(store, p.id(), name)
             .join(".access-only")
             .try_exists()?;
-        if managed {
+        if managed || access_only {
             let session = p.relocated(&home).context("cannot read session login")?;
             let creds = session.live()?.context("session is signed out")?;
-            entry.confirm_identity(p, &creds)?;
-            if active && p.refresh_token(&creds).is_some_and(|s| !s.is_empty()) {
-                bail!("a running session already owns this login's refresh token");
-            }
             if access_only && p.expires_at(&creds).is_none_or(|t| t <= now_ms()) {
                 bail!("the session access token expired; close its terminals and relaunch");
+            }
+            if managed {
+                entry.confirm_identity(p, &creds)?;
+            }
+            if active && p.refresh_token(&creds).is_some_and(|s| !s.is_empty()) {
+                bail!("a running session already owns this login's refresh token");
             }
         }
         let lease = join(&place.join("lock"), access_only)?;
@@ -804,7 +806,15 @@ mod tests {
         let (second, _, joined) = start_managed(&e.store, &e.claude, "work").unwrap();
         assert_eq!(joined, home);
         assert!(second.access_only());
-        drop((first, second));
+        let ordinary = start(&e.store, &e.claude, "work").unwrap().0;
+        assert!(ordinary.access_only());
+        let file = home.join(".credentials.json");
+        let mut expired = read(&file);
+        expired[OAUTH_KEY]["expiresAt"] = json!(now_ms() - 1);
+        write_json(&file, &expired).unwrap();
+        assert!(start(&e.store, &e.claude, "work").is_err());
+        assert!(start_managed(&e.store, &e.claude, "work").is_err());
+        drop((first, second, ordinary));
         recover(&e.store, &[&e.claude]);
         assert!(!home.exists());
         assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-work"));

@@ -940,9 +940,12 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
     }
     eprintln!("remuda: {} on {name} for this session", p.name());
     let outer = paths::outer(spec.var);
-    let outside = std::env::var_os(&outer)
-        .or_else(|| std::env::var_os(spec.var))
-        .unwrap_or_default();
+    let outside = if spec.var == "CODEX_HOME" && configured {
+        paths::var_dir(spec.var).map(std::path::PathBuf::into_os_string)
+    } else {
+        std::env::var_os(&outer).or_else(|| std::env::var_os(spec.var))
+    }
+    .unwrap_or_default();
     let status = shielded(
         cmd.env(spec.var, &home).env(&outer, outside),
         &mut lease,

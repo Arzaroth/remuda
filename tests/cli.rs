@@ -2398,7 +2398,11 @@ touch "$HOME/dispatched"
         r#"#!/bin/sh
 set -eu
 test -z "${NESTED-}"
-if [ ! -f "$HOME/unmanaged" ]; then test -n "$CLAUDE_CONFIG_DIR"; fi
+if [ -f "$HOME/unmanaged" ]; then
+  test -z "${CLAUDE_CONFIG_DIR+x}"
+else
+  test -n "$CLAUDE_CONFIG_DIR"
+fi
 cd "$HOME/blocked"
 if NESTED=1 claude 2>"$HOME/denial"; then exit 43; fi
 grep -q 'routing refused' "$HOME/denial"
@@ -2453,6 +2457,8 @@ fn routing_codex_uses_the_effective_directory_and_rejects_ambiguous_launches() {
         &fake,
         r#"#!/bin/sh
 set -eu
+touch "$HOME/codex-started"
+[ "$REMUDA_OUTER_CODEX_HOME" -ef "$HOME/.codex" ]
 [ -z "${OPENAI_API_KEY-}" ]
 [ "$PWD" -ef "$HOME/company" ]
 [ "$REMUDA_STORE" -ef "$HOME/.local/share/remuda/credentials" ]
@@ -2466,6 +2472,7 @@ cp "$CODEX_HOME/auth.json" "$HOME/session-auth"
         home.command(&["run", "codex", "--"])
             .args(args)
             .current_dir(home.dir.path())
+            .env("CODEX_HOME", ".codex")
             .env("REMUDA_STORE", ".local/share/remuda/credentials")
             .env("OPENAI_API_KEY", "wrong")
             .env(
@@ -2482,6 +2489,7 @@ cp "$CODEX_HOME/auth.json" "$HOME/session-auth"
         vec!["-Ccompany", "-c", "model_provider='other'"],
     ] {
         assert!(!run(&args).status.success());
+        assert!(!home.path("codex-started").exists());
         assert!(!home.path("session-auth").exists());
     }
     let out = run(&["--cd=company", "exec", "hi"]);
@@ -2496,10 +2504,31 @@ cp "$CODEX_HOME/auth.json" "$HOME/session-auth"
     );
     assert_eq!(read(&home.path(".codex/auth.json")), auth);
     std::fs::remove_file(home.path("session-auth")).unwrap();
+    std::fs::remove_file(home.path("codex-started")).unwrap();
     auth["tokens"]["account_id"] = json!("another-workspace");
     write(&home.path(".codex/auth.json"), &auth);
     let out = run(&["-C", "company"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("seat and workspace"));
+    assert!(!home.path("codex-started").exists());
     assert!(!home.path("session-auth").exists());
+}
+
+#[test]
+fn shims_preflight_both_links_before_install_or_removal() {
+    let home = Home::new();
+    let dir = home.path(".local/share/remuda/credentials/.shims");
+    std::fs::create_dir_all(&dir).unwrap();
+    let claude = dir.join("claude");
+    let codex = dir.join("codex");
+    std::fs::write(&codex, "unrelated").unwrap();
+    assert!(home.fails(&["shims"]).contains("refusing to change"));
+    assert!(!claude.is_symlink());
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_remuda"), &claude).unwrap();
+    assert!(
+        home.fails(&["shims", "--remove"])
+            .contains("refusing to change")
+    );
+    assert!(claude.is_symlink());
+    assert_eq!(std::fs::read_to_string(codex).unwrap(), "unrelated");
 }

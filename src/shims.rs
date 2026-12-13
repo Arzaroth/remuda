@@ -15,6 +15,7 @@ pub fn install(store: &Store, remove: bool) -> Result<()> {
     if !remove {
         fsx::create_private_dir(&dir)?;
     }
+    let mut changes = Vec::new();
     for cli in ["claude", "codex"] {
         let path = dir.join(cli);
         match fs::symlink_metadata(&path) {
@@ -25,15 +26,22 @@ pub fn install(store: &Store, remove: bool) -> Result<()> {
                     path.display()
                 );
                 if remove {
-                    fs::remove_file(path)?;
+                    changes.push(path);
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if !remove {
-                    symlink(&exe, &path)?;
+                    changes.push(path);
                 }
             }
             Err(e) => return Err(e.into()),
+        }
+    }
+    for path in changes {
+        if remove {
+            fs::remove_file(path)?;
+        } else {
+            symlink(&exe, path)?;
         }
     }
     println!("{}", dir.display());
