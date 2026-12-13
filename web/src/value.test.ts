@@ -104,13 +104,26 @@ describe('Claude model value', () => {
     )])[0];
     expect(steady(3).error).toBeNull();
     expect(steady(6).perDollar).toBeCloseTo(0.1);
-    expect(steady(6).error).toBeCloseTo(1 / 60);
+    expect(steady(6).error).toBeCloseTo(Math.sqrt(1 / 6) / 60);
+
+    const shared = modelRates([withSpend(
+      ...Array.from({ length: 6 }, (_, i): [number, Record<string, number>] => [4, i % 2 ? { a: 1, b: 9 } : { a: 6, b: 4 }]),
+    )]).find((r) => r.model === 'a');
+    expect(shared?.perDollar).toBeCloseTo(0.4);
+    expect(shared?.error).toBeCloseTo(0.05907, 4);
+    const apart = modelRates([0, 1, 2].map(() => withSpend([1, { opus: 10 }], [1, { opus: 10 }])))[0];
+    expect(apart.error).toBeCloseTo(Math.sqrt(6 / 12) / 60);
 
     const [uneven] = modelRates([withSpend(
       ...Array.from({ length: 6 }, (_, i): [number, Record<string, number>] => [i % 2 ? 20 : 0, { opus: 100 }]),
     )]);
     expect(uneven.perDollar).toBeCloseTo(0.1);
     expect(uneven.error).toBeCloseTo(Math.sqrt(1 / 500));
+  });
+
+  it('rates a model whose spend is worth exactly two points', () => {
+    const [opus] = modelRates([withSpend([1, { opus: 10 }], [1, { opus: 10 }])]);
+    expect(opus.perDollar).toBeCloseTo(0.1);
   });
 
   it('ignores an interval with no spend and puts the most spend first', () => {

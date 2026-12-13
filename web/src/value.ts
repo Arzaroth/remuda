@@ -104,9 +104,10 @@ const SPARE = 3;
 
 export function modelRates(weeks: Week[]): ModelRate[] {
   const spent = (i: Interval) => Object.values(i.usd).reduce((a, b) => a + b, 0);
-  const intervals = weeks.flatMap((w) => w.intervals ?? []).filter((i) => spent(i) > 0);
+  const intervals = weeks.flatMap((w, week) => (w.intervals ?? []).map((i) => ({ ...i, week }))).filter((i) => spent(i) > 0);
   const totals = intervals.map(spent);
   const average = intervals.reduce((n, i) => n + i.used, 0) / totals.reduce((a, b) => a + b, 0);
+  const resolved = (usd: number) => usd * average >= POINTS * (1 - 1e-9);
   const samples = [...new Set(intervals.flatMap((i) => Object.keys(i.usd)))].map((model) => {
     const matches = intervals.filter((i) => i.usd[model] > 0);
     return { model, usd: matches.reduce((n, i) => n + i.usd[model], 0), count: matches.length };
@@ -114,7 +115,7 @@ export function modelRates(weeks: Week[]): ModelRate[] {
   // A column's size does not limit what it takes from the others in a fit:
   // one worth less than the readings resolve stays out, or a few cents of
   // one model would decide the rate of the model beside it.
-  const fitted = samples.filter((s) => s.usd * average >= POINTS);
+  const fitted = samples.filter((s) => resolved(s.usd));
   const roots = totals.map(Math.sqrt);
   const points = intervals.map((i, j) => i.used / roots[j]);
   const columns = fitted.map((s) => intervals.map((i, j) => (i.usd[s.model] ?? 0) / roots[j]));
@@ -129,10 +130,17 @@ export function modelRates(weeks: Week[]): ModelRate[] {
       if (index < 0 || s.count < 2) return none;
       const own = against(orthonormal(columns.filter((_, k) => k !== index)), columns[index]);
       const dollars = dot(own, own);
-      if (dollars * average < POINTS) return none;
-      // Each reading is a whole percent: a difference of two is off by up
-      // to one point, a variance of 1/6.
-      const rounding = own.reduce((n, x, j) => n + (x * x) / totals[j], 0) / 6;
+      if (!resolved(dollars)) return none;
+      // Each reading is a whole percent, off by up to half a point either
+      // way (a variance of 1/12), and the intervals either side share it.
+      const readings = new Map<string, number>();
+      own.forEach((x, j) => {
+        const { week, from, until } = intervals[j];
+        for (const [at, weight] of [[from, -x / roots[j]], [until, x / roots[j]]]) {
+          readings.set(`${week}:${at}`, (readings.get(`${week}:${at}`) ?? 0) + weight);
+        }
+      });
+      const rounding = [...readings.values()].reduce((n, x) => n + x * x, 0) / 12;
       return {
         ...s,
         perDollar: Math.max(0, dot(own, points) / dollars),
