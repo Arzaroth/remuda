@@ -38,7 +38,7 @@ describe('Claude model value', () => {
     const [opus, fable] = modelRates([older, newer]);
     expect(opus.perDollar).toBeCloseTo(0.1);
     expect(fable.perDollar).toBeCloseTo(0.2);
-    expect(modelRates([older])[1].perDollar).toBeNull();
+    expect(modelRates([older]).map((r) => r.perDollar)).toEqual([null, null]);
   });
 
   it('can recover equal rates for different versions', () => {
@@ -55,6 +55,70 @@ describe('Claude model value', () => {
     )]);
     expect(rows.filter((r) => r.perDollar != null).map((r) => r.model)).toEqual(['sonnet']);
     expect(rows.find((r) => r.model === 'sonnet')?.perDollar).toBeCloseTo(0.1);
+  });
+
+  it('keeps a model its own slope beside two that always run together', () => {
+    const mix: [number, number][] = [[1, 10], [2, 100], [3, 20], [1, 80], [2, 5]];
+    const rows = modelRates([withSpend(...mix.map(([k, s]): [number, Record<string, number>] =>
+      [15 * k + 0.3 * s, { opus: 50 * k, fable: 100 * k, sonnet: s }]))]);
+    const rate = (model: string) => rows.find((r) => r.model === model)?.perDollar;
+    expect(rate('sonnet')).toBeCloseTo(0.3);
+    expect(rate('opus')).toBeNull();
+    expect(rate('fable')).toBeNull();
+  });
+
+  it('leaves a few cents of one model out of the fit of the model beside it', () => {
+    const rows = modelRates([withSpend(
+      [11, { opus: 100, haiku: 0.02 }], [9, { opus: 100, haiku: 0.05 }], [10, { opus: 100, sonnet: 0.01 }],
+    )]);
+    expect(rows.map((r) => r.model)).toEqual(['opus', 'haiku', 'sonnet']);
+    expect(rows[0].perDollar).toBeCloseTo(0.1);
+    expect(rows[1]).toMatchObject({ count: 2, perDollar: null, error: null });
+    expect(rows[2]).toMatchObject({ count: 1, perDollar: null });
+  });
+
+  it('rates a model that hardly moves the week instead of withholding it', () => {
+    const flat = modelRates([withSpend(
+      ...Array.from({ length: 5 }, (): [number, Record<string, number>] => [5, { opus: 50 }]),
+      ...Array.from({ length: 5 }, (): [number, Record<string, number>] => [0, { sonnet: 50 }]),
+    )]);
+    expect(flat.find((r) => r.model === 'opus')?.perDollar).toBeCloseTo(0.1);
+    expect(flat.find((r) => r.model === 'sonnet')?.perDollar).toBe(0);
+
+    const below = modelRates([withSpend(
+      [10, { a: 100 }], [10, { a: 100 }], [10, { a: 100, b: 100 }], [9, { a: 100, b: 100 }],
+    )]);
+    expect(below.find((r) => r.model === 'b')?.perDollar).toBe(0);
+  });
+
+  it('withholds a model whose own spend, apart from the others, is worth under two points', () => {
+    const rows = modelRates([withSpend(
+      [10, { a: 100, b: 20 }], [10, { a: 100, b: 20 }], [40, { a: 100, b: 30 }], [70, { a: 100, b: 40 }],
+    )]);
+    expect(rows.find((r) => r.model === 'b')).toMatchObject({ usd: 110, perDollar: null });
+  });
+
+  it('gives the error of a rate once enough intervals are spare to measure it', () => {
+    const steady = (n: number) => modelRates([withSpend(
+      ...Array.from({ length: n }, (): [number, Record<string, number>] => [1, { opus: 10 }]),
+    )])[0];
+    expect(steady(3).error).toBeNull();
+    expect(steady(6).perDollar).toBeCloseTo(0.1);
+    expect(steady(6).error).toBeCloseTo(1 / 60);
+
+    const [uneven] = modelRates([withSpend(
+      ...Array.from({ length: 6 }, (_, i): [number, Record<string, number>] => [i % 2 ? 20 : 0, { opus: 100 }]),
+    )]);
+    expect(uneven.perDollar).toBeCloseTo(0.1);
+    expect(uneven.error).toBeCloseTo(Math.sqrt(1 / 500));
+  });
+
+  it('ignores an interval with no spend and puts the most spend first', () => {
+    const rows = modelRates([withSpend(
+      [1, { small: 10 }], [1, { small: 10 }], [10, { big: 100 }], [10, { big: 100 }], [5, {}], [10, { big: 100 }],
+    )]);
+    expect(rows.map((r) => [r.model, r.count])).toEqual([['big', 3], ['small', 2]]);
+    expect(rows[0].perDollar).toBeCloseTo(0.1);
   });
 });
 
