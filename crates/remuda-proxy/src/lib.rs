@@ -45,7 +45,7 @@ impl RouteRequest<'_> {
     }
 }
 
-/// Feedback from the upstream headers, before any body is delivered.
+/// Temporary refusal before output, or acceptance after successful delivery.
 pub enum Feedback {
     Accepted,
     Temporary { retry_after_secs: Option<u64> },
@@ -81,6 +81,7 @@ pub trait Backend: Send + Sync {
         Err(Refusal {
             status: 403,
             message: "scoped routing unavailable".into(),
+            retry_after_secs: None,
         })
     }
     fn authentication_hint(&self) -> &'static str {

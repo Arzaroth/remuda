@@ -44,6 +44,7 @@ fn refuse(status: u16, message: &str) -> Refusal {
     Refusal {
         status,
         message: message.into(),
+        retry_after_secs: None,
     }
 }
 
@@ -209,6 +210,11 @@ impl<'a> Router<'a> {
 }
 
 impl Memory {
+    #[cfg(test)]
+    pub(crate) fn preference_count(&self) -> usize {
+        self.preferred.lock().unwrap().len()
+    }
+
     fn cooldown(&self, choice: &Choice, seconds: u64) {
         if let Ok(mut until) = self.until.lock() {
             let now = Instant::now();

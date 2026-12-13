@@ -212,7 +212,16 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
                 key,
             };
             if let Err(e) = forward::forward(backend, call, &mut stream) {
-                refuse(stream, e.status, Some(format), &e.message);
+                let retry = e
+                    .retry_after_secs
+                    .map(|seconds| ("Retry-After", seconds.to_string()));
+                let body = error_body(Some(format), e.status, &e.message);
+                crate::http::close_with_headers(
+                    stream,
+                    &Response::json(e.status, body),
+                    LINGER,
+                    retry.as_slice(),
+                );
             }
         }
         _ => refuse(stream, 404, format, "the proxy has no such endpoint"),

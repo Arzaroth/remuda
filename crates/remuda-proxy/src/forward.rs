@@ -32,12 +32,14 @@ pub struct Call<'a> {
 pub struct Refusal {
     pub status: u16,
     pub message: String,
+    pub retry_after_secs: Option<u64>,
 }
 
 fn refuse(status: u16, message: impl Into<String>) -> Refusal {
     Refusal {
         status,
         message: message.into(),
+        retry_after_secs: None,
     }
 }
 
@@ -214,7 +216,7 @@ fn attempt<B: Backend>(
 
 fn send<B: Backend>(
     backend: &B,
-    mut call: Call,
+    call: Call,
     out: &mut impl Write,
     trace: &mut Trace,
     choice: Option<Selection<'_, B::Provider>>,
@@ -250,6 +252,32 @@ fn send<B: Backend>(
     } else {
         (pick(backend, model, call.format, trace)?, None)
     };
+    let result = exchange(call, out, trace, target, feedback.is_some());
+    if let Some(report) = feedback {
+        match &result {
+            Err(e) if matches!(trace.status, 429 | 503) => {
+                report(Feedback::Temporary {
+                    retry_after_secs: e.retry_after_secs,
+                });
+            }
+            Ok(())
+                if (200..300).contains(&trace.status) && !trace.canceled && !trace.seen.failed =>
+            {
+                report(Feedback::Accepted);
+            }
+            _ => {}
+        }
+    }
+    result
+}
+
+fn exchange<P: Provider + ?Sized>(
+    mut call: Call,
+    out: &mut impl Write,
+    trace: &mut Trace,
+    target: Target<'_, P>,
+    scoped: bool,
+) -> Result<(), Refusal> {
     let Target {
         provider: p,
         model,
@@ -344,12 +372,13 @@ fn send<B: Backend>(
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned)
     };
-    if let Some(report) = feedback {
+    if scoped {
         if matches!(status, 429 | 503) {
-            report(Feedback::Temporary {
-                retry_after_secs: header("retry-after").and_then(|s| s.parse().ok()),
-            });
-            return Err(refuse(status, "upstream temporarily unavailable"));
+            let mut error = refuse(status, "upstream temporarily unavailable");
+            error.retry_after_secs = header("retry-after")
+                .filter(|s| s.bytes().all(|c| c.is_ascii_digit()))
+                .and_then(|s| s.parse().ok());
+            return Err(error);
         }
         if !(200..300).contains(&status) {
             return Err(refuse(
@@ -361,7 +390,6 @@ fn send<B: Backend>(
                 },
             ));
         }
-        report(Feedback::Accepted);
     }
     let content_type = header("content-type").unwrap_or_else(|| "application/json".to_owned());
     let mut extra = Vec::new();
@@ -435,7 +463,11 @@ fn send<B: Backend>(
     let mut chunk = vec![0u8; 16 * 1024];
     loop {
         match resp.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(_) => {
+                trace.seen.failed = true;
+                return Ok(());
+            }
             Ok(n) => {
                 if body.len() + n <= KEPT_BODY {
                     body.extend_from_slice(&chunk[..n]);

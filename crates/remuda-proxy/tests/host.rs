@@ -178,6 +178,7 @@ fn scoped_attempts_use_host_logins_and_recheck_permission_after_a_refusal() {
                 return Err(Refusal {
                     status: 403,
                     message: "revoked".into(),
+                    retry_after_secs: None,
                 });
             }
             assert!(request.attempted.is_empty());

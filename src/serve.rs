@@ -1586,6 +1586,7 @@ mod tests {
                 .post(format!("{url}/v1/messages"))
                 .header("x-api-key", &key.key)
                 .header("x-remuda-project", "other")
+                .header("x-remuda-review", "test-review")
                 .json(&json!({"model":model,"messages":[]}))
                 .send()
                 .unwrap()
@@ -1646,11 +1647,13 @@ mod tests {
         for _ in 0..2 {
             let response = request("ocr");
             assert_eq!(response.status(), 200);
+            assert!(!response.headers().contains_key("retry-after"));
             assert_eq!(response.text().unwrap(), "ok");
         }
         first.assert();
         second.assert();
         unrelated.assert();
+        assert_eq!(app.routes.preference_count(), 1);
         let denied = server
             .mock("POST", "/v1/messages")
             .match_query(mockito::Matcher::Any)
@@ -1665,8 +1668,25 @@ mod tests {
             .with_header("content-type", "text/event-stream")
             .with_body("event: message_start\ndata: {}\n\nevent: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}\n\n")
             .expect(1).create();
+        let limited = server
+            .mock("POST", "/v1/messages")
+            .match_query(mockito::Matcher::Any)
+            .match_body(mockito::Matcher::PartialJson(json!({"model":"limited"})))
+            .with_status(429)
+            .with_header("retry-after", "300")
+            .with_body("sensitive provider details")
+            .expect(1)
+            .create();
+        rules["aliases"][0]["models"] = json!(["claude/limited"]);
+        let (status, only) = save(&rules, version);
+        assert_eq!(status, 200);
+        let response = request("ocr");
+        assert_eq!(response.status(), 429);
+        assert_eq!(response.headers()["retry-after"], "300");
+        assert!(!response.text().unwrap().contains("sensitive"));
+        limited.assert();
         rules["aliases"][0]["models"] = json!(["claude/denied", "claude/second"]);
-        let (status, changed) = save(&rules, version);
+        let (status, changed) = save(&rules, only["version"].as_str().unwrap());
         assert_eq!(status, 200);
         let response = request("ocr");
         assert_eq!(response.status(), 401);
@@ -1679,6 +1699,11 @@ mod tests {
         assert_eq!(response.status(), 200);
         assert!(response.text().unwrap().contains("message_start"));
         streamed.assert();
+        assert_eq!(
+            app.routes.preference_count(),
+            1,
+            "failed stream saved affinity"
+        );
         second.assert();
         rules["policies"][0]["accounts"] = json!([grant("other")]);
         let (status, restricted) = save(&rules, updated["version"].as_str().unwrap());

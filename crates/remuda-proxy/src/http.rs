@@ -52,9 +52,18 @@ pub const LINGER: Duration = Duration::from_millis(300);
 /// Answers without reading the rest of the request. Closing with that still
 /// unread resets the connection and the client never sees the answer, so
 /// whatever arrives in the next moment is read and dropped.
-pub fn close_with(mut stream: TcpStream, response: &Response, linger: Duration) {
+pub fn close_with(stream: TcpStream, response: &Response, linger: Duration) {
+    close_with_headers(stream, response, linger, &[]);
+}
+
+pub(crate) fn close_with_headers(
+    mut stream: TcpStream,
+    response: &Response,
+    linger: Duration,
+    extra: &[(&str, String)],
+) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-    let _ = write_response(&mut stream, response);
+    let _ = write_response(&mut stream, response, extra);
     let _ = stream.shutdown(std::net::Shutdown::Write);
     let until = Instant::now() + linger;
     let mut sink = [0u8; 4096];
@@ -163,8 +172,12 @@ pub fn write_head(
     )
 }
 
-fn write_response(stream: &mut TcpStream, r: &Response) -> std::io::Result<()> {
-    write_head(stream, r.status, r.content_type, Some(r.body.len()), &[])?;
+fn write_response(
+    stream: &mut TcpStream,
+    r: &Response,
+    extra: &[(&str, String)],
+) -> std::io::Result<()> {
+    write_head(stream, r.status, r.content_type, Some(r.body.len()), extra)?;
     stream.write_all(r.body.as_bytes())?;
     stream.flush()
 }
