@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.45.1] - 2026-12-13
+
 ### Changed
 
 - Remuda now uses [Inferfolio](https://github.com/Arzaroth/inferfolio)
