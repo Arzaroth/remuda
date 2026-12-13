@@ -467,6 +467,111 @@ mod tests {
         (a - b).abs() < 1e-9
     }
 
+    fn claude_week(samples: Value, mut rows: UsageExport) -> Week {
+        let mut week = closed("work", "secondary", WEEK_MINUTES, MON, 100);
+        week["provider"] = json!("claude");
+        week["accountDigest"] = json!("d-work");
+        week["samples"] = samples;
+        let mut scoped = week.clone();
+        scoped["window"] = json!("claude-weekly-scoped-fable");
+        for row in &mut rows.rows {
+            row.provider = "claude".into();
+        }
+        let history = json!({"closed": [week, scoped]});
+        let mut weeks = weeks(
+            &history,
+            &rows,
+            &HashMap::new(),
+            &known(),
+            &TimeZone::UTC,
+            MON + 8 * DAY,
+        );
+        assert_eq!(weeks.len(), 1);
+        weeks.pop().unwrap()
+    }
+
+    #[test]
+    fn model_spend_uses_whole_hours_between_known_readings_before_the_cap() {
+        let mut rows = hourly(&[
+            (MON, Some("d-work"), 1.0),
+            (MON + HOUR, Some("d-work"), 2.0),
+            (MON + HOUR, Some("d-work"), 3.0),
+            (MON + 2 * HOUR, Some("d-work"), 4.0),
+            (MON + 2 * HOUR, Some("d-perso"), 50.0),
+            (MON + 3 * HOUR, Some("d-work"), 6.0),
+        ]);
+        rows.rows[1].model = "opus".into();
+        let w = claude_week(
+            json!([
+                [MON, 84],
+                [MON + HOUR - 1, 86],
+                [MON + HOUR + 1, 88],
+                [MON + 2 * HOUR - 1, 95],
+                [MON + 3 * HOUR + 1, 95],
+                [MON + 4 * HOUR, 100],
+                [MON + 5 * HOUR, 99]
+            ]),
+            rows,
+        );
+        assert_eq!(w.usd, 16.0);
+        assert_eq!(
+            serde_json::to_value(w.intervals).unwrap(),
+            json!([
+                {"from": MON, "until": MON + 2 * HOUR, "used": 11, "usd": {"gpt-6": 4.0, "opus": 2.0}},
+                {"from": MON + 2 * HOUR, "until": MON + 3 * HOUR, "used": 0, "usd": {"gpt-6": 4.0}}
+            ])
+        );
+    }
+
+    #[test]
+    fn model_spend_skips_ambiguous_intervals_and_stops_at_a_refill_or_the_export() {
+        let samples = json!([
+            [MON, 0],
+            [MON + HOUR, 5],
+            [MON + 2 * HOUR, 8],
+            [MON + 3 * HOUR, 9],
+            [MON + 4 * HOUR, 1],
+            [MON + 5 * HOUR, 4]
+        ]);
+        let mut rows = hourly(&[
+            (MON, Some("d-work"), 1.0),
+            (MON, None, 2.0),
+            (MON + HOUR, Some("d-work"), 3.0),
+            (MON + HOUR, Some("d-work"), 4.0),
+            (MON + 2 * HOUR, Some("d-work"), 5.0),
+            (MON + 4 * HOUR, Some("d-work"), 6.0),
+        ]);
+        rows.rows[3].usd = None;
+        rows.rows[3].tokens.output = 5;
+        let w = claude_week(samples.clone(), rows.clone());
+        assert_eq!(w.intervals.len(), 1);
+        assert_eq!(w.intervals[0].from, MON + 2 * HOUR);
+        rows.generated_at = MON + 3 * HOUR - 1;
+        assert!(
+            claude_week(samples.clone(), rows.clone())
+                .intervals
+                .is_empty()
+        );
+        rows.generated_at = i64::MAX;
+        rows.rows[4].until = Some(MON + 2 * HOUR + DAY);
+        assert!(claude_week(samples, rows).intervals.is_empty());
+    }
+
+    #[test]
+    fn model_spend_needs_the_recorded_account_even_when_the_week_can_fall_back_to_a_name() {
+        let mut rows = hourly(&[(MON, Some("d-work"), 10.0)]);
+        rows.rows[0].provider = "claude".into();
+        let mut history = json!({"trails": [{"provider": "claude", "credential": "work",
+            "accountDigest": "forgotten", "window": "secondary", "windowMinutes": WEEK_MINUTES,
+            "resetsAt": iso(MON + 7 * DAY), "samples": [[MON, 0], [MON + HOUR, 5]]}]});
+        let named = HashMap::from([(("claude".into(), "work".into()), "d-work".into())]);
+        let open = |h: &Value| weeks(h, &rows, &named, &known(), &TimeZone::UTC, MON + 2 * HOUR);
+        assert_eq!(open(&history)[0].usd, 10.0);
+        assert!(open(&history)[0].intervals.is_empty());
+        history["trails"][0]["accountDigest"] = json!("d-work");
+        assert_eq!(open(&history)[0].intervals[0].used, 5);
+    }
+
     #[test]
     fn a_week_counts_its_logins_days_and_a_day_it_covers_in_part_in_proportion() {
         let opened = MON + DAY / 2;
