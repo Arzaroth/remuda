@@ -169,15 +169,12 @@ fn intervals(s: &Span, start: i64, end: i64) -> Vec<Interval> {
     };
     if s.provider != "claude"
         || s.record.get("accountDigest").and_then(Value::as_str) != Some(digest)
-        || start >= end
     {
         return vec![];
     }
     let Some(samples) = samples(s.record) else {
         return vec![];
     };
-    // Stop at a cap or a possible refill, even if a later poll came
-    // back below 100. Earlier observations are still usable.
     let mut previous = None;
     let mut out = Vec::new();
     let mut boundary = None;
@@ -226,7 +223,6 @@ fn match_spend(intervals: &mut [Interval], row: &Row, start: i64, end: i64) {
     let first = intervals.partition_point(|i| i.until <= start);
     for i in intervals[first..].iter_mut().take_while(|i| i.from < end) {
         if row.login.is_none()
-            || row.from.is_none()
             || end - start != HOUR_MS
             || start < i.from
             || end > i.until
