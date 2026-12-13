@@ -143,6 +143,18 @@ describe('value', () => {
     expect(got[2].weeks.map((w) => w.openedAt)).toEqual([7 * DAY, 14 * DAY]);
   });
 
+  it('keeps Fable spend and limits separate from weekly comparisons and plan weights', () => {
+    const all = week(1, { provider: 'claude', usd: 344, used: 52 });
+    const fable = week(1, { provider: 'claude', fable: true, usd: 292, used: 96 });
+    const other = week(1, { provider: 'claude', login: 'other' });
+    const rows = [fable, other, all];
+    expect(plans(rows).find((p) => p.login === 'work')?.weeks).toEqual([all]);
+    const [scoped] = plans(rows, true);
+    expect(scoped.weeks).toEqual([fable]);
+    expect(rate(scoped.weeks)).toBeCloseTo(292 / 96);
+    expect(weights([scoped, ...plans(rows)], { claude: { work: 2, other: 1 } }).has(scoped)).toBe(false);
+  });
+
   it('compares the last closed week with up to four before it', () => {
     const weeks = [0.5, 1, 1, 1, 1, 2].map((v, n) => week(n, { usdPerPercent: v }));
     expect(change([...weeks, week(6, { open: true, usdPerPercent: 9 })])).toBe(2);
