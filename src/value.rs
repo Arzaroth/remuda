@@ -1263,6 +1263,56 @@ mod tests {
     }
 
     #[test]
+    fn model_estimates_skip_the_reset_hour_but_both_meters_keep_its_spend() {
+        let at = MON + HOUR + HOUR / 2;
+        let trail = |window: &str, points: [u64; 4]| {
+            json!({
+                "provider": "claude", "credential": "work", "accountDigest": "d-work",
+                "window": window, "windowMinutes": WEEK_MINUTES, "resetsAt": iso(MON + 7 * DAY),
+                "samples": [[MON, points[0]], [MON + HOUR, points[1]],
+                            [MON + 2 * HOUR, points[2]], [MON + 3 * HOUR, points[3]]]
+            })
+        };
+        let history = json!({"trails": [
+            trail("secondary", [50, 52, 5, 9]),
+            trail(FABLE, [92, 96, 1, 4]),
+        ]});
+        let mut rows = hourly(&[
+            (MON, Some("d-work"), 10.0),
+            (MON + HOUR, Some("d-work"), 60.0),
+            (MON + 2 * HOUR, Some("d-work"), 20.0),
+        ]);
+        for row in &mut rows.rows {
+            row.provider = "claude".into();
+            row.model = "claude-fable-5-2".into();
+        }
+        let got = claude_weeks(&history, &[reset_event(at, "fable")], &rows);
+        assert_eq!(got.len(), 4);
+        for w in got {
+            if w.fable {
+                assert!(w.intervals.is_empty());
+                assert_eq!(w.usd, if w.open { 50.0 } else { 40.0 });
+            } else {
+                assert_eq!(w.intervals.len(), 1);
+                let i = &w.intervals[0];
+                if w.open {
+                    assert_eq!((w.used, w.usd, w.excluded_usd), (4, 20.0, 30.0));
+                    assert_eq!(
+                        (i.from, i.used, i.usd["claude-fable-5-2"]),
+                        (MON + 2 * HOUR, 4, 20.0)
+                    );
+                } else {
+                    assert_eq!(w.usd, 40.0);
+                    assert_eq!(
+                        (i.until, i.used, i.usd["claude-fable-5-2"]),
+                        (MON + HOUR, 2, 10.0)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_missed_reset_still_splits_spend_when_the_samples_expire() {
         let at = MON + DAY;
         let archived = |window: &str, used| {
