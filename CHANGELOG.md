@@ -4,10 +4,16 @@
 
 ### Added
 
-- Usage → Value estimates how much of each Claude login’s shared weekly
-  allowance $1 at API prices uses on each model. It compares models using
-  TokenGauge’s existing hourly spend and quota readings and flags sparse
-  data.
+- Usage's Value tab estimates, for each Claude login, how much of the shared
+  weekly allowance $1 at API prices uses on each model, and how the models
+  compare. It reads the hourly spend and quota readings TokenGauge already
+  keeps (0.62 or later), and shows the likely range of a rate too loose to
+  trust.
+
+### Fixed
+
+- A usage record with a row of absurd bounds no longer risks an arithmetic
+  overflow in the Value tab.
 
 ## [0.47.0] - 2026-12-13
 

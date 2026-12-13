@@ -284,28 +284,42 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   comparison with the weeks before and the measured weight read every week.
   A card says how many of its weeks are hidden, and a login left with none
   is named under the cards.
-- **Claude model value** estimates the shared weekly percentage points used
-  per API dollar and the inverse for each exact model name. Within one
-  login and account, the model with the most matched spend among those with
-  estimates is the baseline. The comparison follows the visible weeks.
-  It uses TokenGauge's existing readings and hourly export. No extra
-  requests go to Claude. The five-hour and model-specific windows stay out.
+- **Claude model value** estimates, for each exact model name, the
+  percentage points of the shared week one API dollar uses, and its
+  inverse. Within one login and account, the baseline is the model with the
+  most matched spend among those rated above zero. Unlike the comparison
+  with the weeks before, the model table follows the filters: it fits the
+  weeks shown. It reads TokenGauge's existing readings and hourly export,
+  so no request goes to Claude, and it reaches back about five weeks, since
+  TokenGauge rolls hours into days after 35 days. The five-hour and
+  model-specific windows stay out.
   - `value::intervals` uses only the recorded account digest, within the
     export's coverage and before a cap or a drop. An hour boundary needs a
     reading on it or equal readings either side. An uncertain boundary
     joins adjacent hours. A flat interval with spend counts. Unclaimed,
-    unpriced or daily usage rules out the interval it touches. Weeks
-    without usable samples still show their ordinary totals.
+    unpriced or daily usage rules out the interval it touches, and an hour
+    the login spent nothing in is left out. Weeks without usable samples
+    still show their ordinary totals.
   - `modelRates` fits the changes in weekly use against dollars by model
     with no intercept, weighting each interval's points per dollar by
-    spend. For each model it removes the variation explained by the other
-    models first. The remaining squared length in the weighted fit is
-    the spend that can distinguish the model. A rate needs two matched
-    intervals and at least two percentage points on that spend at both
-    the pooled and fitted rates. A fixed mix cannot separate the models.
-    Fewer than five matched intervals earns an early estimate label.
-    These are rules of thumb for integer readings. A changing workload,
-    plan changes and missing usage can all move the estimate.
+    spend. A model whose matched spend is worth under two points at the
+    pooled rate stays out of the fit, since a column's size does not limit
+    what it takes from the others. For each model left, the fit removes
+    what the other models explain first. A rate needs two matched
+    intervals and enough spend of the model's own, after that removal, to
+    be worth two points at the pooled rate, so a fixed mix cannot separate
+    its models. A fitted rate below zero shows as zero.
+  - Each rate has a standard error: the scatter of the fit once three
+    intervals are spare, never less than what whole-percent readings allow
+    (a difference of two is off by up to a point). With fewer spare the
+    row says "Early estimate"; when twice the error passes a quarter of
+    the rate it shows that range as "Rough".
+  - What it cannot see: a changing workload, use TokenGauge did not record,
+    and a plan or limit that changed between weeks, which reads as a
+    difference between the models used in them. The export has no
+    freshness per device, so an hour after a synced machine last reported
+    can count as complete while missing that machine's spend
+    ([#102](https://github.com/Arzaroth/remuda/issues/102)).
 
 Charts are inline SVG (`Charts.tsx`) with a hover readout; models and token
 rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
