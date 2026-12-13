@@ -223,7 +223,7 @@ fn match_spend(intervals: &mut [Interval], row: &Row, start: i64, end: i64) {
     let first = intervals.partition_point(|i| i.until <= start);
     for i in intervals[first..].iter_mut().take_while(|i| i.from < end) {
         if row.login.is_none()
-            || end - start != HOUR_MS
+            || end.checked_sub(start) != Some(HOUR_MS)
             || start < i.from
             || end > i.until
             || cost <= 0.0
@@ -347,7 +347,7 @@ pub fn weeks(
             };
             // The row running when the export was made holds what was spent
             // by then, not all of it.
-            let length = end.min(seen) - start;
+            let length = end.min(seen).saturating_sub(start);
             let share = cost.total() * overlap as f64 / length.max(overlap) as f64;
             match (&row.login, digest) {
                 (None, _) => unattributed += share,
