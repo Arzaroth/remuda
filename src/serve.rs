@@ -2880,6 +2880,30 @@ mod tests {
             body["weeks"][0]["intervals"],
             json!([{"from": MON, "until": MON + 3_600_000, "used": 4, "usd": {"claude-x": 20.0}}])
         );
+        assert!(body["matchedUntil"].is_null(), "{body}");
+    }
+
+    #[test]
+    fn the_value_says_where_a_silent_device_ends_the_matched_hours() {
+        let e = env(&OFFLINE);
+        e.stored("work", "u-work", HOUR);
+        let now = crate::fsx::now_ms();
+        let export = json!({
+            "schemaVersion": 1, "generatedAt": now, "currency": "USD", "coversFrom": "2026-01-01",
+            "devices": [{"reportedAt": now - 3 * 3_600_000}, {"reportedAt": now}],
+            "rows": [],
+        });
+        std::fs::write(
+            e.tmp.path().join("tokengauge-window-history.json"),
+            json!({"closed": []}).to_string(),
+        )
+        .unwrap();
+        let app = app_with_tokengauge(&e, &format!("echo '{export}'"));
+
+        let (status, body) = call(&app, "POST", "/api/usage/value", json!({}));
+
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["matchedUntil"], json!(now - 3 * 3_600_000));
     }
 
     #[test]

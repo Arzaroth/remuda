@@ -787,6 +787,27 @@ mod tests {
     }
 
     #[test]
+    fn matched_hours_have_an_end_only_when_the_export_names_a_device_that_counts() {
+        let mut rows = hourly(&[]);
+        rows.generated_at = MON;
+        let mut until = |reported: &[i64], now: i64| {
+            rows.devices = reported
+                .iter()
+                .map(|at| serde_json::from_value(json!({"reportedAt": at})).unwrap())
+                .collect();
+            matched_until(&rows, now)
+        };
+        assert_eq!(until(&[], MON + DAY), None);
+        assert_eq!(until(&[MON - 8 * DAY], MON + DAY), None);
+        assert_eq!(
+            until(&[MON - 8 * DAY, MON - HOUR, MON + HOUR], MON + DAY),
+            Some(MON - HOUR)
+        );
+        assert_eq!(until(&[MON + HOUR], MON + DAY), Some(MON));
+        assert_eq!(until(&[MON + HOUR], MON - DAY), Some(MON - DAY));
+    }
+
+    #[test]
     fn model_spend_needs_the_recorded_account_even_when_the_week_can_fall_back_to_a_name() {
         let mut rows = hourly(&[(MON, Some("d-work"), 10.0)]);
         rows.rows[0].provider = "claude".into();
