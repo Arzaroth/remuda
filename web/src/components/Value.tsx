@@ -10,6 +10,7 @@ import {
   changed,
   changeText,
   cutShort,
+  drift,
   FILTERS,
   modelRates,
   plans,
@@ -83,6 +84,7 @@ function ModelValue(props: { weeks: Week[] }) {
   const rated = createMemo(() => rows().filter((r) => r.perDollar != null));
   const reference = () => (rated().length > 1 ? rated().find((r) => r.perDollar! > 0) : undefined);
   const largest = () => Math.max(...rated().map((r) => r.perDollar!)) || 1;
+  const moved = createMemo(() => drift(props.weeks));
   return (
     <div class="v-models">
       <Show
@@ -132,12 +134,25 @@ function ModelValue(props: { weeks: Week[] }) {
             </tbody>
           </table>
         </div>
+        <Show when={moved()}>
+          {(d) => (
+            <p class="v-note v-moved">
+              $1 of {d().model} used {share(d().earlier.perDollar)} of the week of {day(d().earlier.week.openedAt)} and{' '}
+              {share(d().later.perDollar)} of the week of {day(d().later.week.openedAt)}. Those weeks were not on one scale: the
+              allowance, the plan or the work may have changed, or the record missed activity. Models used in different weeks do
+              not compare here.
+            </p>
+          )}
+        </Show>
         <Show when={rated().length}>
           <p class="v-note">
             Lower percentages mean $1 at API prices uses less of this login's week.{' '}
             <Show when={reference()}>×2 means twice the baseline's weekly use for the same $1. </Show>
-            Workload and activity the record missed move the estimates, and a plan or limit that changed between
-            weeks reads as a difference between the models used in them. Separate model limits are excluded.
+            Workload and activity the record missed move the estimates
+            <Show when={!moved()}>
+              , and a plan or limit that changed between weeks reads as a difference between the models used in them
+            </Show>
+            . Separate model limits are excluded.
           </p>
         </Show>
         <Show when={rows().some((r) => r.perDollar == null)}>

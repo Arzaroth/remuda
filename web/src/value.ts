@@ -163,6 +163,37 @@ export function modelRates(weeks: Week[]): ModelRate[] {
   return fit(weeks).rates;
 }
 
+export type Drift = { model: string; earlier: { week: Week; perDollar: number }; later: { week: Week; perDollar: number } };
+
+const STEADY = 8;
+const APART = 4;
+const WIDE = 1.25;
+
+// A model rated in one week alone, then in another: when the two rates sit
+// further apart than their errors allow, the weeks were not on one scale,
+// and a model rated in one does not compare with a model rated in the other.
+// The widest such pair, or null.
+export function drift(weeks: Week[]): Drift | null {
+  const seen = weeks.flatMap((week) => {
+    const { rates, spare } = fit([week]);
+    if (spare < STEADY) return [];
+    return rates.flatMap((r) => (r.perDollar != null && r.error != null ? [{ week, model: r.model, perDollar: r.perDollar, error: r.error }] : []));
+  });
+  let found: Drift | null = null;
+  let widest = APART;
+  for (const low of seen) {
+    for (const high of seen) {
+      if (low.model !== high.model || high.perDollar < WIDE * low.perDollar) continue;
+      const apart = (high.perDollar - low.perDollar) / Math.hypot(low.error, high.error);
+      if (apart < widest) continue;
+      widest = apart;
+      const [earlier, later] = low.week.openedAt < high.week.openedAt ? [low, high] : [high, low];
+      found = { model: low.model, earlier, later };
+    }
+  }
+  return found;
+}
+
 export type Weight = { advertised: number; measured: number };
 
 export function weights(ps: Plan[], advertised: Record<string, Record<string, number>>): Map<Plan, Weight> {
