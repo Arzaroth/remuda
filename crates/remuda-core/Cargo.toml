@@ -15,7 +15,7 @@ test-support = ["dep:tempfile", "dep:socket2"]
 anyhow = "1"
 base64 = "0.22"
 getrandom = "0.3"
-inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.1.0" }
+inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.2.0" }
 jiff = "0.2"
 libc = "0.2"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls"] }

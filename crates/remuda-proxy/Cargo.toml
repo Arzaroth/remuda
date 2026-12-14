@@ -13,7 +13,7 @@ claude = []
 
 [dependencies]
 anyhow = "1"
-inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.1.0" }
+inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.2.0" }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
