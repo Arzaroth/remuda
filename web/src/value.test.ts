@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, modelRates, plans, rate, removed, weights, type Week } from './value';
+import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, modelRates, plans, rate, removed, waiting, weights, type Week } from './value';
 import type { Login } from './spend';
 
 const DAY = 86_400_000;
@@ -178,6 +178,16 @@ describe('Claude model value', () => {
       expect(modelRates([spent(2, mixed(400), beside)])[0]).toMatchObject({ model: 'opus', count: 9 });
       expect(drift([spent(1, mixed(100), beside), spent(2, mixed(400), beside)])).toBeNull();
     });
+  });
+
+  it('says the matched hours wait once a silent machine leaves a whole hour out', () => {
+    const weeks = [week(0), week(1)];
+    const until = 14 * DAY - 1;
+    expect(waiting(weeks, until, until + 3_600_000)).toBe(until);
+    expect(waiting(weeks, until, until + 3_600_000 - 1)).toBeNull();
+    expect(waiting(weeks, until + 1, until + DAY)).toBeNull();
+    expect(waiting(weeks, null, 1e12)).toBeNull();
+    expect(waiting(weeks, undefined, 1e12)).toBeNull();
   });
 
   it('ignores an interval with no spend and puts the most spend first', () => {
