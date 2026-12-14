@@ -182,10 +182,11 @@ describe('Claude model value', () => {
 
   it('says the matched hours wait once a silent machine leaves a whole hour out', () => {
     const weeks = [week(0), week(1)];
-    const until = 14 * DAY - 1;
-    expect(waiting(weeks, until, until + 3_600_000)).toBe(until);
-    expect(waiting(weeks, until, until + 3_600_000 - 1)).toBeNull();
-    expect(waiting(weeks, until + 1, until + DAY)).toBeNull();
+    const until = 14 * DAY - 3_600_000;
+    expect(waiting(weeks, until, 15 * DAY)).toBe(until);
+    expect(waiting(weeks, until + 1, 15 * DAY)).toBeNull();
+    expect(waiting(weeks, until - DAY, until - DAY + 3_600_000)).toBe(until - DAY);
+    expect(waiting(weeks, until - DAY, until - DAY + 3_600_000 - 1)).toBeNull();
     expect(waiting(weeks, null, 1e12)).toBeNull();
     expect(waiting(weeks, undefined, 1e12)).toBeNull();
   });
