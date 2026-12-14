@@ -23,7 +23,7 @@ export type Week = {
   intervals?: Interval[];
 };
 
-export type ValueAnswer = { weeks?: Week[]; logins?: Record<string, Login>; unavailable?: string };
+export type ValueAnswer = { weeks?: Week[]; logins?: Record<string, Login>; matchedUntil?: number | null; unavailable?: string };
 
 export type Plan = { provider: string; login: string; account: string | null; weeks: Week[] };
 
@@ -53,6 +53,13 @@ export function change(weeks: Week[]): number | null {
 }
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
+
+// Where the hours matched to a model stop while a machine stays silent,
+// once that leaves a whole hour of these weeks out.
+export function waiting(weeks: Week[], until: number | null | undefined, now: number): number | null {
+  return until != null && now - until >= HOUR && weeks.some((w) => w.endsAt > until) ? until : null;
+}
 
 // The days a week ran when a reset closed it before its seventh.
 export function cutShort(w: Week): number | null {

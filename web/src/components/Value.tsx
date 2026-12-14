@@ -14,6 +14,7 @@ import {
   FILTERS,
   modelRates,
   plans,
+  waiting,
   weights,
   type Filters,
   type ModelRate,
@@ -79,7 +80,9 @@ function rough(r: ModelRate): string | null {
   return `Rough: ${share(Math.max(0, r.perDollar - spread), 2)} to ${share(r.perDollar + spread, 2)}`;
 }
 
-function ModelValue(props: { weeks: Week[] }) {
+const moment = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+function ModelValue(props: { weeks: Week[]; until?: number | null }) {
   const rows = createMemo(() => modelRates(props.weeks));
   const rated = createMemo(() => rows().filter((r) => r.perDollar != null));
   const reference = () => (rated().length > 1 ? rated().find((r) => r.perDollar! > 0) : undefined);
@@ -158,6 +161,14 @@ function ModelValue(props: { weeks: Week[] }) {
         <Show when={rows().some((r) => r.perDollar == null)}>
           <p class="v-note">A model needs two intervals, and enough spend of its own, apart from the models it runs beside, to move the week by two points.</p>
         </Show>
+      </Show>
+      <Show when={waiting(props.weeks, props.until, now())}>
+        {(at) => (
+          <p class="v-note">
+            Hours after {moment(at())} are left out: one of your machines has not reported to TokenGauge since, and what it
+            spent then is not in the record. They come back once it reports, or after a week of silence.
+          </p>
+        )}
       </Show>
     </div>
   );
@@ -296,7 +307,7 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                   </Show>
                 </h3>
                 <Show when={p.provider === 'claude' && !scoped()}>
-                  <ModelValue weeks={weeks} />
+                  <ModelValue weeks={weeks} until={props.answer.matchedUntil} />
                 </Show>
                 <Show when={charted().length > 1}>
                   <LineChart
