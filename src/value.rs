@@ -263,14 +263,16 @@ fn match_spend(intervals: &mut [Interval], row: &Row, start: i64, end: i64) {
 /// The export lacks what a device spent since it last reported, so the
 /// stalest device bounds the hours that can be matched. A device silent for
 /// a week is taken to be switched off, or one retired would bound them all.
-fn reported(export: &UsageExport, seen: i64) -> i64 {
+/// `None` when the export names no device that bounds them.
+pub fn matched_until(export: &UsageExport, now: i64) -> Option<i64> {
+    let seen = export.generated_at.min(now);
     export
         .devices
         .iter()
         .map(|device| device.reported_at)
         .filter(|at| seen.saturating_sub(*at) <= WEEK_MINUTES as i64 * 60_000)
         .min()
-        .unwrap_or(i64::MAX)
+        .map(|at| at.min(seen))
 }
 
 impl Span<'_> {
@@ -472,7 +474,7 @@ pub fn weeks(
         .and_then(day_ms)
         .map(|(s, _)| s);
     let seen = export.generated_at.min(now);
-    let whole = seen.min(reported(export, seen));
+    let whole = matched_until(export, now).unwrap_or(seen);
     let mut out = Vec::new();
     for (i, s) in spans.iter().enumerate() {
         let next = spans

@@ -790,6 +790,7 @@ impl App {
             Ok(resets) => resets,
             Err(e) => return json!({ "unavailable": format!("Cannot read reset history: {e:#}") }),
         };
+        let now = crate::fsx::now_ms();
         let weeks = crate::value::weeks(
             &history,
             &resets,
@@ -797,9 +798,13 @@ impl App {
             &digests,
             &known,
             &jiff::tz::TimeZone::system(),
-            crate::fsx::now_ms(),
+            now,
         );
-        json!({ "weeks": weeks, "logins": logins })
+        json!({
+            "weeks": weeks,
+            "logins": logins,
+            "matchedUntil": crate::value::matched_until(&export, now),
+        })
     }
 
     fn versions(&self, force: bool) -> Result<Value> {
