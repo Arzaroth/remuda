@@ -106,7 +106,7 @@ export type ModelRate = {
 const POINTS = 2;
 const SPARE = 3;
 
-export function modelRates(weeks: Week[]): ModelRate[] {
+function fit(weeks: Week[]): { rates: ModelRate[]; spare: number } {
   const spent = (i: Interval) => Object.values(i.usd).reduce((a, b) => a + b, 0);
   const intervals = weeks.flatMap((w, week) => (w.intervals ?? []).map((i) => ({ ...i, week }))).filter((i) => spent(i) > 0);
   const totals = intervals.map(spent);
@@ -127,7 +127,7 @@ export function modelRates(weeks: Week[]): ModelRate[] {
   const left = against(all, points);
   const spare = intervals.length - all.length;
   const scatter = spare > 0 ? dot(left, left) / spare : 0;
-  return samples
+  const rates = samples
     .map((s) => {
       const index = fitted.indexOf(s);
       const none = { ...s, perDollar: null, error: null };
@@ -152,6 +152,11 @@ export function modelRates(weeks: Week[]): ModelRate[] {
       };
     })
     .sort((a, b) => b.usd - a.usd);
+  return { rates, spare };
+}
+
+export function modelRates(weeks: Week[]): ModelRate[] {
+  return fit(weeks).rates;
 }
 
 export type Weight = { advertised: number; measured: number };
