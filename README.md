@@ -339,6 +339,13 @@ its likely range. Workload, use TokenGauge did not see and a plan or limit
 that changed between weeks all move the estimates. Separate model limits
 are excluded.
 
+With several machines synced, TokenGauge (0.65 or later) says when each one
+last reported, and what a machine spent since is not in the record. Hours
+after the least recent report are left out of the table until that machine
+reports again or has been silent for a week, and the login says so. When one
+model's rate in two weeks differs by more than chance allows, a warning names
+the weeks: models used in different weeks then do not compare.
+
 The URL it prints carries an access token in its fragment. Every request must
 send that token back and name this listener in its `Host` and `Origin`, so
 another site open in the same browser cannot drive it.

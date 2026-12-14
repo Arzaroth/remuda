@@ -311,6 +311,16 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
     unpriced or daily usage rules out the interval it touches, and an hour
     the login spent nothing in is left out. Weeks without usable samples
     still show their ordinary totals.
+  - Matched hours stop at `value::matched_until`. The export adds up every
+    machine TokenGauge syncs and holds each one's spend only up to its last
+    report, which its `devices` give (`reportedAt`, TokenGauge 0.65 or
+    later; without them nothing stops). The least recent report among the
+    devices heard from within a week is the end: a machine silent longer
+    is taken to be switched off, or a retired one would end them for good.
+    The answer carries it as `matchedUntil`, and a login whose weeks reach
+    past it by an hour says which hours wait (`waiting`). A report is not a
+    heartbeat: a peer publishes only when its data changes, so the hours
+    after an idle machine's last change wait until it changes again.
   - `modelRates` fits the changes in weekly use against dollars by model
     with no intercept, weighting each interval's points per dollar by
     spend. A model whose matched spend is worth under two points at the
@@ -323,15 +333,21 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   - Each rate has a standard error: the scatter of the fit once three
     intervals are spare, never less than what whole-percent readings allow
     (each is off by up to half a point, and neighbouring intervals share
-    the reading between them). With fewer spare the
+    the reading between them) or than each interval's own miss does (hours
+    of very different spend do not scatter alike, and the largest decide
+    the rate). With fewer spare the
     row says "Early estimate"; when twice the error passes a quarter of
     the rate it shows that range as "Rough".
+  - `drift` rates each week alone and compares one model across them. Two
+    weeks with eight intervals to spare whose rates are a quarter apart and
+    four of their joint errors apart were not on one scale, and the table
+    warns with the widest such pair: a model rated in one does not compare
+    with a model rated in the other. The warning names no cause.
   - What it cannot see: a changing workload, use TokenGauge did not record,
     and a plan or limit that changed between weeks, which reads as a
-    difference between the models used in them. The export has no
-    freshness per device, so an hour after a synced machine last reported
-    can count as complete while missing that machine's spend
-    ([#102](https://github.com/Arzaroth/remuda/issues/102)).
+    difference between the models used in them unless a model is rated on
+    both sides of the change. A machine that spends for over a week without
+    reporting is trusted to be off.
 
 Charts are inline SVG (`Charts.tsx`) with a hover readout; models and token
 rates take a fixed categorical palette (`--c1` to `--c7`, validated for both

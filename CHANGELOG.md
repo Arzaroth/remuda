@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- In Usage → Value, a warning names two weeks when one Claude model's
+  rate differs between them by more than chance allows. Models used in
+  different weeks then do not compare.
+
+### Changed
+
+- The model table leaves out the hours after one of your synced machines
+  last reported to TokenGauge (0.65 or later), since what it spent then is
+  not in the record yet. They come back once it reports, or after a week
+  of silence, and the login says which hours wait.
+
+### Fixed
+
+- A model rate's range could be too narrow when a few hours held most of
+  the spend.
+
 ## [0.48.0] - 2026-12-13
 
 ### Added
