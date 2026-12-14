@@ -751,6 +751,40 @@ mod tests {
     }
 
     #[test]
+    fn model_spend_stops_where_the_stalest_device_not_silent_for_a_week_last_reported() {
+        let samples = json!([
+            [MON, 0],
+            [MON + HOUR, 4],
+            [MON + 2 * HOUR, 8],
+            [MON + 3 * HOUR, 12]
+        ]);
+        let mut rows = hourly(&[
+            (MON, Some("d-work"), 20.0),
+            (MON + HOUR, Some("d-work"), 20.0),
+            (MON + 2 * HOUR, Some("d-work"), 20.0),
+        ]);
+        rows.generated_at = MON + 7 * DAY + HOUR;
+        let mut matched = |reported: &[i64]| {
+            rows.devices = reported
+                .iter()
+                .map(|at| serde_json::from_value(json!({"reportedAt": at})).unwrap())
+                .collect();
+            claude_week(samples.clone(), rows.clone()).intervals.len()
+        };
+        assert_eq!(matched(&[]), 3);
+        assert_eq!(matched(&[MON + 3 * HOUR]), 3);
+        assert_eq!(matched(&[MON + 3 * HOUR - 1]), 2);
+        assert_eq!(
+            matched(&[MON + 3 * HOUR, MON + 2 * HOUR, MON + 4 * HOUR]),
+            2
+        );
+        assert_eq!(matched(&[MON + HOUR]), 1);
+        assert_eq!(matched(&[MON + HOUR - 1]), 3);
+        assert_eq!(matched(&[MON + HOUR - 1, MON + 2 * HOUR]), 2);
+        assert_eq!(matched(&[MON + 9 * DAY]), 3);
+    }
+
+    #[test]
     fn model_spend_needs_the_recorded_account_even_when_the_week_can_fall_back_to_a_name() {
         let mut rows = hourly(&[(MON, Some("d-work"), 10.0)]);
         rows.rows[0].provider = "claude".into();
