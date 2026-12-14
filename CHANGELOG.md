@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-14
+
 ### Added
 
 - In Usage → Value, a warning names two weeks when one Claude model's
