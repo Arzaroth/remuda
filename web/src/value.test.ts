@@ -118,7 +118,18 @@ describe('Claude model value', () => {
       ...Array.from({ length: 6 }, (_, i): [number, Record<string, number>] => [i % 2 ? 20 : 0, { opus: 100 }]),
     )]);
     expect(uneven.perDollar).toBeCloseTo(0.1);
-    expect(uneven.error).toBeCloseTo(Math.sqrt(1 / 500));
+    expect(uneven.error).toBeCloseTo(1.2 * Math.sqrt(1 / 600));
+  });
+
+  it('widens the error when the largest hours are the ones that miss', () => {
+    const [opus] = modelRates([withSpend(
+      ...Array.from({ length: 8 }, (): [number, Record<string, number>] => [1, { opus: 10 }]),
+      [80, { opus: 1000 }],
+      [120, { opus: 1000 }],
+    )]);
+    expect(opus.perDollar).toBeCloseTo(0.1);
+    expect(opus.error).toBeCloseTo((Math.SQRT2 * 20) / (1 - 1000 / 2080) / 2080);
+    expect(opus.error!).toBeGreaterThan(3 * Math.sqrt((800 / 1000 / 9) * 2080) / 2080);
   });
 
   it('rates a model whose spend is worth exactly two points', () => {

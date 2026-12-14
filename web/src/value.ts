@@ -127,6 +127,7 @@ function fit(weeks: Week[]): { rates: ModelRate[]; spare: number } {
   const left = against(all, points);
   const spare = intervals.length - all.length;
   const scatter = spare > 0 ? dot(left, left) / spare : 0;
+  const pull = intervals.map((_, j) => all.reduce((n, q) => n + q[j] * q[j], 0));
   const rates = samples
     .map((s) => {
       const index = fitted.indexOf(s);
@@ -145,10 +146,13 @@ function fit(weeks: Week[]): { rates: ModelRate[]; spare: number } {
         }
       });
       const rounding = [...readings.values()].reduce((n, x) => n + x * x, 0) / 12;
+      // Hours of very different spend do not scatter alike, and one scatter
+      // for all understates the error: each interval answers for its own miss.
+      const uneven = own.reduce((n, x, j) => n + ((x * left[j]) / Math.max(1 - pull[j], 1e-9)) ** 2, 0);
       return {
         ...s,
         perDollar: Math.max(0, dot(own, points) / dollars),
-        error: spare >= SPARE ? Math.sqrt(Math.max(scatter * dollars, rounding)) / dollars : null,
+        error: spare >= SPARE ? Math.sqrt(Math.max(scatter * dollars, rounding, uneven)) / dollars : null,
       };
     })
     .sort((a, b) => b.usd - a.usd);
