@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange, change, changed, changeText, cutShort, FILTERS, kept, modelRates, plans, rate, removed, weights, type Week } from './value';
+import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, modelRates, plans, rate, removed, weights, type Week } from './value';
 import type { Login } from './spend';
 
 const DAY = 86_400_000;
@@ -135,6 +135,49 @@ describe('Claude model value', () => {
   it('rates a model whose spend is worth exactly two points', () => {
     const [opus] = modelRates([withSpend([1, { opus: 10 }], [1, { opus: 10 }])]);
     expect(opus.perDollar).toBeCloseTo(0.1);
+  });
+
+  describe('weeks apart', () => {
+    const spent = (opened: number, used: number[], usd: (i: number) => Record<string, number> = () => ({ opus: 100 })) => ({
+      ...withSpend(...used.map((n, i): [number, Record<string, number>] => [n, usd(i)])),
+      openedAt: opened,
+    });
+    const flat = (n: number, used: number) => Array.from({ length: n }, () => used);
+    const noisy = (base: number) => Array.from({ length: 10 }, (_, i) => base + (i % 2 ? 4 : -4));
+    const steady = spent(1, flat(9, 100));
+
+    it('names the model, the earlier week first', () => {
+      const moved = drift([spent(2, flat(9, 130)), steady]);
+      expect(moved).toMatchObject({ model: 'opus', earlier: { week: steady }, later: { week: { openedAt: 2 } } });
+      expect(moved?.earlier.perDollar).toBeCloseTo(1);
+      expect(moved?.later.perDollar).toBeCloseTo(1.3);
+    });
+
+    it('takes the widest pair of one model', () => {
+      expect(drift([steady, spent(2, flat(9, 130)), spent(3, flat(9, 400))])).toMatchObject({
+        earlier: { week: steady },
+        later: { week: { openedAt: 3 } },
+      });
+      expect(drift([steady, spent(2, flat(9, 130), () => ({ fable: 100 }))])).toBeNull();
+      expect(drift([steady])).toBeNull();
+    });
+
+    it('needs the rates a quarter apart', () => {
+      expect(drift([steady, spent(2, flat(9, 120))])).toBeNull();
+    });
+
+    it('needs them four of their joint errors apart', () => {
+      expect(drift([spent(1, noisy(10)), spent(2, noisy(17))])).toBeNull();
+      expect(drift([spent(1, noisy(10)), spent(2, noisy(19))])).toMatchObject({ model: 'opus' });
+    });
+
+    it('needs eight intervals to spare in each week, however many a model has', () => {
+      expect(drift([steady, spent(2, flat(8, 130))])).toBeNull();
+      const beside = (i: number): Record<string, number> => (i % 2 ? { opus: 100, fable: 100 } : { opus: 100 });
+      const mixed = (opus: number) => Array.from({ length: 9 }, (_, i) => opus + (i % 2 ? 100 : 0));
+      expect(modelRates([spent(2, mixed(400), beside)])[0]).toMatchObject({ model: 'opus', count: 9 });
+      expect(drift([spent(1, mixed(100), beside), spent(2, mixed(400), beside)])).toBeNull();
+    });
   });
 
   it('ignores an interval with no spend and puts the most spend first', () => {
