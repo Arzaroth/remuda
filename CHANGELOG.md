@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Usage and Value no longer list a Claude login twice: the spend and weeks
+  it recorded before logins were keyed on their organization count under
+  it.
+- In Value, a week counted from the level a reset left on the meter shows
+  the meter's own level under its Used, and says what it counts from.
+- In Value, the model table's bars line up, and spend under a cent before a
+  week's first reading is no longer listed.
+
 ## [0.50.0] - 2026-12-15
 
 ### Added
