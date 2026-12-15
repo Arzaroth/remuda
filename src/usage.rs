@@ -34,16 +34,19 @@ fn first_day(days: u32) -> String {
 /// The digest a Claude login's spend and weeks were recorded under before
 /// logins were keyed on their organization, to the login's own digest, for
 /// each account only one stored login holds. None while a stored login
-/// cannot be read, since it may hold the same account.
+/// cannot be read or its sidecar does not vouch for its credentials, since
+/// it may hold the same account.
 pub fn aliases(store: &Store, providers: &[&dyn Provider]) -> HashMap<String, String> {
     let mut own = HashSet::new();
     let mut by_account: HashMap<String, Vec<String>> = HashMap::new();
     for p in providers.iter().filter(|p| p.id() == "claude") {
         let entries = store.list(p.id()).unwrap_or_default();
-        let stored = std::fs::read_dir(store.root().join(p.id()))
-            .map(|dir| inferfolio::credentials::names(dir).len())
-            .unwrap_or(0);
-        if entries.len() < stored {
+        let Ok(dir) = std::fs::read_dir(store.root().join(p.id())) else {
+            return HashMap::new();
+        };
+        if entries.len() < inferfolio::credentials::names(dir).len()
+            || entries.iter().any(|e| !e.verified)
+        {
             return HashMap::new();
         }
         for entry in entries {

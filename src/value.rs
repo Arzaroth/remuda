@@ -78,8 +78,8 @@ pub struct Week {
 
 /// One weekly window instance as the history file has it.
 #[derive(Clone)]
-struct Span<'a> {
-    recorded: Option<&'a str>,
+struct Span {
+    recorded: Option<String>,
     provider: String,
     login: Option<String>,
     digest: Option<String>,
@@ -97,7 +97,7 @@ fn ms(v: Option<&Value>) -> Option<i64> {
     Some(v?.as_str()?.parse::<Timestamp>().ok()?.as_millisecond())
 }
 
-fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
+fn spans(history: &Value, now: i64) -> Vec<Span> {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     let weekly = |v: &Value| {
         v.get("windowMinutes").and_then(Value::as_u64) == Some(WEEK_MINUTES)
@@ -136,7 +136,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
         };
         let samples = samples(c).unwrap_or_default();
         out.push(Span {
-            recorded: c["accountDigest"].as_str(),
+            recorded: c["accountDigest"].as_str().map(str::to_owned),
             provider,
             login: text(c, "credential"),
             digest: text(c, "accountDigest"),
@@ -162,7 +162,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
         }
         let due = resets - WEEK_MINUTES as i64 * 60_000;
         out.push(Span {
-            recorded: t["accountDigest"].as_str(),
+            recorded: t["accountDigest"].as_str().map(str::to_owned),
             provider,
             login: text(t, "credential"),
             digest: text(t, "accountDigest"),
@@ -194,10 +194,7 @@ pub struct Interval {
 /// between equal ones. A change straddling the hour joins the hours on
 /// either side. Keep flat intervals too, or rounding biases the rate up.
 fn intervals(s: &Span, start: i64, end: i64) -> Vec<Interval> {
-    if s.provider != "claude"
-        || s.window == FABLE
-        || s.recorded.is_none()
-        || s.recorded != s.digest.as_deref()
+    if s.provider != "claude" || s.window == FABLE || s.recorded.is_none() || s.recorded != s.digest
     {
         return vec![];
     }
@@ -277,7 +274,7 @@ pub fn matched_until(export: &UsageExport, now: i64) -> Option<i64> {
         .map(|at| at.min(seen))
 }
 
-impl Span<'_> {
+impl Span {
     fn same_meter(&self, other: &Self) -> bool {
         self.provider == other.provider
             && self.login == other.login
@@ -426,11 +423,8 @@ pub fn weeks(
             .as_ref()
             .and_then(|name| digests.get(&(s.provider.clone(), name.clone())))
             .cloned();
-        s.digest = s
-            .digest
-            .take()
-            .and_then(|d| known.get(&d).cloned())
-            .or(named);
+        s.recorded = s.recorded.take().and_then(|d| known.get(&d).cloned());
+        s.digest = s.recorded.clone().or(named);
     }
     let slot = |w: &str| FIXED.iter().position(|f| *f == w).unwrap_or(FIXED.len());
     let shadowed: Vec<bool> = spans
@@ -1645,6 +1639,3 @@ mod tests {
         assert_eq!(gone.usd_per_percent, None);
     }
 }
-    /// The meter's own last reading, for a week with a baseline.
-    pub meter: Option<u64>,
-            meter: baseline.map(|_| s.used),
