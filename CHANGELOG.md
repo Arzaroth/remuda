@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-15
+
 ### Added
 
 - A scoped proxy key can name several aliases, and one of them as its
