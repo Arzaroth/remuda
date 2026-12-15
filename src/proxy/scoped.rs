@@ -111,14 +111,17 @@ impl<'a> Router<'a> {
             .matching(request.presented().ok_or_else(forbidden)?)
             .ok_or_else(forbidden)?;
         let scope = key.scope.as_ref().ok_or_else(forbidden)?;
-        if !settings.enabled || key.id != request.key_id || scope.alias != request.alias {
+        if !settings.enabled
+            || key.id != request.key_id
+            || !scope.aliases.iter().any(|a| a == request.alias)
+        {
             return Err(forbidden());
         }
         let (rules, version) = routing::load(self.store).map_err(|_| unavailable())?;
         let alias = rules
             .aliases
             .iter()
-            .find(|a| a.name == scope.alias)
+            .find(|a| a.name == request.alias)
             .ok_or_else(forbidden)?;
         let policies = [alias.policy.as_str(), scope.policy.as_str()];
         let grants = rules.grants(&policies).map_err(|_| forbidden())?;

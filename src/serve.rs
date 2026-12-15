@@ -964,11 +964,10 @@ impl App {
                 if rules.removes_names_from(&previous) {
                     for key in self.proxy_file().read()?.keys {
                         if let Some(scope) = key.scope
-                            && (!rules.policies.iter().any(|p| p.name == scope.policy)
-                                || !rules.aliases.iter().any(|a| a.name == scope.alias))
+                            && !scope.fits(&rules)
                         {
                             bail!(
-                                "revoke the scoped key {} before removing or renaming its policy or alias",
+                                "revoke the scoped key {} before removing or renaming its policy or one of its aliases",
                                 key.name
                             );
                         }
@@ -1074,10 +1073,8 @@ impl App {
                     .transpose()?;
                 if let Some(scope) = &scope {
                     let (rules, _) = crate::routing::load(store)?;
-                    if !rules.policies.iter().any(|p| p.name == scope.policy)
-                        || !rules.aliases.iter().any(|a| a.name == scope.alias)
-                    {
-                        bail!("save the key's policy and alias first");
+                    if !scope.fits(&rules) {
+                        bail!("save the key's policy and aliases first");
                     }
                 }
                 let key = self.proxy_file().add_key(spec()?, scope)?;
@@ -1327,7 +1324,9 @@ impl proxy::Backend for App {
         let key = settings.matching(presented)?;
         Some(remuda_proxy::Access {
             id: key.id.clone(),
-            alias: key.scope.as_ref().map(|s| s.alias.clone()),
+            scope: key.scope.as_ref().map(|s| remuda_proxy::Scope {
+                aliases: s.aliases.clone(),
+            }),
         })
     }
 
@@ -1602,7 +1601,7 @@ mod tests {
             .add_key(
                 "runner",
                 Some(proxy::settings::Scope {
-                    alias: "ocr".into(),
+                    aliases: vec!["ocr".into()],
                     policy: "ci".into(),
                 }),
             )

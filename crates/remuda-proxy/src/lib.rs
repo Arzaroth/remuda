@@ -20,12 +20,18 @@ use std::sync::{Mutex, Weak};
 
 pub use forward::Refusal;
 
-/// A journal-safe key ID. An alias restricts both listing and generation.
+/// A journal-safe key ID. A scope restricts both listing and generation.
 /// Only unrestricted requests can use a provider's live login.
 #[derive(Clone)]
 pub struct Access {
     pub id: String,
-    pub alias: Option<String>,
+    pub scope: Option<Scope>,
+}
+
+/// The aliases a scoped key may request.
+#[derive(Clone)]
+pub struct Scope {
+    pub aliases: Vec<String>,
 }
 
 /// The original input to host selection on each scoped attempt.
@@ -74,7 +80,7 @@ pub trait Backend: Send + Sync {
     /// Override for scoped access. A missing grant always refuses the call.
     fn authorize(&self, presented: &str) -> Option<Access> {
         self.authenticate(presented)
-            .map(|id| Access { id, alias: None })
+            .map(|id| Access { id, scope: None })
     }
     /// Resolve a scoped alias on every attempt. Never fall back to live credentials.
     fn select(&self, _request: RouteRequest<'_>) -> Result<Selection<'_, Self::Provider>, Refusal> {

@@ -50,10 +50,70 @@ pub struct Key {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "StoredScope", into = "StoredScope")]
 pub struct Scope {
     pub policy: String,
-    pub alias: String,
+    pub aliases: Vec<String>,
+}
+
+// A single alias keeps the 0.49 spelling, which that version still reads.
+// Any other shape makes it refuse the file rather than widen the key.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredScope {
+    policy: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alias: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aliases: Vec<String>,
+}
+
+impl Scope {
+    /// Whether the rules still hold its policy and every alias it names.
+    pub fn fits(&self, rules: &crate::routing::Routing) -> bool {
+        rules.policies.iter().any(|p| p.name == self.policy)
+            && self
+                .aliases
+                .iter()
+                .all(|name| rules.aliases.iter().any(|a| &a.name == name))
+    }
+}
+
+impl TryFrom<StoredScope> for Scope {
+    type Error = String;
+
+    fn try_from(s: StoredScope) -> Result<Self, String> {
+        let aliases = match (s.alias, s.aliases) {
+            (Some(alias), aliases) if aliases.is_empty() => vec![alias],
+            (None, aliases) if !aliases.is_empty() => aliases,
+            _ => return Err("a scope names its aliases once".into()),
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        if !aliases.iter().all(|a| !a.is_empty() && seen.insert(a)) {
+            return Err("a scope's aliases are distinct names".into());
+        }
+        Ok(Scope {
+            policy: s.policy,
+            aliases,
+        })
+    }
+}
+
+impl From<Scope> for StoredScope {
+    fn from(s: Scope) -> Self {
+        match <[String; 1]>::try_from(s.aliases) {
+            Ok([alias]) => StoredScope {
+                policy: s.policy,
+                alias: Some(alias),
+                aliases: Vec::new(),
+            },
+            Err(aliases) => StoredScope {
+                policy: s.policy,
+                alias: None,
+                aliases,
+            },
+        }
+    }
 }
 
 // Older versions read only "keys" and ignore unknown fields. They must
@@ -226,7 +286,7 @@ mod tests {
                 "ci",
                 Some(Scope {
                     policy: "work".into(),
-                    alias: "ocr".into(),
+                    aliases: vec!["ocr".into()],
                 }),
             )
             .unwrap();

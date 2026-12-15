@@ -8,7 +8,7 @@ use super::journal::Trace;
 use super::listen::error_body;
 use super::route;
 use super::translate;
-use super::{Access, Backend, Feedback, RouteRequest, Selection};
+use super::{Access, Backend, Feedback, RouteRequest, Scope, Selection};
 use crate::http::Head;
 use crate::http::write_head;
 use crate::now_ms;
@@ -155,13 +155,18 @@ fn active<P: Provider + ?Sized>(p: &P) -> Result<P::Login, Refusal> {
 /// A scoped attempt always starts with the original body. Only a temporary
 /// upstream refusal before write_head can advance to the next target.
 pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Result<(), Refusal> {
-    let Some(alias) = call.key.alias.as_deref() else {
+    let Some(scope) = call.key.scope.as_ref() else {
         return attempt(backend, call, out, None).0;
     };
-    if call.body["model"].as_str() != Some(alias)
-        || ["models", "provider", "route", "fallbacks"]
-            .iter()
-            .any(|k| call.body.get(*k).is_some())
+    let Some(alias) = call.body["model"]
+        .as_str()
+        .and_then(|m| scope.aliases.iter().find(|a| *a == m))
+    else {
+        return Err(refuse(403, "model outside key scope"));
+    };
+    if ["models", "provider", "route", "fallbacks"]
+        .iter()
+        .any(|k| call.body.get(*k).is_some())
     {
         return Err(refuse(403, "model outside key scope"));
     }
@@ -494,10 +499,10 @@ const KEPT_BODY: usize = 8 << 20;
 
 /// The models of every provider with an active login, in the shape the
 /// client asked for.
-pub fn models(backend: &impl Backend, anthropic: bool, alias: Option<&str>) -> Value {
+pub fn models(backend: &impl Backend, anthropic: bool, scope: Option<&Scope>) -> Value {
     let mut ids = Vec::new();
-    if let Some(alias) = alias {
-        ids.push(("remuda", alias));
+    if let Some(scope) = scope {
+        ids.extend(scope.aliases.iter().map(|a| ("remuda", a.as_str())));
     } else {
         for p in backend.providers() {
             let live = matches!(p.live(), Ok(Some(_)));

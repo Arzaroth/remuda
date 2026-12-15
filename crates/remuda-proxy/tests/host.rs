@@ -150,7 +150,7 @@ fn an_independent_host_authenticates_routes_and_records() {
 
 #[test]
 fn scoped_attempts_use_host_logins_and_recheck_permission_after_a_refusal() {
-    use remuda_proxy::{Access, Feedback, Refusal, RouteRequest, Selection};
+    use remuda_proxy::{Access, Feedback, Refusal, RouteRequest, Scope, Selection};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     struct Scoped {
@@ -166,7 +166,9 @@ fn scoped_attempts_use_host_logins_and_recheck_permission_after_a_refusal() {
         fn authorize(&self, presented: &str) -> Option<Access> {
             (presented == "test-key").then(|| Access {
                 id: "client".into(),
-                alias: Some("review".into()),
+                scope: Some(Scope {
+                    aliases: vec!["review".into()],
+                }),
             })
         }
         fn select(&self, request: RouteRequest<'_>) -> Result<Selection<'_, Local>, Refusal> {

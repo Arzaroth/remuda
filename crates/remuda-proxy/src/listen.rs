@@ -175,7 +175,7 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
     match (head.method.as_str(), head.path.as_str(), format) {
         ("GET", "/v1/models" | "/models", _) => {
             let anthropic = head.header("anthropic-version").is_some();
-            let body = forward::models(backend, anthropic, key.alias.as_deref()).to_string();
+            let body = forward::models(backend, anthropic, key.scope.as_ref()).to_string();
             let _ = write_head(&mut stream, 200, "application/json", Some(body.len()), &[])
                 .and_then(|()| stream.write_all(body.as_bytes()));
         }
