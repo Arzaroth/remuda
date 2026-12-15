@@ -740,10 +740,15 @@ impl App {
             return answer.clone();
         }
         let answer = match crate::usage::spend(self.places.tokengauge.as_deref(), days, by_hour) {
-            Ok(export) => json!({
-                "export": export,
-                "logins": crate::usage::logins(&self.store, &self.providers()),
-            }),
+            Ok(mut export) => {
+                let providers = self.providers();
+                let aliases = crate::usage::aliases(&self.store, &providers);
+                crate::usage::merge_aliases(&mut export, &aliases);
+                json!({
+                    "export": export,
+                    "logins": crate::usage::logins(&self.store, &providers, &aliases),
+                })
+            }
             Err(e) => json!({ "unavailable": format!("{e:#}") }),
         };
         if let Ok(mut spent) = self.spent.lock() {
@@ -764,7 +769,11 @@ impl App {
         };
         let logins = spent.get("logins").cloned().unwrap_or(Value::Null);
         let named = logins.as_object().into_iter().flatten();
-        let known = named.clone().map(|(digest, _)| digest.clone()).collect();
+        let mut known: std::collections::HashMap<String, String> = named
+            .clone()
+            .map(|(digest, _)| (digest.clone(), digest.clone()))
+            .collect();
+        known.extend(crate::usage::aliases(&self.store, &self.providers()));
         let mut digests = std::collections::HashMap::new();
         for removed in [false, true] {
             for (digest, l) in named.clone() {
@@ -3082,9 +3091,7 @@ mod tests {
             &body["logins"][inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"))];
         assert_eq!(work["name"], "work");
         assert!(work.get("removed").is_none());
-        let before_organizations = &body["logins"][inferfolio::usage::account_digest("u-work")];
-        assert_eq!(before_organizations["name"], "work");
-        assert!(before_organizations.get("removed").is_none());
+        assert!(body["logins"][inferfolio::usage::account_digest("u-work")].is_null());
     }
 
     #[test]

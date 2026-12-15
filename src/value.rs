@@ -17,7 +17,7 @@
 //! keeps the weeks that ended before the move; a week the move cut through
 //! is not counted, since its percent covers the whole of it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use crate::logbook::Event;
@@ -404,8 +404,8 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
     }
 }
 
-/// The weeks of every login, newest first. A week's login is the account
-/// digest TokenGauge recorded with it when `known` holds it, else the one
+/// The weeks of every login, newest first. A week's login is the one `known`
+/// maps the account digest TokenGauge recorded with it to, else the one
 /// `digests` gives its provider and name: a name the store reused for another
 /// account names the stored one.
 pub fn weeks(
@@ -413,7 +413,7 @@ pub fn weeks(
     events: &[Event],
     export: &UsageExport,
     digests: &HashMap<(String, String), String>,
-    known: &HashSet<String>,
+    known: &HashMap<String, String>,
     tz: &TimeZone,
     now: i64,
 ) -> Vec<Week> {
@@ -424,7 +424,11 @@ pub fn weeks(
             .as_ref()
             .and_then(|name| digests.get(&(s.provider.clone(), name.clone())))
             .cloned();
-        s.digest = s.digest.take().filter(|d| known.contains(d)).or(named);
+        s.digest = s
+            .digest
+            .take()
+            .and_then(|d| known.get(&d).cloned())
+            .or(named);
     }
     let slot = |w: &str| FIXED.iter().position(|f| *f == w).unwrap_or(FIXED.len());
     let shadowed: Vec<bool> = spans
@@ -652,8 +656,8 @@ mod tests {
         ])
     }
 
-    fn known() -> HashSet<String> {
-        digests().into_values().collect()
+    fn known() -> HashMap<String, String> {
+        digests().into_values().map(|d| (d.clone(), d)).collect()
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -1483,7 +1487,7 @@ mod tests {
             None,
         );
         let mut known = known();
-        known.insert("d-gone".into());
+        known.insert("d-gone".into(), "d-gone".into());
         let weeks = weeks(
             &history,
             &[],
