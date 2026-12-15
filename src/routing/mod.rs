@@ -61,6 +61,22 @@ pub struct Alias {
     pub name: String,
     pub policy: String,
     pub models: Vec<String>,
+    /// The alias is the model's own name, sent to the provider its prefix
+    /// names.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passthrough: bool,
+}
+
+impl Alias {
+    /// `provider/model` targets in fallback order.
+    pub fn targets(&self) -> Vec<String> {
+        if !self.passthrough {
+            return self.models.clone();
+        }
+        remuda_proxy::route::route(&self.name, &crate::PROVIDERS)
+            .map(|(provider, model)| vec![format!("{provider}/{model}")])
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -261,6 +277,14 @@ impl Routing {
                 "duplicate alias or unknown policy for {}",
                 alias.name
             );
+            if alias.passthrough {
+                ensure!(
+                    alias.models.is_empty() && !alias.targets().is_empty(),
+                    "{} names no provider to pass it to; give it targets instead",
+                    alias.name
+                );
+                continue;
+            }
             ensure!(
                 !alias.models.is_empty()
                     && alias.models.len() <= 16

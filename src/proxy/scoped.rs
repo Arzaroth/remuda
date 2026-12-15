@@ -137,9 +137,9 @@ impl<'a> Router<'a> {
             .as_ref()
             .and_then(|k| self.memory.preferred.lock().ok()?.get(k).cloned())
             .filter(|(_, _, until)| *until > now);
-        let mut order = alias.models.iter().collect::<Vec<_>>();
-        order.sort_by_key(|target| !preferred.as_ref().is_some_and(|(m, _, _)| m == *target));
-        for target in order {
+        let mut order = alias.targets();
+        order.sort_by_key(|target| !preferred.as_ref().is_some_and(|(m, _, _)| m == target));
+        for target in &order {
             if request.attempted.contains(target) {
                 continue;
             }
