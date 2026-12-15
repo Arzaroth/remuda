@@ -247,3 +247,115 @@ fn scoped_attempts_use_host_logins_and_recheck_permission_after_a_refusal() {
     assert!(refused.text().unwrap().contains("revoked"));
     upstream.assert();
 }
+
+#[test]
+fn a_scoped_key_names_any_of_its_aliases_and_its_fallback_answers_the_rest() {
+    use remuda_proxy::{Access, Feedback, Refusal, RouteRequest, Scope, Selection};
+    use std::sync::Mutex;
+
+    struct Scoped {
+        local: Local,
+        fallback: Option<String>,
+        asked: Mutex<Vec<String>>,
+    }
+
+    impl Backend for Scoped {
+        type Provider = Local;
+        fn providers(&self) -> Vec<&Local> {
+            vec![&self.local]
+        }
+        fn authorize(&self, presented: &str) -> Option<Access> {
+            (presented == "test-key").then(|| Access {
+                id: "client".into(),
+                scope: Some(Scope {
+                    aliases: vec!["opus".into(), "quick".into()],
+                    fallback: self.fallback.clone(),
+                }),
+            })
+        }
+        fn select(&self, request: RouteRequest<'_>) -> Result<Selection<'_, Local>, Refusal> {
+            self.asked.lock().unwrap().push(request.alias.to_owned());
+            Ok(Selection {
+                provider: &self.local,
+                model: format!("{}-model", request.alias),
+                login: Login(42),
+                account_id: "team".into(),
+                name: "work".into(),
+                feedback: Box::new(|result| assert!(matches!(result, Feedback::Accepted))),
+            })
+        }
+    }
+
+    let mut server = mockito::Server::new();
+    let [quick, opus] = [("quick-model", 1), ("opus-model", 2)].map(|(model, times)| {
+        server
+            .mock("POST", "/chat")
+            .match_body(mockito::Matcher::PartialJson(json!({"model":model})))
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"id":"answer","choices":[]}"#)
+            .expect(times)
+            .create()
+    });
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let run = |fallback: Option<&str>, models: &[&str]| {
+        let host = Arc::new(Scoped {
+            local: Local { url: server.url() },
+            fallback: fallback.map(str::to_owned),
+            asked: Mutex::default(),
+        });
+        let control = Control::default();
+        control.apply(
+            Arc::downgrade(&host),
+            Some(Bind {
+                port: 0,
+                lan: false,
+            }),
+        );
+        let addr = control.status().0.unwrap();
+        let statuses: Vec<u16> = models
+            .iter()
+            .map(|model| {
+                client
+                    .post(format!("http://{addr}/v1/chat/completions"))
+                    .bearer_auth("test-key")
+                    .body(json!({"model":model, "messages":[]}).to_string())
+                    .send()
+                    .unwrap()
+                    .status()
+                    .as_u16()
+            })
+            .collect();
+        let listed: serde_json::Value = serde_json::from_str(
+            &client
+                .get(format!("http://{addr}/v1/models"))
+                .bearer_auth("test-key")
+                .send()
+                .unwrap()
+                .text()
+                .unwrap(),
+        )
+        .unwrap();
+        let listed: Vec<String> = listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].as_str().unwrap().to_owned())
+            .collect();
+        (statuses, host.asked.lock().unwrap().clone(), listed)
+    };
+
+    let (statuses, asked, listed) = run(None, &["quick", "opus", "claude-haiku-4-5"]);
+    assert_eq!(statuses, [200, 200, 403]);
+    assert_eq!(asked, ["quick", "opus"]);
+    assert_eq!(listed, ["opus", "quick"]);
+
+    let (statuses, asked, _) = run(Some("opus"), &["claude-haiku-4-5"]);
+    assert_eq!(statuses, [200]);
+    assert_eq!(asked, ["opus"]);
+    quick.assert();
+    opus.assert();
+}

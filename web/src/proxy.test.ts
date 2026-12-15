@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseUrl, blocked, exports, masked, status } from './proxy';
+import { baseUrl, blocked, exports, keyLabel, masked, scopeAliases, status } from './proxy';
 import type { Proxy } from './types';
 
 const proxy = (over: Partial<Proxy> = {}): Proxy => ({
@@ -61,5 +61,28 @@ describe('proxy', () => {
     expect(blocked(proxy({ ...on, firewall: null }))).toBeNull();
     expect(blocked(proxy({ ...on, lan: false, firewall: ufw(false) }))).toBeNull();
     expect(blocked(proxy({ ...on, running: null, firewall: ufw(false) }))).toBeNull();
+  });
+});
+
+describe('scoped key labels', () => {
+  const key = (scope?: { alias?: string; aliases?: string[]; fallback?: string; policy: string }) => ({
+    id: 'k',
+    name: 'ci',
+    key: 'rmd-scoped-x',
+    created: 0,
+    scope,
+  });
+
+  it('reads a single alias in either spelling', () => {
+    expect(scopeAliases({ alias: 'ocr', policy: 'work' })).toEqual(['ocr']);
+    expect(scopeAliases({ aliases: ['ocr'], policy: 'work' })).toEqual(['ocr']);
+  });
+
+  it('lists every alias and the fallback', () => {
+    expect(keyLabel(key())).toBe('ci · unrestricted');
+    expect(keyLabel(key({ alias: 'ocr', policy: 'work' }))).toBe('ci · ocr / work');
+    expect(keyLabel(key({ aliases: ['claude-opus-5-5', 'ocr'], fallback: 'claude-opus-5-5', policy: 'work' }))).toBe(
+      'ci · claude-opus-5-5, ocr, others to claude-opus-5-5 / work',
+    );
   });
 });

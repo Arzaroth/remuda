@@ -822,6 +822,43 @@ ceiling=92
     }
 
     #[test]
+    fn a_passthrough_alias_routes_its_own_name_by_prefix() {
+        let rules = |alias: Value| -> Routing {
+            serde_json::from_value(json!({
+                "groups":[],"projects":[],"unmatched":"deny",
+                "policies":[{"name":"p","accounts":[],"groups":[],"useAuto":false,"requireQuota":false}],
+                "aliases":[alias]
+            }))
+            .unwrap()
+        };
+        let mut opus =
+            rules(json!({"name":"claude-opus-5-5","policy":"p","models":[],"passthrough":true}));
+        opus.validate(true).unwrap();
+        assert_eq!(opus.aliases[0].targets(), ["claude/claude-opus-5-5"]);
+        let mut gpt = rules(json!({"name":"gpt-5","policy":"p","models":[],"passthrough":true}));
+        gpt.validate(true).unwrap();
+        assert_eq!(gpt.aliases[0].targets(), ["codex/gpt-5"]);
+
+        let explicit =
+            rules(json!({"name":"ocr","policy":"p","models":["claude/claude-opus-5-5"]}));
+        assert!(!explicit.aliases[0].passthrough);
+        assert_eq!(explicit.aliases[0].targets(), ["claude/claude-opus-5-5"]);
+        assert!(
+            serde_json::to_value(&explicit).unwrap()["aliases"][0]
+                .get("passthrough")
+                .is_none()
+        );
+
+        for refused in [
+            json!({"name":"ocr","policy":"p","models":[],"passthrough":true}),
+            json!({"name":"claude-opus-5-5","policy":"p","models":["claude/x"],"passthrough":true}),
+            json!({"name":"claude-opus-5-5","policy":"p","models":[]}),
+        ] {
+            assert!(rules(refused.clone()).validate(true).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
     fn a_mismatched_digest_or_an_ambiguous_claude_identity_never_grants_access() {
         let e = env(&OFFLINE);
         e.stored("work", "work", HOUR);

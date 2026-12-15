@@ -1566,6 +1566,119 @@ mod tests {
     }
 
     #[test]
+    fn a_fallback_passthrough_alias_answers_every_model_a_key_does_not_list() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        e.stored("team", "company", HOUR);
+        let app = Arc::new(app(&e, &server.url()));
+        let (_, state) = call(&app, "GET", "/api/routing", Value::Null);
+        let team = state["accounts"].as_array().unwrap()[0]["id"].clone();
+        let rules = json!({
+            "groups":[],"projects":[],"unmatched":"unmanaged",
+            "policies":[{"name":"opus","accounts":[team],"groups":[],"useAuto":false,"requireQuota":false}],
+            "aliases":[
+                {"name":"claude-opus-5-5","policy":"opus","models":[],"passthrough":true},
+                {"name":"ocr","policy":"opus","models":["claude/review"]}
+            ]
+        });
+        let (status, saved) = call(
+            &app,
+            "POST",
+            "/api/routing",
+            json!({"routing":rules,"version":""}),
+        );
+        assert_eq!(status, 200, "{saved}");
+        let create = |scope: Value| {
+            call(
+                &app,
+                "POST",
+                "/api/proxy/keys",
+                json!({"name":"opus-only","scope":scope}),
+            )
+        };
+        assert_ne!(
+            create(json!({"policy":"opus","aliases":["claude-opus-5-5","gone"]})).0,
+            200
+        );
+        assert_ne!(
+            create(json!({"policy":"opus","aliases":["claude-opus-5-5"],"fallback":"ocr"})).0,
+            200
+        );
+        let (status, created) = create(
+            json!({"policy":"opus","aliases":["claude-opus-5-5","ocr"],"fallback":"claude-opus-5-5"}),
+        );
+        assert_eq!(status, 200, "{created}");
+        let key = app.proxy_file().read().unwrap().keys[0].key.clone();
+
+        let mut narrowed = rules.clone();
+        narrowed["aliases"] = json!([rules["aliases"][0]]);
+        let version = saved["version"].as_str().unwrap();
+        assert_ne!(
+            call(
+                &app,
+                "POST",
+                "/api/routing",
+                json!({"routing":narrowed,"version":version}),
+            )
+            .0,
+            200
+        );
+
+        app.proxy_file()
+            .edit(|s| {
+                s.port = 0;
+                s.enabled = true;
+                Ok(())
+            })
+            .unwrap();
+        app.start();
+        let url = format!("http://{}", app.proxy.status().0.unwrap());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        server
+            .mock("GET", "/api/oauth/profile")
+            .match_header("authorization", "Bearer a-team")
+            .with_body(profile_body("company"))
+            .create();
+        let opus = server
+            .mock("POST", "/v1/messages")
+            .match_query(mockito::Matcher::Any)
+            .match_header("authorization", "Bearer a-team")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({"model":"claude-opus-5-5"}),
+            ))
+            .with_body("ok")
+            .expect(2)
+            .create();
+        for model in ["claude-opus-5-5", "claude-haiku-4-5"] {
+            let response = client
+                .post(format!("{url}/v1/messages"))
+                .header("x-api-key", &key)
+                .json(&json!({"model":model,"messages":[]}))
+                .send()
+                .unwrap();
+            assert_eq!(response.status(), 200, "{model}");
+        }
+        opus.assert();
+        let listed = client
+            .get(format!("{url}/v1/models"))
+            .bearer_auth(&key)
+            .send()
+            .unwrap()
+            .json::<Value>()
+            .unwrap();
+        let ids: Vec<&str> = listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["claude-opus-5-5", "ocr"]);
+    }
+
+    #[test]
     fn scoped_routing_checks_both_policies_on_every_attempt_and_never_uses_the_live_login() {
         let mut server = mockito::Server::new();
         let e = env(&server.url());

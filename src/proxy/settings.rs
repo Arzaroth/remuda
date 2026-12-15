@@ -316,6 +316,40 @@ mod tests {
     }
 
     #[test]
+    fn a_single_alias_keeps_the_old_spelling_and_a_wider_scope_is_checked() {
+        let scope = |v: serde_json::Value| serde_json::from_value::<Scope>(v);
+        let one = scope(serde_json::json!({"policy":"work","alias":"ocr"})).unwrap();
+        assert_eq!(one.aliases, ["ocr"]);
+        assert_eq!(one.fallback, None);
+        assert_eq!(
+            serde_json::to_value(&one).unwrap(),
+            serde_json::json!({"policy":"work","alias":"ocr"})
+        );
+
+        let wide =
+            serde_json::json!({"policy":"work","aliases":["opus","quick"],"fallback":"opus"});
+        let both = scope(wide.clone()).unwrap();
+        assert_eq!(both.aliases, ["opus", "quick"]);
+        assert_eq!(both.fallback.as_deref(), Some("opus"));
+        assert_eq!(serde_json::to_value(&both).unwrap(), wide);
+        assert_eq!(
+            scope(serde_json::json!({"policy":"work","aliases":["ocr"]})).unwrap(),
+            one
+        );
+
+        for refused in [
+            serde_json::json!({"policy":"work"}),
+            serde_json::json!({"policy":"work","aliases":[]}),
+            serde_json::json!({"policy":"work","alias":"ocr","aliases":["opus"]}),
+            serde_json::json!({"policy":"work","aliases":["opus","opus"]}),
+            serde_json::json!({"policy":"work","aliases":["opus"],"fallback":"quick"}),
+            serde_json::json!({"policy":"work","alias":"ocr","models":["claude/x"]}),
+        ] {
+            assert!(scope(refused.clone()).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
     fn the_file_is_private() {
         use std::os::unix::fs::PermissionsExt;
         let (_tmp, f) = file();
