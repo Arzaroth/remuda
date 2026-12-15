@@ -747,6 +747,7 @@ impl App {
                 json!({
                     "export": export,
                     "logins": crate::usage::logins(&self.store, &providers, &aliases),
+                    "aliases": aliases,
                 })
             }
             Err(e) => json!({ "unavailable": format!("{e:#}") }),
@@ -773,7 +774,13 @@ impl App {
             .clone()
             .map(|(digest, _)| (digest.clone(), digest.clone()))
             .collect();
-        known.extend(crate::usage::aliases(&self.store, &self.providers()));
+        if let Some(aliases) = spent.get("aliases").and_then(Value::as_object) {
+            known.extend(
+                aliases
+                    .iter()
+                    .filter_map(|(bare, own)| Some((bare.clone(), own.as_str()?.to_owned()))),
+            );
+        }
         let mut digests = std::collections::HashMap::new();
         for removed in [false, true] {
             for (digest, l) in named.clone() {

@@ -11,6 +11,7 @@ export type Week = {
   open: boolean;
   fable?: boolean;
   baseline?: number | null;
+  meter?: number | null;
   missingBaseline?: boolean;
   excludedUsd?: number;
   used: number;
@@ -40,10 +41,10 @@ export function plans(weeks: Week[], fable = false): Plan[] {
   return [...out.values()];
 }
 
-// Where the meter stands at the end of a week counted from a level a reset
-// left behind, null for a week counted from zero.
+// The meter's own reading for a week counted from a level a reset left
+// behind, null for a week counted from zero.
 export function metered(w: Week): number | null {
-  return typeof w.baseline === 'number' && w.baseline > 0 ? w.baseline + w.used : null;
+  return typeof w.baseline === 'number' && w.baseline > 0 && typeof w.meter === 'number' ? w.meter : null;
 }
 
 // How the latest closed week's dollars per percent compare with the closed

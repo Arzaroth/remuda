@@ -202,8 +202,9 @@ describe('Claude model value', () => {
 
 describe('value', () => {
   it('puts a week counted from a reset\'s leftover back on the meter', () => {
-    expect(metered(week(1, { baseline: 10, used: 10 }))).toBe(20);
-    expect(metered(week(1, { baseline: 0, used: 10 }))).toBeNull();
+    expect(metered(week(1, { baseline: 10, used: 10, meter: 20 }))).toBe(20);
+    expect(metered(week(1, { baseline: 10, used: 0, meter: 4 }))).toBe(4);
+    expect(metered(week(1, { baseline: 0, used: 10, meter: 10 }))).toBeNull();
     expect(metered(week(1, { used: 10 }))).toBeNull();
   });
 

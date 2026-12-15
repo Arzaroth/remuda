@@ -56,6 +56,8 @@ pub struct Week {
     pub missing_baseline: bool,
     /// Percent used since the baseline, zero for a fresh allowance.
     pub used: u64,
+    /// The meter's own last reading, for a week with a baseline.
+    pub meter: Option<u64>,
     /// API dollars this login spent in the week.
     pub usd: f64,
     /// `usd / used`; `None` below 1%.
@@ -565,6 +567,7 @@ pub fn weeks(
             missing_baseline: s.carry && baseline.is_none(),
             excluded_usd,
             used,
+            meter: baseline.map(|_| s.used),
             usd,
             usd_per_percent: (used > 0 && digest.is_some()).then(|| usd / used as f64),
             unattributed_usd: unattributed,
