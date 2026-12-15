@@ -834,6 +834,30 @@ mod tests {
     }
 
     #[test]
+    fn model_spend_follows_a_week_recorded_under_an_alias_of_its_login() {
+        let mut rows = hourly(&[(MON, Some("d-work"), 10.0)]);
+        rows.rows[0].provider = "claude".into();
+        let history = json!({"trails": [{"provider": "claude", "credential": "work",
+            "accountDigest": "d-bare", "window": "secondary", "windowMinutes": WEEK_MINUTES,
+            "resetsAt": iso(MON + 7 * DAY), "samples": [[MON, 0], [MON + HOUR, 5]]}]});
+        let mut known = known();
+        known.insert("d-bare".into(), "d-work".into());
+
+        let got = weeks(
+            &history,
+            &[],
+            &rows,
+            &HashMap::new(),
+            &known,
+            &TimeZone::UTC,
+            MON + 2 * HOUR,
+        );
+
+        assert_eq!(got[0].account.as_deref(), Some("d-work"));
+        assert_eq!(got[0].intervals[0].used, 5);
+    }
+
+    #[test]
     fn model_spend_leaves_out_an_hour_the_login_spent_nothing_in() {
         let w = claude_week(
             json!([[MON, 0], [MON + HOUR, 5], [MON + 2 * HOUR, 8]]),

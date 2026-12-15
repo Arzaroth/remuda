@@ -3110,7 +3110,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_account_two_logins_or_an_unreadable_one_may_hold_stays_its_own() {
+    fn a_bare_account_two_logins_or_an_unreadable_or_unvouched_one_may_hold_stays_its_own() {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
         let bare = inferfolio::usage::account_digest("u-work");
@@ -3135,6 +3135,13 @@ mod tests {
         e.store.remove("claude", "other").unwrap();
         std::fs::write(e.store.root().join("claude/broken.json"), "{").unwrap();
         std::fs::write(e.store.root().join("claude/broken.meta.json"), "{}").unwrap();
+        assert!(crate::usage::aliases(&e.store, &providers).is_empty());
+        e.store.remove("claude", "broken").unwrap();
+        assert!(crate::usage::aliases(&e.store, &providers).contains_key(&bare));
+        let creds = e.store.root().join("claude/work.json");
+        let mut text = std::fs::read_to_string(&creds).unwrap();
+        text.push('\n');
+        std::fs::write(&creds, text).unwrap();
         assert!(crate::usage::aliases(&e.store, &providers).is_empty());
         assert_eq!(
             crate::usage::logins(&e.store, &providers, &aliases)[&bare]["provider"],
