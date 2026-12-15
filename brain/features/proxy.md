@@ -5,8 +5,8 @@ or Anthropic client can point at, answered by whichever CLI login the model
 name picks. It is off until it is switched on, from the page's API proxy card
 or by setting `enabled` in its settings file.
 
-[Routing](routing.md#scoped-requests) can issue a key limited to one alias
-and policy. The active-login and model selection rules below apply to
+[Routing](routing.md#scoped-requests) can issue a key limited to some aliases,
+one of them optionally a fallback for every other model, and a policy. The active-login and model selection rules below apply to
 unrestricted keys. Scoped requests use the intersection of key and alias
 permissions without switching the global login.
 

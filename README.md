@@ -459,10 +459,18 @@ and key it shows.
 For a client such as Open Code Review, use **Routing → API aliases** to
 save a stable name like `ocr`, a policy and an ordered list of explicit
 `provider/model` targets. Issue a scoped key with its own policy. The client
-can request only that alias. Both policies must allow the account on every
+can request only that key's aliases. Both policies must allow the account on every
 attempt. Only a 429 or 503 before output permits retry on a later target.
 Check [provider permissions and review checkpoints](brain/features/routing.md#open-code-review-and-remaining-limits)
 before deploying. Keep secrets away from untrusted PR code.
+
+A key can name several aliases, and one of them as its fallback: a request
+for any other model goes to the fallback instead of being refused. An alias
+marked passthrough is the model's own name, sent to the provider its prefix
+names, so it needs no targets. A key limited to Opus is then a passthrough
+alias `claude-opus-5-5` and a key whose only alias, and fallback, it is.
+Claude Code needs only the base URL and the key: its background requests for
+other models are answered by Opus.
 
 With an unrestricted key, the model name picks the CLI whose login answers (`claude-*` Claude Code,
 `gpt-*` Codex, `grok-*`, `kimi-*`, `glm-*`, or `provider/model`, which opencode

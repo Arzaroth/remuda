@@ -12,7 +12,10 @@ or through groups. The [routing resolver](features/routing.md) intersects
 all applicable policies before using quota figures to choose a login.
 
 **Model alias** gives a scoped proxy client one stable name for an ordered
-list of provider and model pairs. The key and the alias each impose a policy.
+list of provider and model pairs, or, when passthrough, for the model its
+own name is. The key and the alias each impose a policy. A key may name
+several aliases and one of them as its **fallback**, which answers every
+other model.
 
 **Live login**: what the CLI is signed into right now, read from the CLI's own
 files (`Provider::live`). It is not stored until someone imports it.

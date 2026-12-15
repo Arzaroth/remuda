@@ -127,14 +127,25 @@ there. A global switch cannot replace the copy in the running session.
 ## Scoped requests
 
 Under **API aliases**, save an alias such as `ocr`, its policy and up to
-16 explicit `provider/model` targets in fallback order. Issue a scoped
-key for that alias with a second policy representing the trusted client.
-Under **API proxy**, verify the selected key's name, alias and policy before
-copying its value or shell exports. Revoking the selected key clears the
-copy controls until you select another key. Revoke a referencing key before
-removing or renaming its policy or alias. Keep unrestricted keys separate.
+16 explicit `provider/model` targets in fallback order. An alias marked
+passthrough has no targets: its name is the model, sent to the provider its
+prefix names (`claude-*` Claude, `gpt-*` Codex...), and saving refuses a
+name no prefix routes. Issue a scoped key for one or more aliases with a
+second policy representing the trusted client, and optionally name one of
+them its fallback. Under **API proxy**, verify the selected key's name,
+aliases and policy before copying its value or shell exports. Revoking the
+selected key clears the copy controls until you select another key. Revoke
+a referencing key before removing or renaming its policy or any of its
+aliases. Keep unrestricted keys separate.
 
-The key is the client boundary. Its model list contains only its alias.
+A scope with one alias and no fallback is stored as `alias`, the spelling
+0.49 reads. Any other scope is stored with `aliases` or `fallback`, which
+0.49 refuses with the whole settings file: after a downgrade every key is
+refused rather than one key widened.
+
+The key is the client boundary. Its model list contains only its aliases.
+A request for a model it does not list goes to its fallback, or is refused
+when it has none.
 Raw models, alternate routing fields and caller-supplied project claims
 cannot expand it. Before each attempt the listener rechecks the key,
 alias, both policies, quota, session leases and cooldowns under the store

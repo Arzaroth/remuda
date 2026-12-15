@@ -95,8 +95,10 @@ gets the combined list. Both kinds stay out of exports.
 
 The library calls `Backend::authorize` before reading the body. Its
 default maps the original `authenticate` result to unrestricted access.
-Remuda supplies a key ID and an optional alias. With an alias, the library
-restricts model listings and refuses other model names. It calls
+Remuda supplies a key ID and an optional scope: its aliases and a fallback.
+With a scope, the library lists only its aliases and selects the alias a
+request names, or the fallback for any other model name, which it refuses
+when there is none. It calls
 `Backend::select` for each attempt, which defaults to refusal.
 
 [Remuda's selector](../../src/proxy/scoped.rs) rechecks the key,

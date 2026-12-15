@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- A scoped proxy key can name several aliases, and one of them as its
+  fallback, which answers any other model instead of refusing it.
+- An alias marked passthrough is the model's own name, such as
+  `claude-opus-5-5`, sent to the provider its prefix names, with no targets
+  to write. With both, a key limited to Opus needs no model settings in
+  Claude Code.
+
 ## [0.49.0] - 2026-12-14
 
 ### Added
