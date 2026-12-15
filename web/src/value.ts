@@ -40,6 +40,12 @@ export function plans(weeks: Week[], fable = false): Plan[] {
   return [...out.values()];
 }
 
+// Where the meter stands at the end of a week counted from a level a reset
+// left behind, null for a week counted from zero.
+export function metered(w: Week): number | null {
+  return typeof w.baseline === 'number' && w.baseline > 0 ? w.baseline + w.used : null;
+}
+
 // How the latest closed week's dollars per percent compare with the closed
 // weeks before it (four at most): 2 is twice as much, 0.5 half. Null without
 // two closed weeks with a whole, priced figure.

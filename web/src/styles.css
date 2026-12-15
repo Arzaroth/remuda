@@ -614,11 +614,13 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .v-models caption { text-align: left; font-weight: 640; padding-bottom: 10px; }
 .v-models td:first-child { overflow-wrap: anywhere; min-width: 10ch; }
 .v-draw { display: flex; gap: 10px; align-items: center; justify-content: flex-end; white-space: nowrap; }
-.v-draw span { width: clamp(42px, 22cqw, 130px); background: var(--track); height: 6px; border-radius: 3px; }
+.v-draw .v-track { flex: none; width: clamp(42px, 22cqw, 130px); background: var(--track); height: 6px; border-radius: 3px; }
 .v-draw i { display: block; height: 100%; background: var(--meter); border-radius: inherit; }
+.v-draw .v-pct { min-width: 7ch; text-align: right; }
+.u-table td small.v-meter { display: block; color: var(--muted); font-size: 12px; }
 .v-models .v-compact { display: none; }
 @container (max-width: 470px) {
-  .v-models .v-spend, .v-draw span { display: none; }
+  .v-models .v-spend, .v-draw .v-track { display: none; }
   .v-models .v-compact { display: block; }
   .v-models th:nth-last-child(2), .v-models td:nth-last-child(2) { padding-right: 0; }
 }
