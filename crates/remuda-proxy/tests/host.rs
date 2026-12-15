@@ -168,6 +168,7 @@ fn scoped_attempts_use_host_logins_and_recheck_permission_after_a_refusal() {
                 id: "client".into(),
                 scope: Some(Scope {
                     aliases: vec!["review".into()],
+                    fallback: None,
                 }),
             })
         }

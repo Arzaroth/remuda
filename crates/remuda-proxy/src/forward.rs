@@ -161,6 +161,7 @@ pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Resu
     let Some(alias) = call.body["model"]
         .as_str()
         .and_then(|m| scope.aliases.iter().find(|a| *a == m))
+        .or(scope.fallback.as_ref())
     else {
         return Err(refuse(403, "model outside key scope"));
     };

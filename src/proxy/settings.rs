@@ -54,6 +54,7 @@ pub struct Key {
 pub struct Scope {
     pub policy: String,
     pub aliases: Vec<String>,
+    pub fallback: Option<String>,
 }
 
 // A single alias keeps the 0.49 spelling, which that version still reads.
@@ -66,6 +67,8 @@ struct StoredScope {
     alias: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     aliases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fallback: Option<String>,
 }
 
 impl Scope {
@@ -92,9 +95,13 @@ impl TryFrom<StoredScope> for Scope {
         if !aliases.iter().all(|a| !a.is_empty() && seen.insert(a)) {
             return Err("a scope's aliases are distinct names".into());
         }
+        if s.fallback.as_ref().is_some_and(|f| !aliases.contains(f)) {
+            return Err("a scope's fallback is one of its aliases".into());
+        }
         Ok(Scope {
             policy: s.policy,
             aliases,
+            fallback: s.fallback,
         })
     }
 }
@@ -106,11 +113,13 @@ impl From<Scope> for StoredScope {
                 policy: s.policy,
                 alias: Some(alias),
                 aliases: Vec::new(),
+                fallback: s.fallback,
             },
             Err(aliases) => StoredScope {
                 policy: s.policy,
                 alias: None,
                 aliases,
+                fallback: s.fallback,
             },
         }
     }
@@ -287,6 +296,7 @@ mod tests {
                 Some(Scope {
                     policy: "work".into(),
                     aliases: vec!["ocr".into()],
+                    fallback: None,
                 }),
             )
             .unwrap();

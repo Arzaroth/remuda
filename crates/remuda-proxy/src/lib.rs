@@ -28,10 +28,12 @@ pub struct Access {
     pub scope: Option<Scope>,
 }
 
-/// The aliases a scoped key may request.
+/// The aliases a scoped key may request, and the one that answers a
+/// request naming any other model.
 #[derive(Clone)]
 pub struct Scope {
     pub aliases: Vec<String>,
+    pub fallback: Option<String>,
 }
 
 /// The original input to host selection on each scoped attempt.

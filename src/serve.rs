@@ -1326,6 +1326,7 @@ impl proxy::Backend for App {
             id: key.id.clone(),
             scope: key.scope.as_ref().map(|s| remuda_proxy::Scope {
                 aliases: s.aliases.clone(),
+                fallback: s.fallback.clone(),
             }),
         })
     }
@@ -1602,6 +1603,7 @@ mod tests {
                 "runner",
                 Some(proxy::settings::Scope {
                     aliases: vec!["ocr".into()],
+                    fallback: None,
                     policy: "ci".into(),
                 }),
             )
