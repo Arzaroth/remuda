@@ -1369,6 +1369,7 @@ mod tests {
                 let i = &w.intervals[0];
                 if w.open {
                     assert_eq!((w.used, w.usd, w.excluded_usd), (4, 20.0, 30.0));
+                    assert_eq!(w.meter.zip(w.baseline).map(|(m, b)| m - b), Some(4));
                     assert_eq!(
                         (i.from, i.used, i.usd["claude-fable-5-2"]),
                         (MON + 2 * HOUR, 4, 20.0)
@@ -1644,3 +1645,6 @@ mod tests {
         assert_eq!(gone.usd_per_percent, None);
     }
 }
+    /// The meter's own last reading, for a week with a baseline.
+    pub meter: Option<u64>,
+            meter: baseline.map(|_| s.used),
