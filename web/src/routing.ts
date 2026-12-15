@@ -4,7 +4,7 @@ export type Rules = {
   groups: Group[];
   policies: Policy[];
   projects: { kind: string; pattern: string; policy: string; exception: boolean }[];
-  aliases: { name: string; models: string[]; policy: string }[];
+  aliases: { name: string; models: string[]; policy: string; passthrough?: boolean }[];
   unmatched: 'deny' | 'unmanaged';
 };
 

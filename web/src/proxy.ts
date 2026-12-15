@@ -4,7 +4,10 @@ import type { Proxy, ProxyKey } from './types';
 // Share the selected id across Routing and API proxy, never the secret.
 // A removed key must not implicitly switch the copy actions to another key.
 export const [picked, setPicked] = createSignal<string | null>(null);
-export const keyLabel = (k: ProxyKey) => k.name + ' · ' + (k.scope ? k.scope.alias + ' / ' + k.scope.policy : 'unrestricted');
+export const scopeAliases = (s: NonNullable<ProxyKey['scope']>) => s.aliases ?? (s.alias ? [s.alias] : []);
+export const scopeLabel = (s: NonNullable<ProxyKey['scope']>) =>
+  scopeAliases(s).join(', ') + (s.fallback ? ', others to ' + s.fallback : '') + ' / ' + s.policy;
+export const keyLabel = (k: ProxyKey) => k.name + ' · ' + (k.scope ? scopeLabel(k.scope) : 'unrestricted');
 
 export type Protocol = 'openai' | 'claude';
 

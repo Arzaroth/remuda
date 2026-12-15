@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, Index, onMount, Show } from 'solid-js';
 import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
 import { rename, type Rules, type Group } from '../routing';
-import { setPicked } from '../proxy';
+import { scopeLabel, setPicked } from '../proxy';
 import { canonical } from '../config';
 import { api } from '../api';
 import { load, store, toast } from '../state';
@@ -180,20 +180,24 @@ function Preview() {
 function ScopedKey() {
   const [name, setName] = createSignal('');
   const [policy, setPolicy] = createSignal('');
-  const [alias, setAlias] = createSignal('');
-  const hasAlias = () => draft.rules.aliases.some((a) => a.name === alias());
+  const [aliases, setAliases] = createSignal<string[]>([]);
+  const [fallback, setFallback] = createSignal('');
   const hasPolicy = () => draft.rules.policies.some((p) => p.name === policy());
   createEffect(() => {
-    if (!hasAlias()) setAlias('');
+    const known = aliases().filter((a) => draft.rules.aliases.some((r) => r.name === a));
+    if (known.length !== aliases().length) setAliases(known);
+    if (!known.includes(fallback())) setFallback('');
     if (!hasPolicy()) setPolicy('');
   });
-  const ready = () => !busy() && !dirty() && name().trim() && alias() && policy() && hasAlias() && hasPolicy();
+  const pick = (name: string) =>
+    setAliases((list) => (list.includes(name) ? list.filter((a) => a !== name) : [...list, name]));
+  const ready = () => !busy() && !dirty() && name().trim() && aliases().length > 0 && policy() && hasPolicy();
   const create = async () => {
     if (!ready()) return;
     try {
       const key = await api<{ id: string }>('/api/proxy/keys', {
         name: name(),
-        scope: { alias: alias(), policy: policy() },
+        scope: { aliases: aliases(), policy: policy(), ...(fallback() ? { fallback: fallback() } : {}) },
       });
       setPicked(key.id);
       await load();
@@ -207,7 +211,8 @@ function ScopedKey() {
     <div class="auto-card">
       <h2>Scoped access key</h2>
       <p class="aside">
-        Each request must use this alias and satisfy both policies. Copy or revoke keys in{' '}
+        Each request must name one of its aliases and satisfy both policies. A fallback answers any other model instead
+        of refusing it. Copy or revoke keys in{' '}
         <a href="#/proxy">API proxy</a>.
       </p>
       <input
@@ -216,11 +221,20 @@ function ScopedKey() {
         value={name()}
         onInput={(e) => setName(e.currentTarget.value)}
       />
+      <div class="chips" aria-label="Allowed aliases">
+        <For each={draft.rules.aliases}>
+          {(a) => (
+            <button class="chip" disabled={!a.name} aria-pressed={aliases().includes(a.name)} onClick={() => pick(a.name)}>
+              {a.name}
+            </button>
+          )}
+        </For>
+      </div>
       <div class="route-row">
-        <select aria-label="Allowed alias" value={alias()} onChange={(e) => setAlias(e.currentTarget.value)}>
-          <option value="">Choose alias</option>
-          <For each={draft.rules.aliases}>
-            {(a) => <option value={a.name} selected={a.name === alias()}>{a.name}</option>}
+        <select aria-label="Fallback alias" value={fallback()} onChange={(e) => setFallback(e.currentTarget.value)}>
+          <option value="">No fallback: refuse other models</option>
+          <For each={aliases()}>
+            {(a) => <option value={a} selected={a === fallback()}>Other models go to {a}</option>}
           </For>
         </select>
         <PolicyPicker value={policy()} change={setPolicy} />
@@ -231,7 +245,7 @@ function ScopedKey() {
       <For each={store.s!.proxy.keys.filter((k) => k.scope)}>
         {(k) => (
           <span>
-            {k.name} · {k.scope!.alias} / {k.scope!.policy}
+            {k.name} · {scopeLabel(k.scope!)}
           </span>
         )}
       </For>
@@ -338,20 +352,36 @@ export function Routing() {
                                 Remove
                               </button>
                             </div>
-                            <input
-                              aria-label="Ordered targets"
-                              placeholder="provider/model, provider/model"
-                              value={a().models.join(', ')}
-                              onChange={(e) =>
-                                setDraft(
-                                  'rules',
-                                  'aliases',
-                                  i,
-                                  'models',
-                                  e.currentTarget.value.split(',').map((s) => s.trim()),
-                                )
-                              }
-                            />
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={!!a().passthrough}
+                                onChange={(e) => {
+                                  const on = e.currentTarget.checked;
+                                  edit((r) => {
+                                    r.aliases[i].passthrough = on || undefined;
+                                    if (on) r.aliases[i].models = [];
+                                  });
+                                }}
+                              />{' '}
+                              Passthrough: the alias is the model's name, such as claude-opus-5-5
+                            </label>
+                            <Show when={!a().passthrough}>
+                              <input
+                                aria-label="Ordered targets"
+                                placeholder="provider/model, provider/model"
+                                value={a().models.join(', ')}
+                                onChange={(e) =>
+                                  setDraft(
+                                    'rules',
+                                    'aliases',
+                                    i,
+                                    'models',
+                                    e.currentTarget.value.split(',').map((s) => s.trim()),
+                                  )
+                                }
+                              />
+                            </Show>
                           </div>
                         )}
                       </Index>
