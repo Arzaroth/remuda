@@ -33,7 +33,7 @@ def workflow_lines(path, omit_id=False):
         content = line.lstrip()
         if content and not content.startswith(b"#"):
             indent = len(line) - len(content)
-            if re.fullmatch(rb"steps:(?:[ \t]+(?:#.*)?)?", content):
+            if re.fullmatch(rb"""(?:steps|"steps"|'steps'):(?:[ \t]+(?:#.*)?)?""", content):
                 content = b"steps:"
             sequence = content.startswith(b"- ")
             while parents and parents[-1][0] >= indent:
