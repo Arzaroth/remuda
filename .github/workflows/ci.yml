@@ -101,3 +101,23 @@ jobs:
 
       - name: ShellCheck
         run: shellcheck scripts/install.sh scripts/release.sh scripts/package.sh scripts/arch.sh scripts/check-package.sh
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      - run: .repo/coverage
