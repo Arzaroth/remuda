@@ -107,6 +107,10 @@ that targets `master` on `origin`, run
 The [coverage job](../../.github/workflows/ci.yml) reuses Cargo registry and Git
 downloads for the same OS, architecture and lockfile. It rebuilds the instrumented binaries.
 
+The gate fails if the branch has no commits beyond the comparison base.
+On a fork, fetch the upstream target and set `BASE_REF` to that ref.
+For a full scan without a branch diff, use `mise run audit`.
+
 PRs check mapped contracts and compare security findings with the merge base.
 `mise run audit` checks the full history for secrets and the current tree for
 security issues. It also lists source changes since each mapped page was edited.
