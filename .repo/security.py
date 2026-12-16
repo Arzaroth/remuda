@@ -104,8 +104,11 @@ def id_candidates(path):
     return candidates
 
 
-def has_step_id(parents):
-    return any(isinstance(field, bytes) and field.startswith(b"id:") for _, field in parents)
+def step_id(parents):
+    for (_, parent), (_, field) in zip(parents, parents[1:]):
+        if parent == b"steps:" and isinstance(field, bytes) and field.startswith(b"id:"):
+            return field
+    return None
 
 
 def matching_lines(before, after):
@@ -131,19 +134,24 @@ def matching_lines(before, after):
         for key in left.keys() & right.keys():
             if len(left[key]) == len(right[key]) == 1:
                 i, j = left[key][0], right[key][0]
-                if i not in matches and j not in used and has_step_id(previous[i-1][0]) != has_step_id(current[j-1][0]):
+                old, new = step_id(previous[i-1][0]), step_id(current[j-1][0])
+                if i not in matches and j not in used and (old or new) and (not old or not new or old == new):
                     matches[i] = j
     return matches
 
 
-def workflow_renames(base):
+def git_renames(base, head, *paths):
     changes = subprocess.check_output([
         "git", "diff", "--find-renames", "--diff-filter=R", "--name-status", "-z",
-        base, "HEAD", "--", ".github/workflows",
+        base, head, "--", *paths,
     ]).split(b"\0")
-    return {os.fsdecode(old): os.fsdecode(new) for old, new in zip(changes[1::3], changes[2::3])
-            if Path(os.fsdecode(new)).parent == Path(".github/workflows")
-            and Path(os.fsdecode(new)).suffix in {".yml", ".yaml"}}
+    for old, new in zip(changes[1::3], changes[2::3]):
+        yield os.fsdecode(old), os.fsdecode(new)
+
+
+def workflow_renames(base):
+    return {old: new for old, new in git_renames(base, "HEAD", ".github/workflows")
+            if Path(new).parent == Path(".github/workflows") and Path(new).suffix in {".yml", ".yaml"}}
 
 
 def lint_findings(root, diagnostics, current=None, renames=None):
@@ -184,7 +192,7 @@ def findings(root, current=None, renames=None):
     )
     if files:
         with tempfile.TemporaryDirectory() as tmp:
-            inputs = Path(tmp)
+            inputs = Path(tmp).resolve()
             (inputs / ".git").mkdir()
             (inputs / ".github/workflows").mkdir(parents=True)
             metadata = [
@@ -202,6 +210,8 @@ def findings(root, current=None, renames=None):
         diagnostics = json.loads(lint.stdout)
         if lint.returncode and not diagnostics:
             raise SystemExit("actionlint failed without diagnostics")
+        for item in diagnostics:
+            item["message"] = item["message"].replace(str(inputs) + os.sep, "")
         yield from lint_findings(root, diagnostics, current, renames)
 
         output = subprocess.check_output([
@@ -288,8 +298,7 @@ def introduced_by_merge(item):
     if not is_blob(path) or any(is_blob(path[:m.start()]) for m in re.finditer("!", path) if m.start()):
         return True
     for parent in parents[1:]:
-        renames = git("diff", "--find-renames", "--name-status", "--diff-filter=R", "-z", parent, commit).split("\0")
-        original = dict(zip(renames[2::3], renames[1::3])).get(path)
+        original = next((old for old, new in git_renames(parent, commit) if new == path), None)
         revisions = (f"{parent}:{original}", f"{commit}:{path}") if original else (
             parent, commit, "--", ":(literal)" + path
         )
