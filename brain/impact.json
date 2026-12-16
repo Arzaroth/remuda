@@ -1,0 +1,21 @@
+{
+  "brain/architecture/store.md": [
+    "crates/remuda-core/src/store.rs",
+    "crates/remuda-core/src/ops.rs"
+  ],
+  "brain/architecture/providers.md": [
+    "crates/remuda-core/src/provider.rs",
+    "crates/remuda-core/src/apikey.rs",
+    "crates/remuda-core/src/oauth.rs"
+  ],
+  "brain/architecture/proxy.md": [
+    "crates/remuda-proxy/src/*.rs",
+    "src/proxy/*.rs"
+  ],
+  "brain/architecture/web.md": [
+    "web/src/api.ts"
+  ],
+  "brain/architecture/distribution.md": [
+    "src/project.rs"
+  ]
+}
