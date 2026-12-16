@@ -180,10 +180,7 @@ def prose(text):
                 fence = None
         prefix = re.match(r"(?: {0,3}>[ \t]?)*", line)[0]
         if raw_block:
-            container, indent = raw_block
-            marker = container.match(line)
-            rest = line[marker.end():].expandtabs(4) if marker else ""
-            if marker and (not rest.strip() or rest.startswith(" " * indent)):
+            if raw_block.match(line.expandtabs(4)):
                 if RAW_END.search(line):
                     raw_block = None
                 continue
@@ -253,8 +250,9 @@ def prose(text):
                 continue
         if not comment and re.match(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", content, re.I):
             if not RAW_END.search(content):
-                container = re.compile(r"(?: {0,3}>[ \t]?){" + str(quote_depth) + "}")
-                raw_block = container, indents[-1]
+                outer = r"(?: {0,3}>(?: |(?! ))){" + str(quote_depth) + "}"
+                nested = r"(?: {0,3}> ?){" + str(quote[0].count(">")) + "}" if quote else r"| *$"
+                raw_block = re.compile(outer + "(?:" + " " * indents[-1] + nested + ")")
             paragraph = False
             continue
         visible = []
@@ -425,16 +423,16 @@ def links(path, text, definition_lines=None, images=None, checkout=None):
             original = target
             try:
                 target = Path(target).resolve().relative_to(Path.cwd()).as_posix()
+                if checkout is not None and target in checkout:
+                    if alias := unchecked_alias(original, checkout):
+                        yield number, f"invalid local alias {alias}"
+                        continue
             except (ValueError, OSError, RuntimeError):
-                yield number, f"invalid local target {target}"
+                yield number, f"invalid local target {original}"
                 continue
             if raw.endswith("/") and not Path(target).is_dir():
                 yield number, f"not a directory {target}"
                 continue
-            if checkout is not None and target in checkout:
-                if alias := unchecked_alias(original, checkout):
-                    yield number, f"invalid local alias {alias}"
-                    continue
             if image and images is not None:
                 images.append((number, target))
             else:
