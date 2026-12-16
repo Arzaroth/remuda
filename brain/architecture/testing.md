@@ -101,7 +101,8 @@ are tested through `launcher`, `installed_as` and `arguments`.
 
 Run `mise run check` during development. Run `mise run gate` on committed
 changes in a clean checkout with full history. If `origin/HEAD` is missing or points to the wrong target,
-set `BASE_REF` to a fetched ref that shares history with the branch, for example
+set `BASE_REF` to the remote-tracking ref for the PR target branch. For a PR
+that targets `master` on `origin`, run
 `BASE_REF=origin/master mise run gate`. First install the locked dependencies in `web/`. The gate builds the page, runs its tests and tests each library independently. Linux CI enforces at least 94% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
 The [coverage job](../../.github/workflows/ci.yml) reuses Cargo registry and Git
 downloads for the same OS, architecture and lockfile. It rebuilds the instrumented binaries.
