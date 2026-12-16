@@ -17,5 +17,10 @@
   ],
   "brain/architecture/distribution.md": [
     "src/project.rs"
+  ],
+  "brain/architecture/testing.md": [
+    ".github/workflows/ci.yml",
+    ".repo/coverage",
+    ".repo/test"
   ]
 }

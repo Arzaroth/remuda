@@ -97,7 +97,22 @@ most uncovered lines. Uncovered on purpose: `main.rs`'s process surface
 browser; which browser it picks and the arguments it passes for each window
 are tested through `launcher`, `installed_as` and `arguments`.
 
+## Branch checks
+
+Run `mise run check` during development. Run `mise run gate` on committed
+changes after fetching the target branch. Set `BASE_REF` for a non-default
+target. First install the locked dependencies in `web/`. The gate builds the page, runs its tests and tests each library independently. Linux CI enforces at least 94% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
+
+PRs check mapped contracts and compare security findings with the merge base.
+`mise run audit` checks the full history for secrets and the current tree for
+security issues. It also lists source changes since each mapped page was edited.
+Review those candidates against the tests before changing the documentation.
+
 ## Sources
+
+[Gate](../../mise-tasks/gate), [project tests](../../.repo/test),
+[coverage](../../.repo/coverage), [security workflow](../../.github/workflows/baseline.yml),
+[documentation checks](../../.repo/brain.py)
 
 - [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) (`testing` module)
 - [tests/cli.rs](../../tests/cli.rs)
