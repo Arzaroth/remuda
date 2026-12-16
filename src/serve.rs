@@ -740,10 +740,16 @@ impl App {
             return answer.clone();
         }
         let answer = match crate::usage::spend(self.places.tokengauge.as_deref(), days, by_hour) {
-            Ok(export) => json!({
-                "export": export,
-                "logins": crate::usage::logins(&self.store, &self.providers()),
-            }),
+            Ok(mut export) => {
+                let providers = self.providers();
+                let aliases = crate::usage::aliases(&self.store, &providers);
+                crate::usage::merge_aliases(&mut export, &aliases);
+                json!({
+                    "export": export,
+                    "logins": crate::usage::logins(&self.store, &providers, &aliases),
+                    "aliases": aliases,
+                })
+            }
             Err(e) => json!({ "unavailable": format!("{e:#}") }),
         };
         if let Ok(mut spent) = self.spent.lock() {
@@ -764,7 +770,17 @@ impl App {
         };
         let logins = spent.get("logins").cloned().unwrap_or(Value::Null);
         let named = logins.as_object().into_iter().flatten();
-        let known = named.clone().map(|(digest, _)| digest.clone()).collect();
+        let mut known: std::collections::HashMap<String, String> = named
+            .clone()
+            .map(|(digest, _)| (digest.clone(), digest.clone()))
+            .collect();
+        if let Some(aliases) = spent.get("aliases").and_then(Value::as_object) {
+            known.extend(
+                aliases
+                    .iter()
+                    .filter_map(|(bare, own)| Some((bare.clone(), own.as_str()?.to_owned()))),
+            );
+        }
         let mut digests = std::collections::HashMap::new();
         for removed in [false, true] {
             for (digest, l) in named.clone() {
@@ -3052,6 +3068,88 @@ mod tests {
     }
 
     #[test]
+    fn spend_and_weeks_under_a_bare_account_count_under_its_only_login() {
+        let e = env(&OFFLINE);
+        e.stored("work", "u-work", HOUR);
+        let own = inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"));
+        let bare = inferfolio::usage::account_digest("u-work");
+        let row = |login: &str, usd: f64| {
+            json!({"date": "2026-10-06", "provider": "claude", "model": "claude-x", "login": login,
+                   "source": "cli", "tokens": {"o": 3},
+                   "usd": {"input": 0.0, "output": usd, "cacheWrite": 0.0, "cacheRead": 0.0}})
+        };
+        let export = json!({
+            "schemaVersion": 1, "generatedAt": crate::fsx::now_ms(), "currency": "USD", "coversFrom": "2026-01-01",
+            "rows": [row(&bare, 20.0), row(&own, 4.0)],
+        });
+        std::fs::write(
+            e.tmp.path().join("tokengauge-window-history.json"),
+            json!({"closed": [{"provider": "claude", "credential": "renamed", "accountDigest": bare,
+                "window": "secondary", "windowMinutes": 10080, "openedAt": "2026-10-04T12:00:00Z",
+                "resetsAt": "2026-10-11T12:00:00Z", "used": 40, "seenAt": "2026-10-11T11:00:00Z"}]})
+            .to_string(),
+        )
+        .unwrap();
+        let app = app_with_tokengauge(&e, &format!("echo '{export}'"));
+
+        let (status, spend) = call(&app, "POST", "/api/usage/spend", json!({"days": 7}));
+        assert_eq!(status, 200, "{spend}");
+        let logins: Vec<_> = spend["export"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["login"].clone())
+            .collect();
+        assert_eq!(logins, [json!(own), json!(own)]);
+        assert!(spend["logins"][&bare].is_null());
+
+        let (status, value) = call(&app, "POST", "/api/usage/value", json!({}));
+        assert_eq!(status, 200, "{value}");
+        assert_eq!(value["weeks"][0]["account"], json!(own));
+        assert_eq!(value["weeks"][0]["usd"], 24.0);
+    }
+
+    #[test]
+    fn a_bare_account_two_logins_or_an_unreadable_or_unvouched_one_may_hold_stays_its_own() {
+        let e = env(&OFFLINE);
+        e.stored("work", "u-work", HOUR);
+        let bare = inferfolio::usage::account_digest("u-work");
+        let claude = Claude::at(e.tmp.path(), Api::local(&OFFLINE));
+        let providers: [&dyn Provider; 1] = [&claude];
+        assert!(crate::usage::aliases(&e.store, &providers).contains_key(&bare));
+        let mut identity = identity("u-work");
+        identity.account_id = "u-work__o-2".into();
+        e.store
+            .save(&crate::store::Entry::new(
+                "claude",
+                "other",
+                oauth("a-other", "r-other", HOUR),
+                identity,
+                1,
+            ))
+            .unwrap();
+
+        let aliases = crate::usage::aliases(&e.store, &providers);
+
+        assert!(aliases.is_empty());
+        e.store.remove("claude", "other").unwrap();
+        std::fs::write(e.store.root().join("claude/broken.json"), "{").unwrap();
+        std::fs::write(e.store.root().join("claude/broken.meta.json"), "{}").unwrap();
+        assert!(crate::usage::aliases(&e.store, &providers).is_empty());
+        e.store.remove("claude", "broken").unwrap();
+        assert!(crate::usage::aliases(&e.store, &providers).contains_key(&bare));
+        let creds = e.store.root().join("claude/work.json");
+        let mut text = std::fs::read_to_string(&creds).unwrap();
+        text.push('\n');
+        std::fs::write(&creds, text).unwrap();
+        assert!(crate::usage::aliases(&e.store, &providers).is_empty());
+        assert_eq!(
+            crate::usage::logins(&e.store, &providers, &aliases)[&bare]["provider"],
+            "claude"
+        );
+    }
+
+    #[test]
     fn a_removed_login_keeps_the_last_name_the_ledger_gave_it() {
         use inferfolio::usage::ledger::{self, Entry as Line};
         let e = env(&OFFLINE);
@@ -3082,9 +3180,7 @@ mod tests {
             &body["logins"][inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"))];
         assert_eq!(work["name"], "work");
         assert!(work.get("removed").is_none());
-        let before_organizations = &body["logins"][inferfolio::usage::account_digest("u-work")];
-        assert_eq!(before_organizations["name"], "work");
-        assert!(before_organizations.get("removed").is_none());
+        assert!(body["logins"][inferfolio::usage::account_digest("u-work")].is_null());
     }
 
     #[test]

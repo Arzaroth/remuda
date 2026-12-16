@@ -12,6 +12,7 @@ import {
   cutShort,
   drift,
   FILTERS,
+  metered,
   modelRates,
   plans,
   waiting,
@@ -37,8 +38,8 @@ function flags(w: Week): string {
   const out: string[] = [];
   if (w.open) out.push('so far');
   if (w.missingBaseline) out.push('weekly baseline unavailable after Fable reset');
-  if (typeof w.baseline === 'number' && w.baseline > 0) out.push(`weekly change since the first reading at ${w.baseline}%`);
-  if (w.excludedUsd) out.push(`${money(w.excludedUsd)} before that reading excluded`);
+  if (typeof w.baseline === 'number' && w.baseline > 0) out.push(`counted from ${w.baseline}%, where the meter stood after the reset`);
+  if (w.excludedUsd && w.excludedUsd >= 0.01) out.push(`${money(w.excludedUsd)} before that reading excluded`);
   const days = cutShort(w);
   if (days != null) out.push(days < 1 ? 'reset the same day' : `reset after ${Math.round(days)} day${Math.round(days) === 1 ? '' : 's'}`);
   if (w.partial) out.push('the record starts mid-week');
@@ -118,8 +119,8 @@ function ModelValue(props: { weeks: Week[]; until?: number | null }) {
                     <Show when={r.perDollar != null} fallback={<td class="u-note" colSpan={reference() ? 3 : 2}>Not enough data</td>}>
                       <td>
                         <div class="v-draw">
-                          <span aria-hidden="true"><i style={{ width: `${(100 * r.perDollar!) / largest()}%` }} /></span>
-                          {share(r.perDollar!)}
+                          <span class="v-track" aria-hidden="true"><i style={{ width: `${(100 * r.perDollar!) / largest()}%` }} /></span>
+                          <span class="v-pct">{share(r.perDollar!)}</span>
                         </div>
                       </td>
                       <Show when={reference()}>
@@ -334,7 +335,10 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                           <td title={`${new Date(w.openedAt).toLocaleString()} to ${w.open ? 'now' : new Date(w.endsAt).toLocaleString()}`}>
                             {day(w.openedAt)} to {w.open ? 'now' : day(w.endsAt)}
                           </td>
-                          <td>{w.missingBaseline ? '–' : `${w.used}%`}</td>
+                          <td>
+                            {w.missingBaseline ? '–' : `${w.used}%`}
+                            <Show when={metered(w)}>{(n) => <small class="v-meter">{n()}% on the meter</small>}</Show>
+                          </td>
                           <td>{money(w.usd)}</td>
                           <td>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
                           <td class="u-note">{flags(w)}</td>

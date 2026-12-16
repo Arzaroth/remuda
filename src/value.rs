@@ -17,7 +17,7 @@
 //! keeps the weeks that ended before the move; a week the move cut through
 //! is not counted, since its percent covers the whole of it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use crate::logbook::Event;
@@ -56,6 +56,8 @@ pub struct Week {
     pub missing_baseline: bool,
     /// Percent used since the baseline, zero for a fresh allowance.
     pub used: u64,
+    /// The meter's own last reading, for a week with a baseline.
+    pub meter: Option<u64>,
     /// API dollars this login spent in the week.
     pub usd: f64,
     /// `usd / used`; `None` below 1%.
@@ -76,8 +78,8 @@ pub struct Week {
 
 /// One weekly window instance as the history file has it.
 #[derive(Clone)]
-struct Span<'a> {
-    recorded: Option<&'a str>,
+struct Span {
+    recorded: Option<String>,
     provider: String,
     login: Option<String>,
     digest: Option<String>,
@@ -95,7 +97,7 @@ fn ms(v: Option<&Value>) -> Option<i64> {
     Some(v?.as_str()?.parse::<Timestamp>().ok()?.as_millisecond())
 }
 
-fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
+fn spans(history: &Value, now: i64) -> Vec<Span> {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     let weekly = |v: &Value| {
         v.get("windowMinutes").and_then(Value::as_u64) == Some(WEEK_MINUTES)
@@ -134,7 +136,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
         };
         let samples = samples(c).unwrap_or_default();
         out.push(Span {
-            recorded: c["accountDigest"].as_str(),
+            recorded: c["accountDigest"].as_str().map(str::to_owned),
             provider,
             login: text(c, "credential"),
             digest: text(c, "accountDigest"),
@@ -160,7 +162,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span<'_>> {
         }
         let due = resets - WEEK_MINUTES as i64 * 60_000;
         out.push(Span {
-            recorded: t["accountDigest"].as_str(),
+            recorded: t["accountDigest"].as_str().map(str::to_owned),
             provider,
             login: text(t, "credential"),
             digest: text(t, "accountDigest"),
@@ -192,10 +194,7 @@ pub struct Interval {
 /// between equal ones. A change straddling the hour joins the hours on
 /// either side. Keep flat intervals too, or rounding biases the rate up.
 fn intervals(s: &Span, start: i64, end: i64) -> Vec<Interval> {
-    if s.provider != "claude"
-        || s.window == FABLE
-        || s.recorded.is_none()
-        || s.recorded != s.digest.as_deref()
+    if s.provider != "claude" || s.window == FABLE || s.recorded.is_none() || s.recorded != s.digest
     {
         return vec![];
     }
@@ -275,7 +274,7 @@ pub fn matched_until(export: &UsageExport, now: i64) -> Option<i64> {
         .map(|at| at.min(seen))
 }
 
-impl Span<'_> {
+impl Span {
     fn same_meter(&self, other: &Self) -> bool {
         self.provider == other.provider
             && self.login == other.login
@@ -404,8 +403,8 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
     }
 }
 
-/// The weeks of every login, newest first. A week's login is the account
-/// digest TokenGauge recorded with it when `known` holds it, else the one
+/// The weeks of every login, newest first. A week's login is the one `known`
+/// maps the account digest TokenGauge recorded with it to, else the one
 /// `digests` gives its provider and name: a name the store reused for another
 /// account names the stored one.
 pub fn weeks(
@@ -413,7 +412,7 @@ pub fn weeks(
     events: &[Event],
     export: &UsageExport,
     digests: &HashMap<(String, String), String>,
-    known: &HashSet<String>,
+    known: &HashMap<String, String>,
     tz: &TimeZone,
     now: i64,
 ) -> Vec<Week> {
@@ -424,7 +423,8 @@ pub fn weeks(
             .as_ref()
             .and_then(|name| digests.get(&(s.provider.clone(), name.clone())))
             .cloned();
-        s.digest = s.digest.take().filter(|d| known.contains(d)).or(named);
+        s.recorded = s.recorded.take().and_then(|d| known.get(&d).cloned());
+        s.digest = s.recorded.clone().or(named);
     }
     let slot = |w: &str| FIXED.iter().position(|f| *f == w).unwrap_or(FIXED.len());
     let shadowed: Vec<bool> = spans
@@ -561,6 +561,7 @@ pub fn weeks(
             missing_baseline: s.carry && baseline.is_none(),
             excluded_usd,
             used,
+            meter: baseline.map(|_| s.used),
             usd,
             usd_per_percent: (used > 0 && digest.is_some()).then(|| usd / used as f64),
             unattributed_usd: unattributed,
@@ -652,8 +653,8 @@ mod tests {
         ])
     }
 
-    fn known() -> HashSet<String> {
-        digests().into_values().collect()
+    fn known() -> HashMap<String, String> {
+        digests().into_values().map(|d| (d.clone(), d)).collect()
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -830,6 +831,30 @@ mod tests {
         assert!(open(&history)[0].intervals.is_empty());
         history["trails"][0]["accountDigest"] = json!("d-work");
         assert_eq!(open(&history)[0].intervals[0].used, 5);
+    }
+
+    #[test]
+    fn model_spend_follows_a_week_recorded_under_an_alias_of_its_login() {
+        let mut rows = hourly(&[(MON, Some("d-work"), 10.0)]);
+        rows.rows[0].provider = "claude".into();
+        let history = json!({"trails": [{"provider": "claude", "credential": "work",
+            "accountDigest": "d-bare", "window": "secondary", "windowMinutes": WEEK_MINUTES,
+            "resetsAt": iso(MON + 7 * DAY), "samples": [[MON, 0], [MON + HOUR, 5]]}]});
+        let mut known = known();
+        known.insert("d-bare".into(), "d-work".into());
+
+        let got = weeks(
+            &history,
+            &[],
+            &rows,
+            &HashMap::new(),
+            &known,
+            &TimeZone::UTC,
+            MON + 2 * HOUR,
+        );
+
+        assert_eq!(got[0].account.as_deref(), Some("d-work"));
+        assert_eq!(got[0].intervals[0].used, 5);
     }
 
     #[test]
@@ -1362,6 +1387,7 @@ mod tests {
                 let i = &w.intervals[0];
                 if w.open {
                     assert_eq!((w.used, w.usd, w.excluded_usd), (4, 20.0, 30.0));
+                    assert_eq!(w.meter.zip(w.baseline).map(|(m, b)| m - b), Some(4));
                     assert_eq!(
                         (i.from, i.used, i.usd["claude-fable-5-2"]),
                         (MON + 2 * HOUR, 4, 20.0)
@@ -1483,7 +1509,7 @@ mod tests {
             None,
         );
         let mut known = known();
-        known.insert("d-gone".into());
+        known.insert("d-gone".into(), "d-gone".into());
         let weeks = weeks(
             &history,
             &[],

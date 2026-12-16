@@ -267,8 +267,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   A fully cleared meter starts at zero. A Fable reset leaves other models'
   weekly use on the meter. When the first weekly reading is nonzero, Value
   counts the change from that reading and reports the prorated spend before
-  it separately as `excludedUsd`. Without a retained reading it shows no
-  weekly rate. The history files themselves stay unchanged.
+  it separately as `excludedUsd` (listed from a cent). Its Used is that
+  change, with the meter's own last reading (`meter`) under it. Without a retained reading
+  it shows no weekly rate. The history files themselves stay unchanged.
   Spend no record attributes is shown beside the week, a week
   with unpriced use of its login or from before the usage record starts is
   marked, and a week of a login neither the store nor the attribution ledger

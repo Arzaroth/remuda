@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, modelRates, plans, rate, removed, waiting, weights, type Week } from './value';
+import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, metered, modelRates, plans, rate, removed, waiting, weights, type Week } from './value';
 import type { Login } from './spend';
 
 const DAY = 86_400_000;
@@ -201,6 +201,13 @@ describe('Claude model value', () => {
 });
 
 describe('value', () => {
+  it('puts a week counted from a reset\'s leftover back on the meter', () => {
+    expect(metered(week(1, { baseline: 10, used: 10, meter: 20 }))).toBe(20);
+    expect(metered(week(1, { baseline: 10, used: 0, meter: 4 }))).toBe(4);
+    expect(metered(week(1, { baseline: 0, used: 10, meter: 10 }))).toBeNull();
+    expect(metered(week(1, { used: 10 }))).toBeNull();
+  });
+
   it('groups the weeks by login and account, oldest first, newest login first', () => {
     const got = plans([week(1), week(3, { login: 'perso' }), week(2), week(0, { login: null }), week(4, { account: 'd-old' })]);
     expect(got.map((p) => p.login)).toEqual(['work', 'perso', 'work']);
