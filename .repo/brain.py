@@ -43,7 +43,8 @@ def image_label(text, start):
 
 INLINE_LITERAL = re.compile(
     r"<[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^<>\x00-\x20]*>|"
-    r"</?[A-Za-z][A-Za-z0-9-]*(?:[ \t\n]+[A-Za-z_:][A-Za-z0-9_.:\-]*"
+    r"</[A-Za-z][A-Za-z0-9-]*[ \t\n]*>|"
+    r"<[A-Za-z][A-Za-z0-9-]*(?:[ \t\n]+[A-Za-z_:][A-Za-z0-9_.:\-]*"
     r"""(?:[ \t\n]*=[ \t\n]*(?:'[^']*'|"[^"]*"|[^ \t\n"'=<>`]+))?)*[ \t\n]*/?>"""
 )
 
