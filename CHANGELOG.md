@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-16
+
 ### Fixed
 
 - Usage and Value no longer list a Claude login twice: the spend and weeks
