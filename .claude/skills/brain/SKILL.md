@@ -32,7 +32,7 @@ brain/features/index.md        one doc per user-facing feature
 
 ## Maintaining (after a change)
 
-The rule is in `CLAUDE.md` ("The brain"). The code is the source of truth - if a
+The rule is in `GUIDE.md` ("The brain"). The code is the source of truth - if a
 doc disagrees with reality, fix the doc.
 
 - A change that makes a brain doc wrong fixes that doc on the **same branch**.

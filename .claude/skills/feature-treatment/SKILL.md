@@ -39,7 +39,7 @@ count to the feature (4-6 is typical):
 - **Correctness** - line by line: inverted conditions, off-by-one, `unwrap` on
   data from disk or the network, error paths that leave a half-written state,
   JSON shape vs what the CLI actually writes, clap flag defaults and conflicts.
-- **Credential safety** - the rules in `CLAUDE.md`: can any path lose a refresh
+- **Credential safety** - the rules in `GUIDE.md`: can any path lose a refresh
   token (sync-back skipped, the active credential refreshed, tokens filed under
   an unconfirmed account, a failed refresh saved)? Does a write touch keys
   outside the login's? Is the store lock held for every read-modify-write and

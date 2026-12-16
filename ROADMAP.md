@@ -117,7 +117,7 @@ Content-Security-Policy that allows no outside origin.
 
 ## Constraints every item keeps
 
-The rules in [CLAUDE.md](CLAUDE.md) hold for all of the above: a switch changes
+The rules in [GUIDE.md](GUIDE.md) hold for all of the above: a switch changes
 only the login's keys, the active (or in-use) login is never refreshed, and a
 live login is synced back before anything reads the store. Auto-switching must
 never drop an unstored live login the way `remuda use --discard` does.
