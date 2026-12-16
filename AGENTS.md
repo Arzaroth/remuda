@@ -19,6 +19,7 @@ The core and proxy libraries must also work outside the CLI workspace defaults.
   Maintain [contract paths](brain/impact.json). For an unchanged mapped page,
   explain why in a commit body with `Brain-unchanged: path.md | reason`.
 - Update [Unreleased](CHANGELOG.md) for user-visible changes.
+- Install the embedded page dependencies with `pnpm --dir web install --frozen-lockfile` before building.
 - Run `mise run check` while editing and `mise run gate` on committed work.
   The Linux Rust coverage floor is 94% on the way to 98%.
   Use `mise run audit` for full history, dependency and documentation checks.
