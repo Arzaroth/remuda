@@ -100,8 +100,10 @@ are tested through `launcher`, `installed_as` and `arguments`.
 ## Branch checks
 
 Run `mise run check` during development. Run `mise run gate` on committed
-changes after fetching the target branch. Set `BASE_REF` for a non-default
+changes in a clean checkout with full history. Set `BASE_REF` for a non-default
 target. First install the locked dependencies in `web/`. The gate builds the page, runs its tests and tests each library independently. Linux CI enforces at least 94% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
+The [coverage job](../../.github/workflows/ci.yml) reuses Cargo registry and Git
+downloads for the same OS, architecture and lockfile. It rebuilds the instrumented binaries.
 
 PRs check mapped contracts and compare security findings with the merge base.
 `mise run audit` checks the full history for secrets and the current tree for
