@@ -104,7 +104,7 @@ jobs:
           persist-credentials: false
 
       - name: ShellCheck
-        run: shellcheck scripts/install.sh scripts/release.sh scripts/package.sh scripts/arch.sh scripts/check-package.sh
+        run: shellcheck scripts/*.sh .repo/{coverage,lint,scan,test} mise-tasks/{audit,check,gate}
 
   coverage:
     runs-on: ubuntu-latest
@@ -119,6 +119,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         working-directory: web
       - run: rustup toolchain install

@@ -2,5 +2,5 @@
 set -euo pipefail
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
-shellcheck scripts/*.sh
+shellcheck scripts/*.sh .repo/{coverage,lint,scan,test} mise-tasks/{audit,check,gate}
 (cd web && pnpm typecheck)
