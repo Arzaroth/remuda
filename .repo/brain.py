@@ -45,24 +45,19 @@ def destinations(line, descriptions=None, definitions=None):
     cursor = 0
     labels = []
 
-    def accept_link():
-        for index in reversed(range(len(labels))):
-            if labels[index] is None or image_label(line, labels[index]):
-                break
-            labels[index] = None
-
+    last_link = -1
     for match in re.finditer(r"\\.|\[|\](?:\(\s*)?", line):
         if match.start() < cursor:
             continue
         if match[0] == "[":
-            labels.append(match.start())
+            labels.append((match.start(), last_link))
             continue
         if not match[0].startswith("]") or not labels:
             continue
-        opening = labels.pop()
-        if opening is None:
-            continue
+        opening, previous_link = labels.pop()
         image = image_label(line, opening)
+        if not image and opening < last_link:
+            continue
         destination = inline_destination(line, match.end()) if match[0] != "]" else None
         if destination:
             cursor, target = destination
@@ -81,8 +76,7 @@ def destinations(line, descriptions=None, definitions=None):
             position = opening
         if image and descriptions is not None:
             descriptions.append((opening, match.start()))
-        if not image:
-            accept_link()
+        last_link = previous_link if image else opening
         yield position, cursor, target, image
 
 
