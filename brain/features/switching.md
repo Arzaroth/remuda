@@ -101,7 +101,7 @@ CLI's own files name. Offline, it falls back to the files' account id but copies
 nothing and reports the match as unconfirmed. A live copy whose access token
 expires before the stored one's is older and never overwrites it. A matched
 login also carries its `oauthAccount` block and email back (Claude). See
-[decisions.md](../decisions.md).
+[matching](../decisions/DEC-20261218-e4a36a-match-by-token-then-identity.md) and [older copies](../decisions/DEC-20261218-471558-older-copy-never-overwrites-newer.md).
 
 ## Sources
 

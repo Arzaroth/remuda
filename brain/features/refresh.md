@@ -77,7 +77,7 @@ store write fails instead, the tokens are in the CLI's files and sync back;
 when both fail they go to a `.set-aside-...` file. It prints `refreshed while active`.
 `--force` does not reach the active login, and `[refresh] active = false`
 leaves it to the CLI as before. The proxy and keep-warm still never refresh
-it ([decisions](../decisions.md)).
+it ([proxy](../decisions/DEC-20261218-903240-unrestricted-proxy-keys-spend-active-login.md), [keep-warm](../decisions/DEC-20261218-e8c63f-keep-warm-spends-active-login.md)).
 
 ## Sources
 

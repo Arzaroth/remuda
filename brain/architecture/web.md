@@ -171,7 +171,7 @@ and `commands::stored_message`, shared with the CLI.
 The nudge (`gauge::nudge`) writes `{"cmd":"refresh"}` to `tokengauge.sock`
 beside the snapshot, the command TokenGauge's own refresh button sends its
 daemon, and waits up to a second for the ack. With no daemon listening it does
-nothing. TokenGauge still does the fetching ([decisions](../decisions.md)).
+nothing. TokenGauge still does the fetching ([decision](../decisions/DEC-20261218-376ba3-tokengauge-reads-remuda-writes.md)).
 
 `/api/state` reports each CLI's live login as `signed_out`, `stored` (with
 `confirmed`), `unstored`, `foreign` (an API key; the page says only

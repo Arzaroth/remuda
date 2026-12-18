@@ -17,7 +17,7 @@ find the store where they look. What differs is below.
 
 Over SSH the login Keychain is locked. `security` then reads nothing, and
 remuda refuses a Claude Code or Cursor login the Keychain holds, naming
-`security unlock-keychain` ([decisions.md](../decisions.md)). It never prompts
+`security unlock-keychain` ([decision](../decisions/DEC-20261218-5a0022-macos-keychain-through-security-stdin.md)). It never prompts
 and never waits on a dialog.
 
 ## Services

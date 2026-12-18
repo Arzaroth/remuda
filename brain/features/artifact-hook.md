@@ -1,7 +1,7 @@
 # The artifact hook and the skill
 
 A switch reaches every open Claude Code session, the Artifact tools included
-([decisions](../decisions.md#a-switch-reaches-every-session-so-artifacts-get-a-hook)).
+([decision](../decisions/DEC-20261218-600b6c-artifact-hook-switches-login.md)).
 An artifact belongs to the claude.ai account that published it, so after a
 switch a session's own artifacts are refused, or republished under the other
 account. `remuda hook artifact`, run by Claude Code's hooks on its artifact

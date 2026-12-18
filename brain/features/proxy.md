@@ -40,7 +40,7 @@ is the only way to reach opencode Go, whose models carry other makers' names
 
 An unrestricted request spends that provider's active login, the one `remuda use` made
 live, read again on every request, so a switch switches the proxy too. The
-proxy never refreshes it ([decisions](../decisions.md)): an expired access
+proxy never refreshes it ([decision](../decisions/DEC-20261218-903240-unrestricted-proxy-keys-spend-active-login.md)): an expired access
 token answers 401 and says to run the CLI once or switch, until `refresh`
 renews it past its grace ([refresh.md](refresh.md#the-active-login)), and a
 signed-out CLI answers 503.
