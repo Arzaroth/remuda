@@ -16,7 +16,7 @@ a new patch release.
 - On `master`, working tree clean, level with `origin/master` (the script refuses
   otherwise). Stash unrelated dirty files and restore them afterwards.
 - Anything still on a feature branch is not in this release: finish it first
-  (the **feature-treatment** skill) or leave it out on purpose.
+  (the **babysit-pr** skill) or leave it out on purpose.
 - Last version: `git describe --tags --abbrev=0` (tags are `vX.Y.Z`; before the
   first release there is none). Pick the next semver: minor for a new command,
   provider or user-visible behaviour, patch for fix-only. While on 0.x, a
