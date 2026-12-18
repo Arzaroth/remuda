@@ -73,4 +73,4 @@ shared.
 | Running without switching, and pins | [features/run.md](features/run.md) |
 | Completions and self-update | [features/completions-and-update.md](features/completions-and-update.md) |
 
-See the [decision register](decisions/INDEX.md) for rule ownership, rationale and evidence.
+See the [decision register](decisions/README.md) for rule ownership, rationale and evidence.
