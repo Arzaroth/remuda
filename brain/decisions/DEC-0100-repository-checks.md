@@ -14,7 +14,7 @@
 
 **Where** `.github/workflows/evidence.yml` `.repo/evidence.py` `.repo/scenario.py` `.github/workflows/baseline.yml` `.repo/brain.py` `.repo/decisions.py` `.repo/scan` `.repo/security.py` `.repo/semgrep.yml` `.repo/stack.py` `mise-tasks/audit` `mise-tasks/check` `mise-tasks/gate` `mise-tasks/why` `.repo/baseline.json`
 
-**Tests** `mise-tasks/check` `mise-tasks/gate` `.github/workflows/baseline.yml`
+**Tests** `.repo/scenes/overview.py` `mise-tasks/check` `mise-tasks/gate` `.github/workflows/baseline.yml`
 
 **Evidence** The [manifest](../../.repo/baseline.json) lists managed files. The [brain skill](../../.claude/skills/brain/SKILL.md) describes the evidence required for each rule.
 
