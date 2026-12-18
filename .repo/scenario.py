@@ -11,7 +11,7 @@ WORKLOAD = (
 
 
 def install():
-    run(sys.executable, "-m", "pip", "install", "playwright==1.60.0")
+    run(sys.executable, "-m", "pip", "install", "playwright==1.66.1")
     run(
         sys.executable,
         "-m",
