@@ -12,7 +12,7 @@
 
 **Why** Every local user can read another's command lines in `/proc`, and a browser started by `xdg-open url` keeps that URL in its arguments for its whole session.
 
-**Where** `src/browser.rs#redirect_file` `src/browser.rs#redirect_page` `src/browser.rs#open`
+**Where** `src/browser.rs#redirect_file` `src/browser.rs#redirect_page` `src/browser.rs#open` `src/paths.rs#runtime_dir`
 
 **Tests** `src/browser.rs#the_redirect_page_quotes_the_url_for_both_of_its_uses` covers the redirect page. No test inspects a launched browser's arguments.
 

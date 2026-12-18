@@ -12,7 +12,7 @@
 
 **Why** A sign-in waits minutes on the browser, and the refresh timer would stall behind it.
 
-**Where** `src/commands.rs#login` `crates/remuda-core/src/store.rs#Store.lock` `crates/remuda-core/src/fsx.rs#lock_within`
+**Where** `src/commands.rs#login` `crates/remuda-core/src/store.rs#Store.lock` `crates/remuda-core/src/fsx.rs#lock_within` `crates/remuda-core/src/capture.rs#save_login`
 
 **Tests** `crates/remuda-core/src/fsx.rs#a_held_store_lock_is_waited_for_and_given_up_on` covers the lock wait. No test holds a sign-in open against the timer.
 

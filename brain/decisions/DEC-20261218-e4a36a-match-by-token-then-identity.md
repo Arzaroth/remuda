@@ -12,7 +12,7 @@
 
 **Why** The account the CLI's files name cannot be trusted: for Claude it is `.claude.json`, a different file from the tokens, and it lags them whenever another session or tool writes one and not the other. Filing tokens under the wrong name destroys a credential. Leaving them unfiled, as an earlier version did, left the rightful credential holding a spent token.
 
-**Where** `crates/remuda-core/src/ops.rs#sync_live_files` `crates/remuda-core/src/provider.rs#Provider.identify` `crates/remuda-core/src/ops.rs#guards_live` `src/commands.rs#import`
+**Where** `crates/remuda-core/src/ops.rs#sync_live_files` `crates/remuda-core/src/provider.rs#Provider.identify` `crates/remuda-core/src/ops.rs#guards_live` `src/commands.rs#import` `crates/remuda-core/src/capture.rs#import`
 
 **Tests** `crates/remuda-core/src/ops.rs#a_stale_account_block_does_not_file_tokens_under_the_wrong_name` `crates/remuda-core/src/ops.rs#an_unconfirmed_account_match_copies_nothing` `crates/remuda-core/src/ops.rs#tokens_confirmed_as_another_stored_account_are_filed_there` `tests/cli.rs#a_login_nobody_stored_is_not_switched_away_from_unless_discarded` covers the offline refusal and the discard override.
 
