@@ -55,7 +55,11 @@ scripts/release.sh <x.y.z>
 The script moves `[Unreleased]` into `## [x.y.z] - <UTC date>`, sets the
 version in `Cargo.toml` and `Cargo.lock`, runs fmt, clippy `-D warnings`, the
 tests and a `--version` check, then commits `[master] chore(release): x.y.z`,
-creates annotated tag `vx.y.z` and pushes both. If the gate fails it restores
+creates annotated tag `vx.y.z` and pushes both. The commit carries
+`Decision: DEC-20261219-1ee508`, naming
+[the release bump record](../../../brain/decisions/DEC-20261219-1ee508-release-bump-files.md)
+so the decision check accepts the version files; a file that starts carrying
+the version joins that record and the script in the same branch. If the gate fails it restores
 the three files and exits; fix the cause on a branch and start again.
 
 ## 4. Watch the Release workflow
