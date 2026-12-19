@@ -79,7 +79,7 @@ fi
 trap - ERR
 
 git add CHANGELOG.md Cargo.toml Cargo.lock
-git commit -q -m "[master] chore(release): $version"
+git commit -q -m "[master] chore(release): $version" -m "Decision: DEC-20261219-1ee508"
 git tag -a "v$version" -m "remuda $version"
 git push -q origin master "v$version"
 echo "released v$version: the Release workflow is building it now"
