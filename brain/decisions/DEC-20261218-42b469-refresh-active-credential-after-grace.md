@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer committed the change on branch feature/refresh-expired-active with a Claude co-author (d9033b5, 42cd369). The commits do not say who proposed the grace period. The 15 minute default is recorded without a derivation.
 

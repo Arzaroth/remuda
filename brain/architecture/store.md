@@ -14,6 +14,7 @@
 <store>/.routing/rules.json       local permissions and mappings, never exported
 <store>/.shims/{claude,codex}     optional links to remuda
 <store>/.lock
+<store>/.codex-recovery-<seat digest>.json   last early attempt or confirmed recovery
 <store>/claude/<name>.json        {"claudeAiOauth": {...}}, the login only
 <store>/claude/<name>.meta.json
 <store>/codex/<name>.json         auth.json, whole
@@ -87,7 +88,7 @@ the provider whose tokens the entry holds, refreshing them first if the access
 token has expired, and rewrites the sidecar. When the refresh names no account
 and the provider still cannot say whose the new tokens are, they are kept in a
 `.set-aside-...` file and the entry stays unverified. It never refreshes an entry holding the CLI's live login, which would
-sign the CLI out; `refresh` renews that one only through `ops::refresh_active`, which writes the CLI's files too. Until an entry is identified it is not refreshed, switched
+sign the CLI out; `refresh` renews that one only through `ops::refresh_active_with_recovery`, which writes the CLI's files too. Until an entry is identified it is not refreshed, switched
 to, labelled or matched by account, `ls` marks it `[unverified]` and the page
 disables it; if it holds the live login, that login is reported as the
 unconfirmed active one, so nothing overwrites it without `--discard`. A digest
@@ -143,6 +144,15 @@ the writer and the reader share one definition: `live` lines (from when a CLI's
 files hold a login) and `run` lines (a Claude session a `remuda run` spent).
 It reads `.proxy-requests.jsonl` the same way (`usage::requests`).
 
+For [early Codex renewal](../features/refresh.md#early-codex-recovery),
+TokenGauge alone writes `tokengauge-codex-401.json` beside its configured
+snapshot. Remuda reads that file locally and keeps its own private budget
+under the store lock, outside the provider directories. The budget filename
+uses the SHA-256 digest of the seat ID so a rename preserves the limit.
+It holds a single timestamp marked `Spent` or `Recovered`. Remuda flushes
+the file and its directory before spending a grant. Neither file belongs
+to a credential bundle or the page.
+
 ## Routing
 
 The [routing editor](../features/routing.md) writes private JSON atomically
@@ -163,5 +173,7 @@ The credential and sidecar formats read by TokenGauge are unchanged.
 ## Sources
 
 - [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs)
+- [Early recovery and budget tests](../../src/recovery.rs)
+- [Scheduled rotation tests](../../tests/cli.rs)
 - [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)
 - [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)

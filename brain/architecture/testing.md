@@ -36,6 +36,10 @@ own logins.
   `REMUDA_TEST_SYSTEMCTL` names the `systemctl` a service asks for the
   desktop session's display; `tests/cli.rs` sets it to `/bin/false`, and a
   test that wants a session writes a stand-in printing one.
+- **Scheduled Codex recovery** uses the [shared v1 fixture](../../tests/fixtures/tokengauge-codex-401.json)
+  and fixed timestamps for evidence boundaries. With debug assertions,
+  `test-support` and the mock OpenAI endpoint, `REMUDA_TEST_PROC` supplies
+  a synthetic process list so a real session cannot affect the tests.
 - **Offline is a bound port nobody listens on** (`ops::testing::OFFLINE`):
   bound once and kept for the whole run without listening, so connecting is
   refused at once and no other test's server can be given the port. It serves
@@ -142,5 +146,7 @@ These measurements neither approve changes nor trigger OCR.
 
 - [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) (`testing` module)
 - [tests/cli.rs](../../tests/cli.rs)
+- [Process guard](../../crates/remuda-core/src/process.rs)
+- [Recovery tests](../../src/recovery.rs)
 - [scripts/coverage.sh](../../scripts/coverage.sh)
 - [web/src/](../../web/src/) (`*.test.ts`)

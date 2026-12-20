@@ -7,8 +7,9 @@ anything reading the store (TokenGauge) needs the inactive ones kept fresh.
 `remuda refresh [name] [--force] [--within MIN]` refreshes every inactive
 credential whose access token expires within `MIN` minutes (default 60), or
 has no known expiry. `--force` refreshes regardless; a name narrows it to one.
-The active credential is skipped while its access token is fresh or only just
-expired: the CLI owns it (a named active one says so). See
+The CLI normally owns an active credential while its access token is fresh
+or only just expired. [Repeated Codex rejection](#early-codex-recovery)
+can trigger an early renewal. See
 [the active login](#the-active-login) for when remuda renews it. So is a login a `remuda run` session holds, whose CLI owns it in
 turn ([run.md](run.md)). An API key (GLM, opencode Go) never expires and is never refreshed. A CLI whose live login cannot be read is skipped whole, since which of
 its credentials is active is unknown. A refresh that answers for a different
@@ -61,7 +62,7 @@ that has been expired for `[refresh] active_after` minutes (15 by default,
 closed or a machine that slept. It is a heuristic, not a proof: a CLI started
 in the same moment would renew it too, and the write over the login read
 below is what catches that. `refresh` then renews it in
-place (`ops::refresh_active`), so the next start of the CLI does not have to,
+place (`ops::refresh_active_with_recovery`), so the next start of the CLI does not have to,
 and TokenGauge has figures for it meanwhile. Under the live lock it syncs the live login again and reads
 the entry again, and only goes on when that login is still this credential,
 confirmed (`synced: true`; one `identify` could not confirm is never
@@ -79,10 +80,53 @@ when both fail they go to a `.set-aside-...` file. It prints `refreshed while ac
 leaves it to the CLI as before. The proxy and keep-warm still never refresh
 it ([proxy](../decisions/DEC-20261218-903240-unrestricted-proxy-keys-spend-active-login.md), [keep-warm](../decisions/DEC-20261218-e8c63f-keep-warm-spends-active-login.md)).
 
+## Early Codex recovery
+
+A live OAuth usage request can receive HTTP 401 before the access token's
+`exp`. The timer, interactive refresh and page refresh use the same
+[exception](../decisions/DEC-20261220-e78c45-codex-early-rejection.md).
+It applies only before known access-token expiry. An expired token still
+waits out the normal expiry grace. Neither the ID token nor a quota error
+message determines eligibility.
+
+TokenGauge atomically publishes a [v1 record](../../tests/fixtures/tokengauge-codex-401.json)
+beside its configured snapshot. The producer starts over on a token change,
+another result, clock reversal or a gap over 30 minutes. Only the producer
+sees intervening observations. Remuda checks the following under the store
+and live locks.
+
+- The active seat, credential digest and workspace are verified. The same
+  session guards apply as for expiry.
+- The regular file is private, owned by this user, has only one link,
+  at most 1 KiB and in a user-owned directory others cannot write. Symlinks,
+  missing files, unsupported versions and malformed records give no authority.
+- `accessTokenSha256` matches the lowercase SHA-256 of the live access token's
+  exact bytes. The two positive Unix millisecond timestamps must be distinct
+  and ordered. The latest can be at most 30 minutes old and cannot be in
+  the future. Their span must reach `active_after`. Time since the last
+  observation does not count toward the grace.
+
+Remuda [records one attempt per seat](../architecture/store.md#the-tokengauge-contract)
+before the grant. A failed grant, a restart or an immediately rejected
+replacement leaves that attempt spent. A new capture must postdate the attempt.
+Otherwise a later run must find the rejection file absent and fresh, successful
+quota for that named login, asked after both the attempt and the stored
+credential change. A new rejection interval must begin after that reset.
+A missing file alone cannot reset the limit. Neither can `--force`.
+
+Installation uses the same compare-before-write as expiry. A concurrent CLI
+write wins. Remuda keeps a saved rotation and a set-aside copy if that
+installation fails. With matching evidence it can install a newer saved
+rotation without another grant. The daemon nudge requests fresh readings.
+Routing still applies its own identity, freshness and quota checks.
+
 ## Sources
 
 - [src/commands.rs](../../src/commands.rs) `refresh`
-- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `refresh_entry`, `refresh_active`
+- [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `refresh_entry`, `refresh_active_with_recovery`
+- [Evidence and budget tests](../../src/recovery.rs)
+- [Quota confirmation and daemon nudge](../../src/gauge.rs)
+- [Scheduled recovery tests](../../tests/cli.rs)
 - [src/config.rs](../../src/config.rs) `Refresh`
 - [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `replan`, `apply_plan`
 - [src/runs.rs](../../src/runs.rs)

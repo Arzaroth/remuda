@@ -28,7 +28,7 @@ shared.
 | How does a new account get in? | [features/sign-in.md](features/sign-in.md) |
 | Which browser and window does a sign-in open in? | [features/sign-in.md](features/sign-in.md#where-it-opens) |
 | How do I give a new machine the same logins, and why are some signed in again? | [features/another-machine.md](features/another-machine.md) |
-| Why would a stored login stop working? | [features/refresh.md](features/refresh.md), [sync back](decisions/DEC-20261218-f200a3-sync-back-before-every-command.md), [active refresh](decisions/DEC-20261218-42b469-refresh-active-credential-after-grace.md) |
+| Why would a stored login stop working? | [features/refresh.md](features/refresh.md), [sync back](decisions/DEC-20261218-f200a3-sync-back-before-every-command.md), [active refresh](decisions/DEC-20261220-e78c45-codex-early-rejection.md) |
 | Where are credentials kept, and in what shape? | [architecture/store.md](architecture/store.md) |
 | Where are remuda's settings, and how does the page edit them? | [architecture/config.md](architecture/config.md) |
 | Which accounts may run this project or answer a scoped request? | [features/routing.md](features/routing.md) |

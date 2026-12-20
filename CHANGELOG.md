@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `remuda refresh` and its timer can now renew a verified active Codex
+  login before expiry when TokenGauge reports repeated live usage rejections.
+  The existing active refresh settings apply. A failed attempt or an immediately
+  rejected replacement cannot start a cycle of repeated grants.
+
 ## [0.50.1] - 2026-12-16
 
 ### Fixed

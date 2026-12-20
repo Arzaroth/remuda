@@ -66,10 +66,11 @@ When the login a CLI is on is renewed by remuda
 ```toml
 [refresh]
 active       = true   # default; false leaves the active login to its CLI
-active_after = 15     # minutes its access token must have been expired for
+active_after = 15     # minutes of expiry or repeated live Codex rejection
 ```
 
-`Refresh::active_after_ms` is what `refresh` reads; the command and the page
+Even a zero grace requires two distinct live Codex rejections before expiry.
+`active = false` disables both paths. `Refresh::active_after_ms` is what `refresh` reads; the command and the page
 read the file each run, and one that does not parse reads as the defaults, so
 a typo cannot stop the timer.
 
@@ -117,6 +118,7 @@ with a warning.
 ## Sources
 
 - [src/config.rs](../../src/config.rs)
+- [Scheduled refresh settings tests](../../tests/cli.rs)
 - [src/paths.rs](../../src/paths.rs) `config_file`
 - [src/commands.rs](../../src/commands.rs) `rename`, `remove`
 - [src/serve.rs](../../src/serve.rs) `config`, `/api/config`

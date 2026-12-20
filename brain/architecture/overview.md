@@ -44,7 +44,8 @@ running.
 | `runs.rs` | The last scheduled refresh's record, for the page |
 | `attribution.rs` | The ledger lines that say which login each CLI spent, for TokenGauge |
 | `artifacts.rs` | Claude Code's artifact hook: which account owns which artifact, and the switch there and back around a call |
-| `gauge.rs` | Reads TokenGauge's usage snapshot for the page |
+| `gauge.rs` | Reads TokenGauge's usage snapshot and checks for fresh named Codex quota |
+| `recovery.rs` | Validates local Codex rejection evidence and records early renewal attempts |
 | `usage.rs` | The Usage tab's data: TokenGauge's spend export, and the proxy's requests summed |
 | `value.rs` | The Usage tab's Value view: each login's weeks from TokenGauge's window history, against its spend |
 | `child.rs` | Running another program with a deadline, reading its output to an end |
@@ -86,6 +87,8 @@ page reuses the same functions and how tests capture what a user would read.
 - [src/browser.rs](../../src/browser.rs)
 - [crates/remuda-core/src/callback.rs](../../crates/remuda-core/src/callback.rs)
 - [src/main.rs](../../src/main.rs)
+- [Early recovery and unit tests](../../src/recovery.rs)
+- [Scheduled recovery tests](../../tests/cli.rs)
 - [src/commands.rs](../../src/commands.rs)
 - [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs)
 - [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs)
