@@ -27,5 +27,11 @@
     ".github/workflows/ci.yml",
     ".repo/coverage",
     ".repo/test"
+  ],
+  "brain/features/web-page.md": [
+    "src/value.rs",
+    "web/src/value.ts",
+    "web/src/value.test.ts",
+    "web/src/components/Value.tsx"
   ]
 }

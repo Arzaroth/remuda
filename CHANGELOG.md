@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Usage → Value separates consecutive weeks by recorded plan. A week with
+  a plan change shows spend and usage without a misleading rate.
+
 ## [0.50.2] - 2026-12-20
 
 ### Fixed
