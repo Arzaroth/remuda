@@ -4,11 +4,17 @@ Users are not expected to have cargo.
 
 ## Release
 
-`scripts/release.sh <x.y.z>` (on a clean `master` level with origin) moves
-`[Unreleased]` into `## [x.y.z] - <date>`, bumps `Cargo.toml` and `Cargo.lock`,
-runs fmt, clippy and the tests, checks `--version`, commits
-`[master] chore(release): x.y.z`, tags `vx.y.z` and pushes. A failing gate undoes
-the bump.
+Follow the [release skill](../../.claude/skills/release/SKILL.md).
+Do not use the legacy `scripts/release.sh` publisher. It pushes master
+directly and bypasses PR review.
+
+On a release branch, check that `[Unreleased]` contains entries, move them
+into a dated section and bump `Cargo.toml` and `Cargo.lock`. Run the gate on
+the committed branch. Open a ready PR on the GitHub mirror and wait for CI,
+the release rehearsal, hosted OCR and required approvals. Fast-forward
+master on Forgejo to the verified PR head. Confirm both hosts have the
+same commit, check its version and notes, then tag that commit and push
+only the annotated `vx.y.z` tag.
 
 The tag starts `.github/workflows/release.yml`, in jobs:
 
@@ -37,6 +43,10 @@ The tag starts `.github/workflows/release.yml`, in jobs:
    except Arch, which has no arm64 image.
 6. **publish**: only from a tag or a `workflow_dispatch`. Release notes are
    the version's `CHANGELOG.md` section.
+
+A dispatch checks out the original tag. A workflow-only fix can run from
+master against that tag after PR review. A fix to the tagged files needs a
+new patch release through the same PR process. Never move the original tag.
 
 A pull request that touches the workflow, a packaging script, `packaging/`,
 `systemd/` or the manifests runs jobs 1 to 5 as a rehearsal, since a tag is
@@ -169,7 +179,8 @@ release that carries it: updating from 0.5.0 only restarts
 
 ## Sources
 
-- [scripts/release.sh](../../scripts/release.sh)
+- [Release procedure](../../.claude/skills/release/SKILL.md)
+- [Legacy publisher](../../scripts/release.sh)
 - [scripts/install.sh](../../scripts/install.sh)
 - [.github/workflows/release.yml](../../.github/workflows/release.yml)
 - [.github/workflows/ci.yml](../../.github/workflows/ci.yml)

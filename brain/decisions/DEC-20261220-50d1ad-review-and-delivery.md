@@ -4,17 +4,17 @@
 
 **Status** active
 
-**Supersedes** DEC-0103
+**Supersedes** DEC-0103 DEC-20261218-549367
 
 **Who** The maintainer requested PR delivery and autonomous fixes even when automated review has finished.
 
 **When** 2026-12-20
 
-**What** Require a ready PR on the GitHub mirror before integrating on Forgejo. Use hosted OCR alone, with an initial review and at most one delta. Verify the publisher report, current baseline and CI. Deliver version bumps through the same PR process and tag the verified integration. Count OCR attempts, including failures, separately from fixes and incidental third-party bot reactions. Continue fixing verified defects, especially High and Critical findings. Verify corrections against the last reviewed commit and retain required checks and approvals.
+**What** Require a ready PR on the GitHub mirror before integrating on Forgejo. Use hosted OCR alone, with an initial review and at most one delta. Verify the publisher report, current baseline and CI. Retire the direct publication procedure in `scripts/release.sh`. Require release notes before the version bump, deliver it through a PR and tag the verified integration. A correction to tagged files needs a new patch release. Count OCR attempts, including failures, separately from fixes and incidental third-party bot reactions. Continue fixing verified defects, especially High and Critical findings. Verify corrections against the last reviewed commit and retain required checks and approvals.
 
 **Why** Direct delivery can bypass the reviewer. Limiting repairs can leave a confirmed blocker in the final change. Checking corrective commits directly avoids another model pass.
 
-**Where** `AGENTS.md`, `.claude/skills/release/SKILL.md`
+**Where** `AGENTS.md`, `.claude/skills/release/SKILL.md`, `GUIDE.md`, `brain/architecture/distribution.md`, `scripts/release.sh`, `.github/workflows/release.yml`
 
 **Tests** `mise-tasks/gate` checks the committed change against its base. The delivery agent must separately verify review history, the corrective diff and required checks.
 

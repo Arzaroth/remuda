@@ -75,9 +75,12 @@ that ADR too.
   `scripts/release.sh` and the packaging scripts.
 - `scripts/coverage.sh` ranks files by uncovered lines; `main.rs`'s process
   surface stays uncovered on purpose.
-- Releases go through `scripts/release.sh` (the `release` skill); the tag push
-  builds, signs, verifies and publishes them. A pull request that touches the
-  release rehearses it. The signing key's public half is
+- Follow the [release skill](.claude/skills/release/SKILL.md). Prepare a
+  version PR with release notes, wait for review and the release rehearsal,
+  then tag the verified integration. The tag starts the build, signing,
+  verification and publication jobs. Never run `scripts/release.sh` to
+  publish a release. It pushes master directly.
+  The signing key's public half is
   `packaging/remuda.asc`; once it is committed a release without the
   `REMUDA_GPG_KEY` secret fails.
 - The OAuth constants in `claude.rs` and `codex.rs` were read out of Claude Code

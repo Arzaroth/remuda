@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer committed the script on branch feature/v0.1.0 (5a11792). The commits do not say who first proposed it.
 
