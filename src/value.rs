@@ -34,9 +34,31 @@ const WEEK_MINUTES: u64 = 10_080;
 const FABLE: &str = "claude-weekly-scoped-fable";
 const FIXED: [&str; 3] = ["primary", "secondary", "tertiary"];
 
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct Plan {
+    at: i64,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weight: Option<f64>,
+}
+
+fn plans(window: &Value) -> Vec<Plan> {
+    let mut plans: Vec<Plan> = window["plans"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| serde_json::from_value::<Plan>(p.clone()).ok())
+        .filter(|p| !p.name.trim().is_empty())
+        .collect();
+    plans.sort_by_key(|p| p.at);
+    plans
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Week {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plans: Vec<Plan>,
     pub provider: String,
     pub login: Option<String>,
     /// The account digest the week's spend was matched by.
@@ -79,6 +101,7 @@ pub struct Week {
 /// One weekly window instance as the history file has it.
 #[derive(Clone)]
 struct Span {
+    plans: Vec<Plan>,
     recorded: Option<String>,
     provider: String,
     login: Option<String>,
@@ -136,6 +159,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
         };
         let samples = samples(c).unwrap_or_default();
         out.push(Span {
+            plans: plans(c),
             recorded: c["accountDigest"].as_str().map(str::to_owned),
             provider,
             login: text(c, "credential"),
@@ -162,6 +186,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
         }
         let due = resets - WEEK_MINUTES as i64 * 60_000;
         out.push(Span {
+            plans: plans(t),
             recorded: t["accountDigest"].as_str().map(str::to_owned),
             provider,
             login: text(t, "credential"),
@@ -309,6 +334,9 @@ impl Span {
             .filter(|(seen, _)| *seen < at)
             .or_else(|| self.samples.last().copied());
         let new = Self {
+            plans: self
+                .plans
+                .split_off(self.plans.partition_point(|p| p.at < at)),
             used: after.map_or(0, |s| s.1),
             seen: after.map(|s| s.0),
             samples,
@@ -548,7 +576,14 @@ pub fn weeks(
             }
         }
         matched.retain(|i| !i.incomplete && !i.usd.is_empty());
+        let mut plans = s.plans.clone();
+        plans.dedup_by(|a, b| a.name == b.name && a.weight == b.weight);
+        let mixed = plans.len() > 1;
+        if mixed {
+            matched.clear();
+        }
         out.push(Week {
+            plans,
             intervals: matched,
             provider: s.provider.clone(),
             login: s.login.clone(),
@@ -563,7 +598,7 @@ pub fn weeks(
             used,
             meter: baseline.map(|_| s.used),
             usd,
-            usd_per_percent: (used > 0 && digest.is_some()).then(|| usd / used as f64),
+            usd_per_percent: (!mixed && used > 0 && digest.is_some()).then(|| usd / used as f64),
             unattributed_usd: unattributed,
             partial: covers_from.is_none_or(|from| from > s.opened),
             unpriced,
