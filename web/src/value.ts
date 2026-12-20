@@ -2,7 +2,10 @@ import type { Login } from './spend';
 
 type Interval = { from: number; until: number; used: number; usd: Record<string, number> };
 
+type Observation = { at: number; name: string; weight?: number };
+
 export type Week = {
+  plans?: Observation[];
   provider: string;
   login: string | null;
   account: string | null;
@@ -28,17 +31,37 @@ export type ValueAnswer = { weeks?: Week[]; logins?: Record<string, Login>; matc
 
 export type Plan = { provider: string; login: string; account: string | null; weeks: Week[] };
 
-// Every login's weeks, oldest first, the logins in the order their newest
-// week came. Two accounts that held one name are two histories.
+export function mixed(w: Week): boolean {
+  return (w.plans?.length ?? 0) > 1;
+}
+
+export function planLabel(p: Plan): string {
+  const w = p.weeks[0];
+  return w.plans?.map((t) => t.name).join(' → ') || 'Plan unrecorded';
+}
+
+function samePlan(a: Week, b: Week): boolean {
+  const x = a.plans?.[0];
+  const y = b.plans?.[0];
+  return !mixed(a) && !mixed(b) && x?.name === y?.name && x?.weight === y?.weight;
+}
+
 export function plans(weeks: Week[], fable = false): Plan[] {
-  const out = new Map<string, Plan>();
+  const latest = new Map<string, Plan>();
+  const out: Plan[] = [];
   for (const w of [...weeks].sort((a, b) => b.openedAt - a.openedAt)) {
     if (!w.login || !!w.fable !== fable) continue;
-    const key = `${w.provider}/${w.login}/${w.account ?? ''}`;
-    if (!out.has(key)) out.set(key, { provider: w.provider, login: w.login, account: w.account, weeks: [] });
-    out.get(key)!.weeks.unshift(w);
+    const key = JSON.stringify([w.provider, w.login, w.account]);
+    const current = latest.get(key);
+    if (current && samePlan(current.weeks[0], w)) {
+      current.weeks.unshift(w);
+    } else {
+      const plan = { provider: w.provider, login: w.login, account: w.account, weeks: [w] };
+      latest.set(key, plan);
+      out.push(plan);
+    }
   }
-  return [...out.values()];
+  return out;
 }
 
 // The meter's own reading for a week counted from a level a reset left
@@ -83,7 +106,7 @@ export function changeText(ratio: number): string {
 
 export function rate(weeks: Week[], last = 4): number | null {
   const closed = weeks
-    .filter((w) => !w.open && !w.partial && !w.unpriced && w.used > 0 && !w.unattributedUnpriced && w.unattributedUsd <= w.usd / 100)
+    .filter((w) => !mixed(w) && !w.open && !w.partial && !w.unpriced && w.used > 0 && !w.unattributedUnpriced && w.unattributedUsd <= w.usd / 100)
     .slice(-last);
   const used = closed.reduce((a, w) => a + w.used, 0);
   return used > 0 ? closed.reduce((a, w) => a + w.usd, 0) / used : null;
@@ -218,6 +241,10 @@ export function weights(ps: Plan[], advertised: Record<string, Record<string, nu
     const seen = new Set<string>();
     const rated = ps
       .filter((p) => !p.weeks[0]?.fable && p.provider === provider && !seen.has(p.login) && seen.add(p.login))
+      .filter((p) => {
+        const observed = p.weeks[0].plans?.[0]?.weight;
+        return observed == null || observed === given[p.login];
+      })
       .map((p) => ({ plan: p, weight: given[p.login], rate: rate(p.weeks) }))
       .filter((r): r is { plan: Plan; weight: number; rate: number } => r.weight > 0 && r.rate !== null && r.rate > 0);
     const ref = rated.find((r) => r.weight === top);
@@ -276,7 +303,7 @@ export function kept(w: Week, f: Filters, now: number): boolean {
   if (w.used < f.minUsed) return false;
   if (f.unclaimed && w.unattributedUsd >= 0.01) return false;
   if (f.open && w.open) return false;
-  if (f.incomplete && (w.partial || w.unpriced || w.missingBaseline)) return false;
+  if (f.incomplete && (mixed(w) || w.partial || w.unpriced || w.missingBaseline)) return false;
   if (f.idle && w.usd < 0.01) return false;
   if (f.cut && cutShort(w) != null) return false;
   return true;
