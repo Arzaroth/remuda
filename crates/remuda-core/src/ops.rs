@@ -147,6 +147,36 @@ fn sync_live_read(store: &Store, p: &dyn Provider) -> Result<(LiveState, Option<
     Ok((state, live))
 }
 
+fn install_marker(store: &Store, entry: &Entry) -> Result<std::path::PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+
+    let seat = crate::store::digest(&entry.meta.account_id);
+    let path = store.root().join(format!(".codex-install-{seat}"));
+    match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path),
+        Err(e) => Err(e.into()),
+        Ok(m) if m.is_file() && m.nlink() == 1 && m.mode() & 0o7177 == 0 && m.len() == 64 => {
+            Ok(path)
+        }
+        Ok(_) => bail!("invalid Codex installation marker"),
+    }
+}
+
+fn rotation_digest(outgoing: &Value, entry: &Entry) -> Result<String> {
+    Ok(crate::store::digest(&serde_json::to_string(&(
+        outgoing,
+        &entry.creds,
+    ))?))
+}
+
+fn awaiting_install(store: &Store, entry: &Entry, live: &Value) -> Result<bool> {
+    if entry.provider != "codex" || entry.creds == *live {
+        return Ok(false);
+    }
+    let path = install_marker(store, entry)?;
+    Ok(path.try_exists()? && std::fs::read_to_string(path)? == rotation_digest(live, entry)?)
+}
+
 fn sync_live_files(store: &Store, p: &dyn Provider, live: Option<Value>) -> Result<LiveState> {
     heal(store, p, live.as_ref())?;
     let Some(creds) = live else {
@@ -231,7 +261,7 @@ fn sync_live_files(store: &Store, p: &dyn Provider, live: Option<Value>) -> Resu
         (p.expires_at(&creds), p.expires_at(&entry.creds)),
         (Some(live), Some(stored)) if live < stored
     );
-    if older {
+    if older || awaiting_install(store, &entry, &creds)? {
         eprintln!(
             "warning: {} is newer in the store than in {}; keeping the store's copy",
             entry.qualified(),
@@ -444,7 +474,15 @@ fn renew_active(
             note_refresh(store, &entry, &rotated);
         }
         rotated?;
-        let saved = store.save(&entry);
+        let save = || -> Result<()> {
+            if early && p.expires_at(&entry.creds) <= p.expires_at(&outgoing) {
+                let marker = install_marker(store, &entry)?;
+                crate::fsx::write_private(&marker, &rotation_digest(&outgoing, &entry)?)?;
+                std::fs::File::open(store.root())?.sync_all()?;
+            }
+            store.save(&entry)
+        };
+        let saved = save();
         note_refresh(store, &entry, &saved);
         saved
     };
@@ -455,6 +493,12 @@ fn renew_active(
         )),
         result => result,
     };
+    if early
+        && installed.is_ok()
+        && let Ok(marker) = install_marker(store, &entry)
+    {
+        let _ = std::fs::remove_file(marker);
+    }
     match (saved, installed) {
         (Ok(()), Ok(())) => Ok(true),
         (Ok(()), Err(e)) if early && !pending => {
