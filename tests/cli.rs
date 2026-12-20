@@ -2737,9 +2737,23 @@ mod codex_recovery {
 
     #[test]
     fn a_concurrent_cli_change_wins_and_the_saved_rotation_needs_no_second_grant() {
+        for equal_expiry in [false, true] {
+            retry_saved_rotation(equal_expiry);
+        }
+    }
+
+    fn retry_saved_rotation(equal_expiry: bool) {
         let home = setup();
         let path = home.path(LIVE);
         let original = read(&path);
+        let access = original["tokens"]["access_token"].as_str().unwrap();
+        let exp = remuda_core::oauth::claims(access).unwrap()["exp"]
+            .as_i64()
+            .unwrap();
+        let mut response = rotation();
+        if equal_expiry {
+            response["access_token"] = json!(access_token("seat", "new", exp));
+        }
         let other = auth("another", "cli", "other", now_ms() / 1000 + 86_400);
         let replacement = other.clone();
         let store = home.path(STORE);
@@ -2756,7 +2770,7 @@ mod codex_recovery {
                     ));
                 }
                 write(&path, &replacement);
-                rotation().to_string().into_bytes()
+                response.to_string().into_bytes()
             })
             .expect(1)
             .create();
@@ -2770,8 +2784,63 @@ mod codex_recovery {
         write(&home.path(LIVE), &original);
         assert_eq!(refresh(&home), "codex/work: refreshed while active\n");
         assert_eq!(read(&home.path(LIVE)), saved);
+        if equal_expiry {
+            let login = auth("seat", "cli", "later", exp);
+            write(&home.path(LIVE), &login);
+            assert_eq!(refresh(&home), "");
+            assert_eq!(read(&store.join("codex/work.json")), login);
+        }
         grant.assert();
     }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn a_session_starting_during_reservation_cancels_the_attempt() {
+        let Ok(proc) = std::env::var("REMUDA_LATE_SESSION_TEST") else {
+            let proc = tempfile::tempdir().unwrap();
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "codex_recovery::a_session_starting_during_reservation_cancels_the_attempt",
+                ])
+                .env("REMUDA_LATE_SESSION_TEST", proc.path())
+                .env("REMUDA_TEST_PROC", proc.path())
+                .env("REMUDA_TEST_OPENAI_API", "http://127.0.0.1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        };
+        let home = setup();
+        let core = Store::open(&home.path(STORE));
+        let provider = codex(&home.path(".codex"), &home.api.borrow().url());
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .expect(0)
+            .create();
+        let _lock = core.lock().unwrap();
+        let cancelled = home.path("cancelled");
+        let marker = cancelled.clone();
+        let renewed = remuda_core::ops::refresh_active_with_recovery(
+            &core,
+            &provider,
+            "work",
+            900_000,
+            |_, _, _| {
+                let process = Path::new(&proc).join("4294967294");
+                fs::create_dir(&process)?;
+                fs::write(process.join("comm"), "codex\n")?;
+                Ok(Some(Box::new(move || Ok(fs::write(marker, "")?))))
+            },
+        )
+        .unwrap();
+        assert!(!renewed);
+        assert!(cancelled.exists());
+        grant.assert();
+    }
+
     #[test]
     fn ambiguous_logins_and_unverifiable_rotations_do_not_go_live() {
         let home = setup();

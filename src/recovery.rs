@@ -184,8 +184,16 @@ mod tests {
         let path = tmp.path().join("evidence");
         let read = || private_record::<Rejections>(&path).is_ok();
         assert!(!read());
+        let r: Rejections = serde_json::from_str(V1).unwrap();
         for body in [
             "{".into(),
+            json!([
+                r.version,
+                r.access_token_sha256,
+                r.first_rejected_at_ms,
+                r.last_rejected_at_ms
+            ])
+            .to_string(),
             V1.replace("1,", "1,\"version\":1,"),
             V1.replace("1,", "1,\"extra\":1,"),
             format!("{V1}{}", " ".repeat(1024)),
@@ -248,7 +256,14 @@ mod tests {
                 .unwrap()
                 .is_some()
         };
+        let defer = |now| {
+            let cancel = reserve(&store, &entry, ACCESS, false, &snapshot, 0, now)
+                .unwrap()
+                .unwrap();
+            cancel().unwrap();
+        };
         publish(at);
+        defer(at + 1);
         assert!(attempt(&entry, at + 1));
         assert!(!attempt(&entry, at + 1));
         fs::remove_file(&evidence).unwrap();
@@ -278,6 +293,10 @@ mod tests {
         assert!(!attempt(&entry, asked));
         publish(at);
         assert!(!attempt(&entry, asked + 1));
+        publish(asked + 1);
+        defer(asked + 2);
+        publish(at);
+        assert!(!attempt(&entry, asked + 2));
         publish(asked + 1);
         assert!(attempt(&entry, asked + 2));
         entry.name = "renamed".into();
