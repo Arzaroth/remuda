@@ -69,7 +69,7 @@ fn private_record<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> 
     local_record(path, LIMIT, 0o7177)
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 enum Budget {
     Spent(i64),
@@ -84,9 +84,9 @@ pub fn reserve(
     snapshot: &Path,
     grace: i64,
     now: i64,
-) -> Result<bool> {
+) -> Result<Option<remuda_core::ops::CancelRecovery>> {
     let Some(dir) = snapshot.parent() else {
-        return Ok(false);
+        return Ok(None);
     };
     let evidence = private_record::<Rejections>(&dir.join("tokengauge-codex-401.json"));
     let rejected = evidence
@@ -94,20 +94,33 @@ pub fn reserve(
         .ok()
         .filter(|r| r.matches(access, now, grace));
     if pending {
-        return Ok(rejected.is_some());
+        return if rejected.is_some() {
+            Ok(Some(Box::new(|| Ok(()))))
+        } else {
+            Ok(None)
+        };
     }
 
     let seat = digest(entry.meta.account_id.as_bytes());
     let path = store.root().join(format!(".codex-recovery-{seat}.json"));
-    let save = |state: Budget| -> Result<()> {
-        fsx::write_private(&path, &serde_json::to_string(&state)?)?;
-        File::open(store.root())?.sync_all()?;
+    let previous = match private_record::<Budget>(&path) {
+        Ok(state) => Some(state),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => return Ok(None),
+    };
+    let root = store.root().to_owned();
+    let save = move |state: Option<Budget>| -> Result<()> {
+        match state {
+            Some(state) => fsx::write_private(&path, &serde_json::to_string(&state)?)?,
+            None => fs::remove_file(&path)?,
+        }
+        File::open(&root)?.sync_all()?;
         Ok(())
     };
-    let since = match private_record::<Budget>(&path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
-        Ok(Budget::Recovered(at)) if at > 0 => at,
-        Ok(Budget::Spent(at)) if at > 0 && at <= now => {
+    let since = match previous {
+        None => 0,
+        Some(Budget::Recovered(at)) if at > 0 => at,
+        Some(Budget::Spent(at)) if at > 0 && at <= now => {
             if entry.meta.captured_at > at {
                 entry.meta.captured_at
             } else {
@@ -119,18 +132,18 @@ pub fn reserve(
                     && asked > at
                     && asked > store.credential_changed_at("codex", &entry.name)?
                 {
-                    save(Budget::Recovered(asked))?;
+                    save(Some(Budget::Recovered(asked)))?;
                 }
-                return Ok(false);
+                return Ok(None);
             }
         }
-        _ => return Ok(false),
+        _ => return Ok(None),
     };
     if rejected.is_some_and(|r| r.first_rejected_at_ms > since) {
-        save(Budget::Spent(now))?;
-        return Ok(true);
+        save(Some(Budget::Spent(now)))?;
+        return Ok(Some(Box::new(move || save(previous))));
     }
-    Ok(false)
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -230,8 +243,11 @@ mod tests {
             )
             .unwrap()
         };
-        let attempt =
-            |entry: &Entry, now| reserve(&store, entry, ACCESS, false, &snapshot, 0, now).unwrap();
+        let attempt = |entry: &Entry, now| {
+            reserve(&store, entry, ACCESS, false, &snapshot, 0, now)
+                .unwrap()
+                .is_some()
+        };
         publish(at);
         assert!(attempt(&entry, at + 1));
         assert!(!attempt(&entry, at + 1));

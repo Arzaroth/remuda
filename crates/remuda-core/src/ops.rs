@@ -385,18 +385,22 @@ fn note_refresh(store: &Store, entry: &Entry, done: &Result<()>) {
 /// `remuda run` session on the login, which holds a copy. False when
 /// there was nothing to do.
 pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64) -> Result<bool> {
-    refresh_active_with_recovery(store, p, name, after_ms, |_, _, _| Ok(false))
+    refresh_active_with_recovery(store, p, name, after_ms, |_, _, _| Ok(None))
 }
+
+/// Restores a reservation when the login or session state changed before use.
+pub type CancelRecovery = Box<dyn FnOnce() -> Result<()>>;
 
 /// Like [`refresh_active`], with a decision under both locks for a verified,
 /// unexpired Codex login. The caller holds the store lock. The callback sees
 /// the live access token and whether a saved rotation only needs installation.
+/// Return a cancellation action to proceed, or None to skip recovery.
 pub fn refresh_active_with_recovery(
     store: &Store,
     p: &dyn Provider,
     name: &str,
     after_ms: i64,
-    recover: impl FnOnce(&Entry, &str, bool) -> Result<bool>,
+    recover: impl FnOnce(&Entry, &str, bool) -> Result<Option<CancelRecovery>>,
 ) -> Result<bool> {
     let _live = p.lock_live()?;
     let (live, outgoing) = sync_live_read(store, p)?;
@@ -409,7 +413,10 @@ pub fn refresh_active_with_recovery(
         None if p.id() == "codex" && p.expires_at(&outgoing).is_some() => true,
         _ => return Ok(false),
     };
-    if crate::session::in_use(store, p.id(), name) || crate::process::sessions_open(p).is_some() {
+    let busy = || {
+        crate::session::in_use(store, p.id(), name) || crate::process::sessions_open(p).is_some()
+    };
+    if busy() {
         return Ok(false);
     }
     let entry = store
@@ -427,9 +434,16 @@ pub fn refresh_active_with_recovery(
         if entry.confirm_identity(p, &outgoing).is_err()
             || (pending && entry.confirm_identity(p, &entry.creds).is_err())
             || p.refresh_token(&entry.creds).is_none()
-            || !recover(&entry, access, pending)?
-            || p.live()?.as_ref() != Some(&outgoing)
         {
+            return Ok(false);
+        }
+        let Some(cancel) = recover(&entry, access, pending)? else {
+            return Ok(false);
+        };
+        let current = p.live();
+        if !matches!(&current, Ok(Some(live)) if live == &outgoing) || busy() {
+            cancel()?;
+            current?;
             return Ok(false);
         }
         pending
