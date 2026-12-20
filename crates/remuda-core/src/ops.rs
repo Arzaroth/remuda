@@ -355,16 +355,31 @@ fn note_refresh(store: &Store, entry: &Entry, done: &Result<()>) {
 /// `remuda run` session on the login, which holds a copy. False when
 /// there was nothing to do.
 pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64) -> Result<bool> {
+    refresh_active_with_recovery(store, p, name, after_ms, |_, _, _| Ok(false))
+}
+
+/// Like [`refresh_active`], with a decision under both locks for a verified,
+/// unexpired Codex login. The caller holds the store lock. The callback sees
+/// the live access token and whether a saved rotation only needs installation.
+pub fn refresh_active_with_recovery(
+    store: &Store,
+    p: &dyn Provider,
+    name: &str,
+    after_ms: i64,
+    recover: impl FnOnce(&Entry, &str, bool) -> Result<bool>,
+) -> Result<bool> {
     let _live = p.lock_live()?;
     let (live, outgoing) = sync_live_read(store, p)?;
     let confirmed = matches!(&live, LiveState::Stored { name: n, synced: true } if n == name);
     let Some(outgoing) = outgoing.filter(|_| confirmed) else {
         return Ok(false);
     };
-    if creds_expired_for_ms(p, &outgoing).is_none_or(|ms| ms < after_ms)
-        || crate::session::in_use(store, p.id(), name)
-        || crate::process::sessions_open(p).is_some()
-    {
+    let early = match creds_expired_for_ms(p, &outgoing) {
+        Some(ms) if ms >= after_ms => false,
+        None if p.id() == "codex" && p.expires_at(&outgoing).is_some() => true,
+        _ => return Ok(false),
+    };
+    if crate::session::in_use(store, p.id(), name) || crate::process::sessions_open(p).is_some() {
         return Ok(false);
     }
     let entry = store
@@ -373,9 +388,40 @@ pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64
     if !entry.verified {
         return Ok(false);
     }
-    let pending = p.refresh_token(&entry.creds) != p.refresh_token(&outgoing)
-        && expired_for_ms(p, &entry).is_none();
-    renew_active(store, p, entry, outgoing, pending)
+    let pending = if early {
+        let Some(access) = p.access_token(&outgoing) else {
+            return Ok(false);
+        };
+        let pending = p.access_token(&entry.creds) != Some(access)
+            || p.refresh_token(&entry.creds) != p.refresh_token(&outgoing);
+        if entry.confirm_identity(p, &outgoing).is_err()
+            || (pending && entry.confirm_identity(p, &entry.creds).is_err())
+            || p.refresh_token(&entry.creds).is_none()
+            || !recover(&entry, access, pending)?
+            || p.live()?.as_ref() != Some(&outgoing)
+        {
+            return Ok(false);
+        }
+        pending
+    } else {
+        p.refresh_token(&entry.creds) != p.refresh_token(&outgoing)
+            && expired_for_ms(p, &entry).is_none()
+    };
+    renew_active(store, p, entry, outgoing, pending, early)
+}
+
+fn recover_codex(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Result<()> {
+    refresh_entry(store, p, entry).map_err(|_| {
+        anyhow::anyhow!("Codex recovery failed, sign this credential in again if needed")
+    })?;
+    if entry.confirm_identity(p, &entry.creds).is_err() {
+        let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
+        bail!(
+            "cannot verify the renewed Codex login, its tokens are in {}",
+            kept.display()
+        );
+    }
+    Ok(())
 }
 
 fn renew_active(
@@ -384,11 +430,16 @@ fn renew_active(
     mut entry: Entry,
     outgoing: Value,
     pending: bool,
+    early: bool,
 ) -> Result<bool> {
     let saved = if pending {
         Ok(())
     } else {
-        let rotated = refresh_entry(store, p, &mut entry);
+        let rotated = if early {
+            recover_codex(store, p, &mut entry)
+        } else {
+            refresh_entry(store, p, &mut entry)
+        };
         if rotated.is_err() {
             note_refresh(store, &entry, &rotated);
         }
@@ -406,6 +457,13 @@ fn renew_active(
     };
     match (saved, installed) {
         (Ok(()), Ok(())) => Ok(true),
+        (Ok(()), Err(e)) if early && !pending => {
+            let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
+            Err(e.context(format!(
+                "the new tokens are in the store and in {}",
+                kept.display()
+            )))
+        }
         (Ok(()), Err(e)) => Err(e.context(format!(
             "the new tokens are in the store, and go into {} on the next refresh",
             p.name()

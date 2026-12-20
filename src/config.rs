@@ -40,7 +40,7 @@ pub struct Config {
 pub struct Refresh {
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub active: bool,
-    /// Minutes the access token must have been expired for.
+    /// Minutes of expiry or repeated live Codex rejection before renewal.
     #[serde(
         default = "default_active_after",
         skip_serializing_if = "is_default_active_after"
@@ -62,8 +62,7 @@ impl Refresh {
         *self == Refresh::default()
     }
 
-    /// How long the active login's access token must have been expired before
-    /// remuda renews it; none when it never does.
+    /// Grace for both active renewal paths. None disables both.
     pub fn active_after_ms(&self) -> Option<i64> {
         self.active
             .then(|| i64::try_from(self.active_after.saturating_mul(60_000)).unwrap_or(i64::MAX))

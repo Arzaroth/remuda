@@ -518,6 +518,7 @@ pub struct RefreshScope<'a> {
     pub only: Option<(&'a dyn Provider, &'a str)>,
     pub force: bool,
     pub within_min: i64,
+    pub snapshot: &'a Path,
     /// `config::Refresh::active_after_ms`.
     pub active_after_ms: Option<i64>,
 }
@@ -586,9 +587,25 @@ pub fn refresh(
                 continue;
             }
             if live.state.active_name() == Some(entry.name.as_str()) {
-                let renewed = scope
-                    .active_after_ms
-                    .map(|after| ops::refresh_active(store, p, &entry.name, after));
+                let renewed = scope.active_after_ms.map(|after| {
+                    ops::refresh_active_with_recovery(
+                        store,
+                        p,
+                        &entry.name,
+                        after,
+                        |current, access, pending| {
+                            crate::recovery::reserve(
+                                store,
+                                current,
+                                access,
+                                pending,
+                                scope.snapshot,
+                                after,
+                                now_ms(),
+                            )
+                        },
+                    )
+                });
                 match renewed {
                     Some(Ok(true)) => {
                         writeln!(out, "{}: refreshed while active", entry.qualified())?;
@@ -1210,6 +1227,7 @@ mod tests {
             RefreshScope {
                 only: None,
                 force: false,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms: None,
             },
@@ -1273,6 +1291,7 @@ mod tests {
             RefreshScope {
                 only: None,
                 force: false,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms,
             },
@@ -1402,6 +1421,7 @@ mod tests {
             RefreshScope {
                 only: None,
                 force: true,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms: None,
             },
@@ -1458,6 +1478,7 @@ mod tests {
             RefreshScope {
                 only: Some((&e.claude, "work")),
                 force: true,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms: None,
             },
@@ -1498,6 +1519,7 @@ mod tests {
             RefreshScope {
                 only: None,
                 force: false,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms: None,
             },
@@ -1523,6 +1545,7 @@ mod tests {
             RefreshScope {
                 only: Some((&e.claude, "active")),
                 force: true,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms: None,
             },
@@ -1555,6 +1578,7 @@ mod tests {
             RefreshScope {
                 only: Some((&e.claude, "dead")),
                 force: true,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms: None,
             },
@@ -2060,6 +2084,7 @@ mod tests {
             RefreshScope {
                 only: None,
                 force: true,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms: None,
             },
@@ -2210,6 +2235,7 @@ mod tests {
                 RefreshScope {
                     only: Some((&e.claude, "dead")),
                     force: true,
+                    snapshot: Path::new(""),
                     within_min: 60,
                     active_after_ms: None,
                 },
@@ -2351,6 +2377,7 @@ mod tests {
             RefreshScope {
                 only: Some((&e.claude, "work")),
                 force: true,
+                snapshot: Path::new(""),
                 within_min: 60,
                 active_after_ms: None,
             },

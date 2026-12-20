@@ -13,6 +13,7 @@ mod paths;
 mod pins;
 mod project;
 mod proxy;
+mod recovery;
 mod routing;
 mod runs;
 mod seal;
@@ -185,7 +186,7 @@ enum Cmd {
         discard: bool,
     },
     /// Refresh the tokens of the inactive credentials that are close to expiring,
-    /// and of an active one expired for `[refresh] active_after` minutes.
+    /// and active logins expired or repeatedly rejected by Codex past the grace.
     Refresh {
         name: Option<String>,
         /// Refresh even when the access token is still fresh.
@@ -1379,6 +1380,7 @@ fn main() -> Result<()> {
                     only: only.as_ref().map(|(p, name)| (*p, name.as_str())),
                     force,
                     within_min: within,
+                    snapshot: &paths::tokengauge_snapshot(),
                     active_after_ms: config::load(&paths::config_file())
                         .map(|l| l.config.refresh)
                         .unwrap_or_default()

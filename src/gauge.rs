@@ -11,7 +11,7 @@ use inferfolio::snapshot::{Key, Samples, Snapshot, key, samples};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
-const LIMIT: u64 = 4 << 20;
+pub(crate) const LIMIT: u64 = 4 << 20;
 
 fn load(snapshot: &Path) -> Option<Value> {
     if !fs::metadata(snapshot).ok()?.is_file() {
@@ -111,6 +111,35 @@ pub fn nudge(snapshot: &Path) {
         let _ = done.send(());
     });
     let _ = finished.recv_timeout(wait);
+}
+
+pub fn confirmed_codex_usage(data: &Value, name: &str, now: i64) -> Option<i64> {
+    let view = Snapshot::read(data)?;
+    let named = |p: &Value| p["provider"] == "codex" && p["credential"] == name;
+    let mut matches = view.payloads.iter().filter(|p| named(p));
+    let login = matches.next()?;
+    if matches.next().is_some()
+        || view.errors.iter().any(named)
+        || !login["error"].is_null()
+        || !login["credentialState"].is_null()
+        || !login["staleReason"].is_null()
+        || login.get("stale").is_some_and(|s| s != false)
+    {
+        return None;
+    }
+    let asked = login["usage"]["updatedAt"]
+        .as_str()?
+        .parse::<Timestamp>()
+        .ok()?
+        .as_millisecond();
+    let updated = view.updated_at_ms?;
+    if asked > updated || updated > now || now.saturating_sub(asked) > crate::auto::STALE_MS {
+        return None;
+    }
+    let figures = provider(login, Timestamp::from_millisecond(now).ok()?, &|_| {
+        (None, &[])
+    });
+    (!figures["windows"].as_array()?.is_empty()).then_some(asked)
 }
 
 pub fn read(snapshot: &Path) -> Option<Value> {
