@@ -2735,6 +2735,112 @@ mod codex_recovery {
         grant.assert();
     }
 
+    fn install_marker(home: &Home) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let store = home.path(STORE);
+        let meta = read(&store.join("codex/work.meta.json"));
+        let seat = Sha256::digest(meta["accountId"].as_str().unwrap().as_bytes());
+        store.join(format!(".codex-install-{seat:x}"))
+    }
+
+    fn shorter_rotation() -> String {
+        let mut response = rotation();
+        response["access_token"] = json!(access_token("seat", "new", now_ms() / 1000 + 86_400));
+        response.to_string()
+    }
+
+    #[test]
+    fn an_invalid_marker_defers_recovery_without_spending_the_grant_or_budget() {
+        let home = setup();
+        let marker = install_marker(&home);
+        let original = read(&home.path(LIVE));
+        rejected(&home, &home.path(GAUGE));
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .with_body(shorter_rotation())
+            .expect(1)
+            .create();
+        for bad in ["", &"x".repeat(64)] {
+            fsx::write_private(&marker, bad).unwrap();
+            let out = command(&home).output().unwrap();
+            assert!(!out.status.success());
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("invalid Codex installation marker")
+            );
+            assert_eq!(read(&home.path(LIVE)), original);
+            assert_eq!(read(&home.path(STORE).join("codex/work.json")), original);
+        }
+        fs::remove_file(marker).unwrap();
+        assert_eq!(refresh(&home), "codex/work: refreshed while active\n");
+        assert_eq!(read(&home.path(LIVE))["tokens"]["refresh_token"], "rotated");
+        grant.assert();
+    }
+
+    #[test]
+    fn a_marker_failure_during_the_grant_does_not_skip_the_named_save() {
+        let home = setup();
+        rejected(&home, &home.path(GAUGE));
+        let marker = install_marker(&home);
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .with_body_from_request(move |_| {
+                fsx::write_private(&marker, "").unwrap();
+                shorter_rotation().into_bytes()
+            })
+            .expect(1)
+            .create();
+        assert_eq!(refresh(&home), "codex/work: refreshed while active\n");
+        let live = read(&home.path(LIVE));
+        assert_eq!(live["tokens"]["refresh_token"], "rotated");
+        assert_eq!(read(&home.path(STORE).join("codex/work.json")), live);
+        assert_eq!(refresh(&home), "");
+        grant.assert();
+    }
+
+    #[test]
+    fn sync_recovers_a_shorter_lived_rotation_after_a_failed_named_save() {
+        let home = setup();
+        rejected(&home, &home.path(GAUGE));
+        let marker = install_marker(&home);
+        let directory = home.path(STORE).join("codex");
+        let saved = directory.join("work.json");
+        let target = saved.clone();
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .with_body_from_request(move |_| {
+                fs::rename(&target, target.with_extension("bak")).unwrap();
+                fs::create_dir(&target).unwrap();
+                shorter_rotation().into_bytes()
+            })
+            .expect(1)
+            .create();
+        let out = command(&home).output().unwrap();
+        assert!(!out.status.success());
+        let live = read(&home.path(LIVE));
+        assert_eq!(live["tokens"]["refresh_token"], "rotated");
+        let copy = fs::read_dir(&directory)
+            .unwrap()
+            .flatten()
+            .find(|f| f.file_name().to_string_lossy().starts_with(".set-aside-"))
+            .unwrap()
+            .path();
+        assert!(String::from_utf8_lossy(&out.stderr).contains(copy.to_str().unwrap()));
+        assert_eq!(read(&copy), live);
+        assert!(marker.exists());
+        fs::remove_dir(&saved).unwrap();
+        fs::rename(saved.with_extension("bak"), &saved).unwrap();
+        assert_eq!(refresh(&home), "");
+        assert_eq!(read(&saved), live);
+        assert!(!marker.exists());
+        grant.assert();
+    }
+
     #[test]
     fn a_concurrent_cli_change_wins_and_the_saved_rotation_needs_no_second_grant() {
         for equal_expiry in [false, true] {
