@@ -367,7 +367,7 @@ pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64
     {
         return Ok(false);
     }
-    let mut entry = store
+    let entry = store
         .get(p.id(), name)?
         .with_context(|| format!("no credential named {}/{name}", p.id()))?;
     if !entry.verified {
@@ -375,6 +375,16 @@ pub fn refresh_active(store: &Store, p: &dyn Provider, name: &str, after_ms: i64
     }
     let pending = p.refresh_token(&entry.creds) != p.refresh_token(&outgoing)
         && expired_for_ms(p, &entry).is_none();
+    renew_active(store, p, entry, outgoing, pending)
+}
+
+fn renew_active(
+    store: &Store,
+    p: &dyn Provider,
+    mut entry: Entry,
+    outgoing: Value,
+    pending: bool,
+) -> Result<bool> {
     let saved = if pending {
         Ok(())
     } else {
