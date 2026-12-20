@@ -97,7 +97,8 @@ and live locks.
 
 - The active seat, credential digest and workspace are verified. The same
   session guards apply as for expiry.
-- The regular file is private, owned by this user, has only one link,
+- The v1 record must be a JSON object with exactly the four named fields.
+  The regular file is private, owned by this user, has only one link,
   at most 1 KiB and in a user-owned directory others cannot write. Symlinks,
   missing files, unsupported versions and malformed records give no authority.
 - `accessTokenSha256` matches the lowercase SHA-256 of the live access token's
@@ -107,7 +108,9 @@ and live locks.
   observation does not count toward the grace.
 
 Remuda [records one attempt per seat](../architecture/store.md#the-tokengauge-contract)
-before the grant. A failed grant, a restart or an immediately rejected
+before the grant. It then rechecks the live login and both session guards.
+If the login changed or a session started, it restores the prior budget and
+defers recovery. A failed grant, a restart or an immediately rejected
 replacement leaves that attempt spent. A new capture must postdate the attempt.
 Otherwise a later run must find the rejection file absent and fresh, successful
 quota for that named login, asked after both the attempt and the stored
@@ -116,8 +119,10 @@ A missing file alone cannot reset the limit. Neither can `--force`.
 
 Installation uses the same compare-before-write as expiry. A concurrent CLI
 write wins. Remuda keeps a saved rotation and a set-aside copy if that
-installation fails. With matching evidence it can install a newer saved
-rotation without another grant. The daemon nudge requests fresh readings.
+installation fails. With matching evidence it can install the saved rotation
+without another grant, even when both access tokens expire together. A
+private marker ties that retry to the exact outgoing and stored logins.
+The daemon nudge requests fresh readings.
 Routing still applies its own identity, freshness and quota checks.
 
 ## Sources
