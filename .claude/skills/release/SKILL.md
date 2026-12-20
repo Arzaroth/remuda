@@ -41,10 +41,22 @@ The release tag starts publication. Verify the integrated commit first.
 
 ## 3. Prepare the version PR and publish the tag
 
-Do not invoke the combined publisher in `scripts/release.sh`. It pushes
-master directly. Promote `[Unreleased]` into `## [x.y.z] - <UTC date>`,
-keep a fresh Unreleased section, set the workspace version in Cargo.toml
-and refresh Cargo.lock with `cargo update -q -p remuda --offline`.
+Do not run `scripts/release.sh`. It pushes master directly. Before editing
+versions, stop if `[Unreleased]` is missing or has no entries. Headings
+alone do not count. Check the release notes against the merged changes.
+
+```bash
+awk '
+  /^## \[Unreleased\][[:space:]]*$/ { pending = 1; next }
+  pending && /^## / { exit }
+  pending && /^-[[:space:]]+[^[:space:]]/ { entry = 1 }
+  END { exit !entry }
+' CHANGELOG.md || { echo "Missing entries under [Unreleased]" >&2; exit 1; }
+```
+
+Promote `[Unreleased]` into `## [x.y.z] - <UTC date>`, keep a fresh
+Unreleased section, set the workspace version in Cargo.toml and refresh
+Cargo.lock with `cargo update -q -p remuda --offline`.
 Commit as `[<branch>] chore(release): x.y.z` with
 `Decision: DEC-20261219-1ee508` from the
 [release bump record](../../../brain/decisions/DEC-20261219-1ee508-release-bump-files.md).
@@ -70,12 +82,21 @@ Expect, per architecture, `remuda-v<x.y.z>-linux-<arch>.tar.gz`,
 `remuda-bin-<x.y.z>-1-<arch>.pkg.tar.zst` with its `.sig`; then
 `remuda-v<x.y.z>-pkgbuild.tar.gz`, `remuda-release-key.asc`, `SHA256SUMS` and
 `SHA256SUMS.asc`. The verify job has already installed every package on a
-clean distribution before publish ran. A
-failed run leaves a pushed tag without a release: read the failing job
-(`gh run view "$run" --log-failed`), fix through a PR, and re-run the workflow
-for the same tag with
-`gh workflow run Release -R Arzaroth/remuda -f tag=v<x.y.z>` rather than
-moving the tag.
+clean distribution before publish ran.
+
+If publication fails, inspect the failed job and check whether any assets
+were published. Never move a published tag. The workflow checks out the
+requested tag even when dispatched from master.
+
+- For a transient runner or network failure, retry the failed jobs for
+  the same tag once the cause clears.
+- For a workflow-only defect, merge the workflow fix through a reviewed
+  PR. Dispatch the corrected workflow from master with the original tag
+  as its `tag` input.
+- For a defect in the tagged tree, including source, manifests or packaging
+  scripts, merge the fix through a reviewed PR. Prepare a new patch release
+  with its own notes, version PR and tag. Record any skipped version in
+  the notes. Retrying the old tag would rebuild the same defect.
 
 ## 5. Verify it installs
 
