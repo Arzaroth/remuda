@@ -1,20 +1,15 @@
 ---
 name: release
-description: Cut a remuda release, the whole shebang - docs sweep (CHANGELOG, README, brain, the TokenGauge store contract), then scripts/release.sh (changelog promotion, version bump, gate, commit, annotated tag, push), then watch the Release workflow until the GitHub release has both archives and the installer can fetch it. Use when the user says "cut a release", "release", "tag vX.Y.Z", or "the whole release shebang".
+description: Cut a remuda release, the whole shebang - docs sweep (CHANGELOG, README, brain, the TokenGauge store contract), then a version PR and a tag on its integrated commit, then watch the Release workflow until the GitHub release has both archives and the installer can fetch it. Use when the user says "cut a release", "release", "tag vX.Y.Z", or "the whole release shebang".
 ---
 
 # Release shebang
 
-Everything between "the code is on master" and "users can install it". The
-mechanics live in `scripts/release.sh`; the value of this skill is the docs
-sweep before it and the verification after it. Pushing the tag is what builds
-and publishes the release, so there is no undo once step 3 runs: a bad tag means
-a new patch release.
+The release tag starts publication. Verify the integrated commit first.
 
 ## 1. Pre-flight
 
-- On `master`, working tree clean, level with `origin/master` (the script refuses
-  otherwise). Stash unrelated dirty files and restore them afterwards.
+- Use a clean Worktrunk release branch based on the latest `origin/master`.
 - Anything still on a feature branch is not in this release: finish it first
   (the **babysit-pr** skill) or leave it out on purpose.
 - Last version: `git describe --tags --abbrev=0` (tags are `vX.Y.Z`; before the
@@ -42,25 +37,25 @@ a new patch release.
   musl binary (anything linking C is the risk; rustls is fine, native-tls is
   not). A pull request touching `Cargo.toml` or `Cargo.lock` rehearses the
   release, so its Release run is the check.
-- Commit the sweep as `[master] docs(release): ...` (the script needs a clean
-  tree).
+- Commit the sweep as `[<branch>] docs(release): ...`.
 
-## 3. Cut it
+## 3. Prepare the version PR and publish the tag
 
-```bash
-scripts/release.sh <x.y.z> --dry-run   # prints the [Unreleased] block it will promote
-scripts/release.sh <x.y.z>
-```
+Do not invoke the combined publisher in `scripts/release.sh`. It pushes
+master directly. Promote `[Unreleased]` into `## [x.y.z] - <UTC date>`,
+keep a fresh Unreleased section, set the workspace version in Cargo.toml
+and refresh Cargo.lock with `cargo update -q -p remuda --offline`.
+Commit as `[<branch>] chore(release): x.y.z` with
+`Decision: DEC-20261219-1ee508` from the
+[release bump record](../../../brain/decisions/DEC-20261219-1ee508-release-bump-files.md).
+Check formatting, clippy with warnings denied, locked tests and
+`cargo run -q --locked -- --version`. Run `BASE_REF=origin/master mise run gate`.
 
-The script moves `[Unreleased]` into `## [x.y.z] - <UTC date>`, sets the
-version in `Cargo.toml` and `Cargo.lock`, runs fmt, clippy `-D warnings`, the
-tests and a `--version` check, then commits `[master] chore(release): x.y.z`,
-creates annotated tag `vx.y.z` and pushes both. The commit carries
-`Decision: DEC-20261219-1ee508`, naming
-[the release bump record](../../../brain/decisions/DEC-20261219-1ee508-release-bump-files.md)
-so the decision check accepts the version files; a file that starts carrying
-the version joins that record and the script in the same branch. If the gate fails it restores
-the three files and exits; fix the cause on a branch and start again.
+Use babysit-pr to push the release branch to origin and open a ready PR
+on the GitHub mirror. Wait for CI, hosted OCR and required approvals.
+Integrate under AGENTS.md and verify the resulting master on both hosts.
+Check the integrated version and changelog before tagging that exact SHA.
+Create an annotated `vx.y.z` tag there and push only that tag to origin.
 
 ## 4. Watch the Release workflow
 
@@ -77,7 +72,7 @@ Expect, per architecture, `remuda-v<x.y.z>-linux-<arch>.tar.gz`,
 `SHA256SUMS.asc`. The verify job has already installed every package on a
 clean distribution before publish ran. A
 failed run leaves a pushed tag without a release: read the failing job
-(`gh run view "$run" --log-failed`), fix on `master`, and re-run the workflow
+(`gh run view "$run" --log-failed`), fix through a PR, and re-run the workflow
 for the same tag with
 `gh workflow run Release -R Arzaroth/remuda -f tag=v<x.y.z>` rather than
 moving the tag.
