@@ -26,7 +26,7 @@ impl Process {
 }
 
 /// The processes under `proc`, a `/proc`.
-#[cfg(any(test, not(target_os = "macos")))]
+#[cfg(any(test, feature = "test-support", not(target_os = "macos")))]
 pub fn in_proc(proc: &std::path::Path) -> std::io::Result<Vec<Process>> {
     let mut seen = Vec::new();
     for entry in std::fs::read_dir(proc)? {
@@ -247,11 +247,20 @@ pub fn sessions_open(p: &dyn Provider) -> Option<String> {
         return None;
     }
     let apart = p.run_spec().map(|s| s.var);
-    #[cfg(target_os = "macos")]
-    let seen = listed();
-    #[cfg(not(target_os = "macos"))]
-    let seen = in_proc(std::path::Path::new("/proc"));
-    match seen.map(|seen| running(&seen, names, std::process::id(), apart)) {
+    let seen = || {
+        #[cfg(all(debug_assertions, feature = "test-support"))]
+        if std::env::var_os("REMUDA_TEST_OPENAI_API").is_some()
+            && let Some(proc) = std::env::var_os("REMUDA_TEST_PROC")
+        {
+            return in_proc(std::path::Path::new(&proc));
+        }
+        #[cfg(target_os = "macos")]
+        let processes = listed();
+        #[cfg(not(target_os = "macos"))]
+        let processes = in_proc(std::path::Path::new("/proc"));
+        processes
+    };
+    match seen().map(|seen| running(&seen, names, std::process::id(), apart)) {
         Ok(0) => None,
         Ok(_) => Some(format!("waiting for every {} session to end", p.name())),
         Err(e) => Some(format!("cannot see whether {} runs: {e}", p.name())),

@@ -132,3 +132,149 @@ pub fn reserve(
     }
     Ok(false)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use remuda_core::Identity;
+    use serde_json::{Value, json};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    const V1: &str = include_str!("../tests/fixtures/tokengauge-codex-401.json");
+    const ACCESS: &str = "synthetic-access";
+    const LAST: i64 = 1_700_001_200_000;
+
+    #[test]
+    fn shared_v1_fixture_requires_two_recent_observations_of_the_exact_access_token() {
+        let mut r: Rejections = serde_json::from_str(V1).unwrap();
+        assert!(r.matches(ACCESS, LAST + 1_800_000, 1_200_000));
+        assert!(!r.matches(ACCESS, LAST + 1_800_001, 0));
+        assert!(!r.matches(ACCESS, LAST, 1_200_001));
+        assert!(!r.matches(ACCESS, LAST - 1, 0));
+        assert!(!r.matches("synthetic-access ", LAST, 0));
+        for first in [i64::MIN, 0, LAST, LAST + 1] {
+            r.first_rejected_at_ms = first;
+            assert!(!r.matches(ACCESS, LAST, 0));
+        }
+        r.first_rejected_at_ms = LAST - 1;
+        assert!(r.matches(ACCESS, LAST, 0));
+        r.version = 2;
+        assert!(!r.matches(ACCESS, LAST, 0));
+        r.version = 1;
+        r.access_token_sha256.make_ascii_uppercase();
+        assert!(!r.matches(ACCESS, LAST, 0));
+    }
+
+    #[test]
+    fn evidence_is_private_bounded_and_strict() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("evidence");
+        let read = || private_record::<Rejections>(&path).is_ok();
+        assert!(!read());
+        for body in [
+            "{".into(),
+            V1.replace("1,", "1,\"version\":1,"),
+            V1.replace("1,", "1,\"extra\":1,"),
+            format!("{V1}{}", " ".repeat(1024)),
+        ] {
+            fsx::write_private(&path, &body).unwrap();
+            assert!(!read());
+        }
+        fsx::write_private(&path, V1).unwrap();
+        assert!(read());
+        let other = tmp.path().join("other");
+        fs::hard_link(&path, &other).unwrap();
+        assert!(!read());
+        fs::remove_file(&path).unwrap();
+        symlink(&other, &path).unwrap();
+        assert!(!read());
+        fs::remove_file(&path).unwrap();
+        fs::rename(&other, &path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!read());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(!read());
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(!read());
+    }
+
+    #[test]
+    fn only_a_later_sign_in_or_confirmed_quota_rearms_the_seat() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path());
+        let mut entry = Entry::new(
+            "codex",
+            "work",
+            json!({}),
+            Identity {
+                account_id: "seat".into(),
+                email: String::new(),
+                oauth_account: None,
+            },
+            1,
+        );
+        store.save(&entry).unwrap();
+        let at = store.credential_changed_at("codex", "work").unwrap() + 1000;
+        let snapshot = tmp.path().join("usage.json");
+        let evidence = tmp.path().join("tokengauge-codex-401.json");
+        let publish = |first: i64| {
+            fsx::write_json(
+                &evidence,
+                &json!({
+                    "version":1,"accessTokenSha256":digest(ACCESS.as_bytes()),
+                    "firstRejectedAtMs":first,"lastRejectedAtMs":first + 1
+                }),
+            )
+            .unwrap()
+        };
+        let attempt =
+            |entry: &Entry, now| reserve(&store, entry, ACCESS, false, &snapshot, 0, now).unwrap();
+        publish(at);
+        assert!(attempt(&entry, at + 1));
+        assert!(!attempt(&entry, at + 1));
+        fs::remove_file(&evidence).unwrap();
+        let asked = at + 2;
+        let quota = json!({"meta":{"updatedAtMs":asked}, "payloads":[{"provider":"codex","credential":"work",
+            "usage":{"updatedAt":jiff::Timestamp::from_millisecond(asked).unwrap().to_string(),"primary":{"usedPercent":3}}}]});
+        for (key, value) in [
+            ("stale", json!(true)),
+            ("error", json!({})),
+            ("credential", json!("other")),
+            ("usage", Value::Null),
+        ] {
+            let mut bad = quota.clone();
+            bad["payloads"][0][key] = value;
+            assert_eq!(gauge::confirmed_codex_usage(&bad, "work", asked), None);
+        }
+        assert_eq!(
+            gauge::confirmed_codex_usage(&quota, "work", asked - 1),
+            None
+        );
+        assert_eq!(
+            gauge::confirmed_codex_usage(&quota, "work", asked + 1_800_001),
+            None
+        );
+        assert!(!attempt(&entry, asked));
+        fsx::write_json(&snapshot, &quota).unwrap();
+        assert!(!attempt(&entry, asked));
+        publish(at);
+        assert!(!attempt(&entry, asked + 1));
+        publish(asked + 1);
+        assert!(attempt(&entry, asked + 2));
+        entry.name = "renamed".into();
+        publish(asked + 3);
+        assert!(!attempt(&entry, asked + 4));
+        entry.meta.captured_at = asked + 4;
+        assert!(!attempt(&entry, asked + 5));
+        publish(asked + 5);
+        assert!(attempt(&entry, asked + 6));
+        let path = tmp
+            .path()
+            .join(format!(".codex-recovery-{}.json", digest(b"seat")));
+        fs::write(path, "{").unwrap();
+        assert!(!attempt(&entry, asked + 7));
+    }
+}

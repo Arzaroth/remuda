@@ -2532,3 +2532,300 @@ fn shims_preflight_both_links_before_install_or_removal() {
     assert!(claude.is_symlink());
     assert_eq!(std::fs::read_to_string(codex).unwrap(), "unrelated");
 }
+
+mod codex_recovery {
+    use super::*;
+    use remuda_core::codex::testing::{access_token, auth, codex};
+    use remuda_core::{Store, fsx, session};
+    use std::fs::{self, File, TryLockError};
+
+    const STORE: &str = ".local/share/remuda/credentials";
+    const LIVE: &str = ".codex/auth.json";
+    const GAUGE: &str = ".local/state/tokengauge";
+    const SCHEDULED: &[&str] = &["refresh", "--scheduled"];
+
+    fn setup() -> Home {
+        let home = Home::new();
+        fs::create_dir(home.path("proc")).unwrap();
+        let exp = now_ms() / 1000 + 6 * 86_400;
+        write(&home.path(LIVE), &auth("seat", "old", "initial", exp));
+        home.ok(&["import", "-p", "codex", "work"]);
+        home
+    }
+
+    fn command(home: &Home) -> Command {
+        let mut cmd = home.command(SCHEDULED);
+        cmd.env("REMUDA_TEST_PROC", home.path("proc"));
+        cmd
+    }
+
+    fn refresh(home: &Home) -> String {
+        let out = command(home).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn rejected(home: &Home, dir: &Path) {
+        use sha2::{Digest, Sha256};
+        let now = now_ms();
+        let live = read(&home.path(LIVE));
+        let access = live["tokens"]["access_token"].as_str().unwrap();
+        fsx::write_json(
+            &dir.join("tokengauge-codex-401.json"),
+            &json!({
+                "version":1, "accessTokenSha256":format!("{:x}", Sha256::digest(access.as_bytes())),
+                "firstRejectedAtMs": now - 1_200_000, "lastRejectedAtMs":now,
+            }),
+        )
+        .unwrap();
+    }
+
+    fn rotation() -> Value {
+        json!({"access_token":access_token("seat","new",now_ms()/1000 + 7 * 86_400),
+            "refresh_token":"rotated"})
+    }
+
+    #[test]
+    fn scheduled_recovery_nudges_once_and_routing_waits_for_fresh_quota() {
+        let home = setup();
+        let store = home.path(STORE);
+        let gauge = home.path(GAUGE);
+        let daemon = gauge_daemon(&home);
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({"grant_type":"refresh_token","refresh_token":"initial"}),
+            ))
+            .with_body(rotation().to_string())
+            .expect(1)
+            .create();
+        write_rules(
+            &store.join(".routing/rules.json"),
+            &json!({
+                "groups":[],"policies":[{"name":"work","accounts":[routing_id("codex","seat")],"groups":[],"useAuto":false,"requireQuota":true}],
+                "projects":[{"kind":"directory","pattern":home.dir.path().canonicalize().unwrap(),"policy":"work","exception":false}],
+                "aliases":[],"unmatched":"deny"
+            }),
+        );
+        let route = || {
+            let out = home
+                .command(&["route", "codex"])
+                .current_dir(home.dir.path())
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            serde_json::from_slice::<Value>(&out.stdout).unwrap()["selected"].clone()
+        };
+        let quota = |stale| {
+            let now = now_ms();
+            write(
+                &gauge.join("tokengauge-usage.json"),
+                &json!({
+                    "meta":{"updatedAtMs":now}, "payloads":[{"provider":"codex","credential":"work","stale":stale,
+                    "usage":{"updatedAt":jiff::Timestamp::from_millisecond(now).unwrap().to_string(),"primary":{"usedPercent":12}}}]
+                }),
+            );
+        };
+        quota(true);
+        assert!(route().is_null());
+        assert_eq!(refresh(&home), "");
+        rejected(&home, &gauge);
+        let config = home.path(".config/remuda/config.toml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        for setting in ["active = false", "active_after = 21"] {
+            fs::write(&config, format!("[refresh]\n{setting}\n")).unwrap();
+            let out = command(&home).arg("--force").output().unwrap();
+            assert!(out.status.success() && out.stdout.is_empty());
+        }
+        fs::remove_file(config).unwrap();
+        assert!(
+            !command(&home)
+                .env("CODEX_HOME", home.path("other"))
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        let process = home.path("proc/4321");
+        fs::create_dir(&process).unwrap();
+        fs::write(process.join("comm"), "codex\n").unwrap();
+        assert_eq!(refresh(&home), "");
+        fs::remove_dir_all(process).unwrap();
+        let core = Store::open(&store);
+        let provider = codex(&home.path(".codex"), &home.api.borrow().url());
+        let (lease, _, _) = {
+            let _lock = core.lock().unwrap();
+            session::start_managed(&core, &provider, "work").unwrap()
+        };
+        assert_eq!(refresh(&home), "");
+        {
+            let _lock = core.lock().unwrap();
+            session::leave(&core, &provider, lease);
+        }
+        assert!(daemon.try_recv().is_err());
+        assert_eq!(refresh(&home), "codex/work: refreshed while active\n");
+        assert_eq!(daemon.try_recv().unwrap(), "{\"cmd\":\"refresh\"}\n");
+        let live = read(&home.path(LIVE));
+        assert_eq!(live["tokens"]["refresh_token"], "rotated");
+        assert_eq!(live, read(&store.join("codex/work.json")));
+        assert_eq!(
+            read(&store.join(".last-refresh.json"))["refreshed"],
+            json!(["codex/work"])
+        );
+        assert!(route().is_null());
+        assert_eq!(refresh(&home), "");
+        rejected(&home, &gauge);
+        assert_eq!(refresh(&home), "");
+        assert!(daemon.try_recv().is_err());
+        fs::remove_file(gauge.join("tokengauge-codex-401.json")).unwrap();
+        quota(false);
+        assert_eq!(route(), "work");
+        grant.assert();
+    }
+
+    #[test]
+    fn a_failed_grant_stays_spent_across_runs_and_never_logs_the_response() {
+        let home = setup();
+        let dir = home.path("custom");
+        let config = home.path(".config/tokengauge/config.toml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(
+            config,
+            format!("cache_file = '{}/usage.json'\n", dir.display()),
+        )
+        .unwrap();
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .with_status(503)
+            .with_body("private-response-marker")
+            .expect(1)
+            .create();
+        rejected(&home, &home.path(GAUGE));
+        assert_eq!(refresh(&home), "");
+        rejected(&home, &dir);
+        let original = read(&home.path(LIVE));
+        let out = command(&home).output().unwrap();
+        assert!(!out.status.success());
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains("Codex recovery failed"));
+        for text in [
+            err,
+            fs::read_to_string(home.path(STORE).join(".log.jsonl")).unwrap(),
+            fs::read_to_string(home.path(STORE).join(".last-refresh.json")).unwrap(),
+        ] {
+            assert!(!text.contains("private-response-marker"));
+            assert!(!text.contains("accessTokenSha256"));
+        }
+        assert_eq!(refresh(&home), "");
+        rejected(&home, &dir);
+        assert_eq!(refresh(&home), "");
+        assert_eq!(read(&home.path(LIVE)), original);
+        grant.assert();
+    }
+
+    #[test]
+    fn a_concurrent_cli_change_wins_and_the_saved_rotation_needs_no_second_grant() {
+        let home = setup();
+        let path = home.path(LIVE);
+        let original = read(&path);
+        let other = auth("another", "cli", "other", now_ms() / 1000 + 86_400);
+        let replacement = other.clone();
+        let store = home.path(STORE);
+        let lock = store.join(".lock");
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .with_body_from_request(move |_| {
+                for file in [&lock, &path.with_file_name("auth.json.lock")] {
+                    assert!(matches!(
+                        File::open(file).unwrap().try_lock(),
+                        Err(TryLockError::WouldBlock)
+                    ));
+                }
+                write(&path, &replacement);
+                rotation().to_string().into_bytes()
+            })
+            .expect(1)
+            .create();
+        rejected(&home, &home.path(GAUGE));
+        let out = command(&home).output().unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("changed its login"));
+        assert_eq!(read(&home.path(LIVE)), other);
+        let saved = read(&store.join("codex/work.json"));
+        assert_eq!(saved["tokens"]["refresh_token"], "rotated");
+        write(&home.path(LIVE), &original);
+        assert_eq!(refresh(&home), "codex/work: refreshed while active\n");
+        assert_eq!(read(&home.path(LIVE)), saved);
+        grant.assert();
+    }
+    #[test]
+    fn ambiguous_logins_and_unverifiable_rotations_do_not_go_live() {
+        let home = setup();
+        let live = home.path(LIVE);
+        let original = read(&live);
+        let mut ambiguous = original.clone();
+        ambiguous["tokens"]["account_id"] = json!("wrong-workspace");
+        write(&live, &ambiguous);
+        rejected(&home, &home.path(GAUGE));
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .with_body(json!({"access_token":"opaque", "refresh_token":"keep-this"}).to_string())
+            .expect(1)
+            .create();
+        assert_eq!(refresh(&home), "");
+        write(&live, &original);
+        let out = command(&home).output().unwrap();
+        assert!(!out.status.success());
+        assert_eq!(read(&live), original);
+        let dir = home.path(STORE).join("codex");
+        let kept = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .find(|f| f.file_name().to_string_lossy().starts_with(".set-aside-"))
+            .unwrap();
+        assert_eq!(read(&kept.path())["tokens"]["refresh_token"], "keep-this");
+        assert_eq!(read(&dir.join("work.json")), original);
+        assert_eq!(refresh(&home), "");
+        grant.assert();
+    }
+
+    #[test]
+    fn the_expiry_grace_and_normal_renewal_ignore_the_early_budget() {
+        let home = setup();
+        let grant = home
+            .api
+            .borrow_mut()
+            .mock("POST", "/oauth/token")
+            .with_body(rotation().to_string())
+            .expect(2)
+            .create();
+        rejected(&home, &home.path(GAUGE));
+        assert_eq!(refresh(&home), "codex/work: refreshed while active\n");
+        let store = Store::open(&home.path(STORE));
+        let mut entry = store.get("codex", "work").unwrap().unwrap();
+        for (age, expected) in [(60, ""), (3600, "codex/work: refreshed while active\n")] {
+            entry.creds = auth("seat", "expired", "rotated", now_ms() / 1000 - age);
+            store.save(&entry).unwrap();
+            write(&home.path(LIVE), &entry.creds);
+            rejected(&home, &home.path(GAUGE));
+            assert_eq!(refresh(&home), expected);
+        }
+        grant.assert();
+    }
+}
