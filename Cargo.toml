@@ -4,7 +4,7 @@ default-members = [".", "crates/remuda-core", "crates/remuda-proxy"]
 resolver = "3"
 
 [workspace.package]
-version = "0.50.1"
+version = "0.50.2"
 
 [package]
 name = "remuda"

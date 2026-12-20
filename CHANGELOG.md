@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.50.2] - 2026-12-20
+
 ### Fixed
 
 - `remuda refresh` and its timer can now renew a verified active Codex
