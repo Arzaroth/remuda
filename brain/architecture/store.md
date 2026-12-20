@@ -15,7 +15,7 @@
 <store>/.shims/{claude,codex}     optional links to remuda
 <store>/.lock
 <store>/.codex-recovery-<seat digest>.json   last early attempt or confirmed recovery
-<store>/.codex-install-<seat digest>         pending rotation with no expiry increase
+<store>/.codex-install-<seat digest>         pending save or install with no expiry increase
 <store>/claude/<name>.json        {"claudeAiOauth": {...}}, the login only
 <store>/claude/<name>.meta.json
 <store>/codex/<name>.json         auth.json, whole
@@ -153,9 +153,11 @@ uses the SHA-256 digest of the seat ID so a rename preserves the limit.
 It holds a single timestamp marked `Spent` or `Recovered`. Remuda flushes
 the file and its directory before spending a grant. If the rotated access
 token has no later expiry, a private installation marker holds a SHA-256
-digest of the outgoing and rotated credential pair. Sync preserves the
-rotation only for that pair. A successful early installation removes the
-marker. These local files stay outside credential bundles and the page.
+digest of the outgoing and rotated credentials in that order. When sync
+finds this exact pair, it keeps the replacement whichever side holds it.
+If only the CLI received the replacement, sync repairs the named credential
+even if the spent token expires later. A successful save and installation
+clear the marker. These local files stay outside credential bundles and the page.
 
 ## Routing
 
@@ -177,7 +179,7 @@ The credential and sidecar formats read by TokenGauge are unchanged.
 ## Sources
 
 - [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs)
-- [Pending installation and sync](../../crates/remuda-core/src/ops.rs) `awaiting_install`, `renew_active`
+- [Pending installation and sync](../../crates/remuda-core/src/ops.rs) `pending_rotation`, `renew_active`
 - [Early recovery and budget tests](../../src/recovery.rs)
 - [Scheduled rotation tests](../../tests/cli.rs)
 - [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)

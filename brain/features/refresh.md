@@ -108,9 +108,10 @@ and live locks.
   observation does not count toward the grace.
 
 Remuda [records one attempt per seat](../architecture/store.md#the-tokengauge-contract)
-before the grant. It then rechecks the live login and both session guards.
-If the login changed or a session started, it restores the prior budget and
-defers recovery. A failed grant, a restart or an immediately rejected
+before the grant. It checks any pending rotation marker and rechecks the
+live login and both session guards. If the marker is invalid, the login
+changed or a session started, Remuda restores the prior budget and defers
+recovery. A failed grant, a restart or an immediately rejected
 replacement leaves that attempt spent. A new capture must postdate the attempt.
 Otherwise a later run must find the rejection file absent and fresh, successful
 quota for that named login, asked after both the attempt and the stored
@@ -122,6 +123,12 @@ write wins. Remuda keeps a saved rotation and a set-aside copy if that
 installation fails. With matching evidence it can install the saved rotation
 without another grant, even when both access tokens expire together. A
 private marker ties that retry to the exact outgoing and stored logins.
+
+A marker write failure after a grant cannot prevent saving the replacement.
+If installation succeeds but saving the named credential fails, Remuda tries
+to keep a separate copy and reports its location. On the next sync a matching
+marker lets the live replacement repair the store even if it expires sooner.
+
 The daemon nudge requests fresh readings.
 Routing still applies its own identity, freshness and quota checks.
 
