@@ -42,11 +42,14 @@ The tag starts `.github/workflows/release.yml`, in jobs:
    against the assets through `REMUDA_DOWNLOAD_BASE`. Both architectures,
    except Arch, which has no arm64 image.
 6. **publish**: only from a tag or a `workflow_dispatch`. Release notes are
-   the version's `CHANGELOG.md` section.
+   the requested version's `CHANGELOG.md` section. When replacing an
+   unpublished version, include the changes users missed since the last
+   published release in the new section.
 
-A dispatch checks out the original tag. A workflow-only fix can run from
-master against that tag after PR review. A fix to the tagged files needs a
-new patch release through the same PR process. Never move the original tag.
+Dispatch a reviewed workflow-only fix from master against the original tag
+if the inputs checked out from that tag remain valid. If any of those inputs
+need changes, including code, packaging scripts or notes, prepare a new
+patch release through the same PR process. Never move the original tag.
 
 A pull request that touches the workflow, a packaging script, `packaging/`,
 `systemd/` or the manifests runs jobs 1 to 5 as a rehearsal, since a tag is

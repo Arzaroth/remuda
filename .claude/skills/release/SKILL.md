@@ -12,18 +12,25 @@ The release tag starts publication. Verify the integrated commit first.
 - Use a clean Worktrunk release branch based on the latest `origin/master`.
 - Anything still on a feature branch is not in this release: finish it first
   (the **babysit-pr** skill) or leave it out on purpose.
-- Check the existing version tags on origin before choosing a new version.
-  Never reuse a tag, even if its release failed. Pick a minor bump for a
-  new command, provider or user-visible behaviour, and a patch for fixes.
-  While on 0.x, a breaking store change gets a minor bump and a changelog entry.
+- For a new release, choose an unused version above the existing tags on
+  origin in this release line, including any failed attempts. Pick a minor
+  bump for a new command, provider or user-visible behaviour, and a patch
+  for fixes. While on 0.x, a breaking store change gets a minor bump and
+  a changelog entry.
 - Use `gh release list -R Arzaroth/remuda` to identify the last published
   release in this line. Confirm it shipped its assets and set `published_tag`
   to its tag. A newer Git tag alone does not establish publication.
 
 ## 2. Docs sweep
 
-Review `git diff "$published_tag"..HEAD` and `git log "$published_tag"..HEAD --oneline`.
-For a first publication, review the entire history and current tree instead.
+For a first publication, review the entire history and current tree.
+Otherwise, fetch the published tag and review the changes since then.
+
+```bash
+git fetch origin tag "${published_tag:?set the last published tag}" || exit 1
+git diff "$published_tag"..HEAD
+git log "$published_tag"..HEAD --oneline
+```
 
 - **CHANGELOG.md** must cover every user-visible change since the last
   published release. If a tag never shipped, carry its still-relevant changes
