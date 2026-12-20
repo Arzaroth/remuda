@@ -162,11 +162,18 @@ fn install_marker(store: &Store, entry: &Entry) -> Result<std::path::PathBuf> {
     }
 }
 
-fn rotation_digest(outgoing: &Value, entry: &Entry) -> Result<String> {
+fn rotation_digest(outgoing: &Value, replacement: &Value) -> Result<String> {
     Ok(crate::store::digest(&serde_json::to_string(&(
         outgoing,
-        &entry.creds,
+        replacement,
     ))?))
+}
+
+fn mark_rotation(store: &Store, entry: &Entry, outgoing: &Value) -> Result<()> {
+    let marker = install_marker(store, entry)?;
+    crate::fsx::write_private(&marker, &rotation_digest(outgoing, &entry.creds)?)?;
+    std::fs::File::open(store.root())?.sync_all()?;
+    Ok(())
 }
 
 fn awaiting_install(store: &Store, entry: &Entry, live: &Value) -> Result<bool> {
@@ -174,7 +181,10 @@ fn awaiting_install(store: &Store, entry: &Entry, live: &Value) -> Result<bool> 
         return Ok(false);
     }
     let path = install_marker(store, entry)?;
-    Ok(path.try_exists()? && std::fs::read_to_string(path)? == rotation_digest(live, entry)?)
+    Ok(
+        path.try_exists()?
+            && std::fs::read_to_string(path)? == rotation_digest(live, &entry.creds)?,
+    )
 }
 
 fn sync_live_files(store: &Store, p: &dyn Provider, live: Option<Value>) -> Result<LiveState> {
@@ -490,9 +500,7 @@ fn renew_active(
         rotated?;
         let save = || -> Result<()> {
             if early && p.expires_at(&entry.creds) <= p.expires_at(&outgoing) {
-                let marker = install_marker(store, &entry)?;
-                crate::fsx::write_private(&marker, &rotation_digest(&outgoing, &entry)?)?;
-                std::fs::File::open(store.root())?.sync_all()?;
+                mark_rotation(store, &entry, &outgoing)?;
             }
             store.save(&entry)
         };
