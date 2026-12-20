@@ -12,18 +12,24 @@ The release tag starts publication. Verify the integrated commit first.
 - Use a clean Worktrunk release branch based on the latest `origin/master`.
 - Anything still on a feature branch is not in this release: finish it first
   (the **babysit-pr** skill) or leave it out on purpose.
-- Last version: `git describe --tags --abbrev=0` (tags are `vX.Y.Z`; before the
-  first release there is none). Pick the next semver: minor for a new command,
-  provider or user-visible behaviour, patch for fix-only. While on 0.x, a
-  breaking change to the store layout is a minor bump that says so in the
-  changelog.
+- Check the existing version tags on origin before choosing a new version.
+  Never reuse a tag, even if its release failed. Pick a minor bump for a
+  new command, provider or user-visible behaviour, and a patch for fixes.
+  While on 0.x, a breaking store change gets a minor bump and a changelog entry.
+- Use `gh release list -R Arzaroth/remuda` to identify the last published
+  release in this line. Confirm it shipped its assets and set `published_tag`
+  to its tag. A newer Git tag alone does not establish publication.
 
-## 2. Docs sweep (review against `git diff v<last>..HEAD`)
+## 2. Docs sweep
 
-- **CHANGELOG.md `[Unreleased]`** covers every user-visible change since the
-  last tag. Entries are added per branch, so this is a completeness check
-  against `git log v<last>..HEAD --oneline`. That section becomes the GitHub
-  release notes verbatim.
+Review `git diff "$published_tag"..HEAD` and `git log "$published_tag"..HEAD --oneline`.
+For a first publication, review the entire history and current tree instead.
+
+- **CHANGELOG.md** must cover every user-visible change since the last
+  published release. If a tag never shipped, carry its still-relevant changes
+  forward into `[Unreleased]` along with the fix. Name each skipped version,
+  deduplicate entries and omit reverted changes. The workflow extracts only
+  the new version's section, so a reference to the old notes is insufficient.
 - **README.md**: the commands table, the install flags, the store layout, and
   the Caveats line naming the Claude Code / codex-cli versions the OAuth
   constants came from.
@@ -32,7 +38,7 @@ The release tag starts publication. Verify the integrated commit first.
 - **The TokenGauge contract**: if the store layout or sidecar keys changed,
   TokenGauge's `docs/adr/0003-credentials-under-a-provider.md` must say the
   same. A mismatch there breaks TokenGauge's reader without any error.
-- **Dependencies**: `git diff v<last>..HEAD -- Cargo.toml`. A new dependency
+- **Dependencies**: review `Cargo.toml` over the same range. A new dependency
   needs no docs entry, but check it builds on both release runners as a static
   musl binary (anything linking C is the risk; rustls is fine, native-tls is
   not). A pull request touching `Cargo.toml` or `Cargo.lock` rehearses the
@@ -91,12 +97,13 @@ requested tag even when dispatched from master.
 - For a transient runner or network failure, retry the failed jobs for
   the same tag once the cause clears.
 - For a workflow-only defect, merge the workflow fix through a reviewed
-  PR. Dispatch the corrected workflow from master with the original tag
-  as its `tag` input.
-- For a defect in the tagged tree, including source, manifests or packaging
-  scripts, merge the fix through a reviewed PR. Prepare a new patch release
-  with its own notes, version PR and tag. Record any skipped version in
-  the notes. Retrying the old tag would rebuild the same defect.
+  PR. If all inputs read from the tag remain valid, dispatch the corrected
+  workflow from master with the original tag as its `tag` input.
+- If any input read from the tag needs a fix, including source, manifests,
+  packaging scripts or release notes, merge the fix through a reviewed PR.
+  Prepare a new patch release with its own version PR and tag. Repeat the
+  docs sweep from the last published release to include changes that never
+  shipped. This applies even when the workflow also needs a fix.
 
 ## 5. Verify it installs
 
