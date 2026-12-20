@@ -59,7 +59,7 @@ fn local_record<T: serde::de::DeserializeOwned>(
     }
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > limit {
+    if bytes.len() as u64 > limit || !bytes.trim_ascii_start().starts_with(b"{") {
         return Err(io::ErrorKind::InvalidData.into());
     }
     serde_json::from_slice(&bytes).map_err(|_| io::ErrorKind::InvalidData.into())
