@@ -191,12 +191,25 @@ fn mark_rotation(store: &Store, entry: &Entry, outgoing: &Value) -> Result<()> {
     Ok(())
 }
 
-fn awaiting_install(store: &Store, entry: &Entry, live: &Value) -> Result<bool> {
+enum PendingRotation {
+    Install,
+    Save(std::path::PathBuf),
+}
+
+fn pending_rotation(store: &Store, entry: &Entry, live: &Value) -> Result<Option<PendingRotation>> {
     if entry.provider != "codex" || entry.creds == *live {
-        return Ok(false);
+        return Ok(None);
     }
-    let (_, marker) = install_marker(store, entry)?;
-    Ok(marker.is_some() && marker == Some(rotation_digest(live, &entry.creds)?))
+    let (path, Some(marker)) = install_marker(store, entry)? else {
+        return Ok(None);
+    };
+    if marker == rotation_digest(live, &entry.creds)? {
+        Ok(Some(PendingRotation::Install))
+    } else if marker == rotation_digest(&entry.creds, live)? {
+        Ok(Some(PendingRotation::Save(path)))
+    } else {
+        Ok(None)
+    }
 }
 
 fn sync_live_files(store: &Store, p: &dyn Provider, live: Option<Value>) -> Result<LiveState> {
@@ -283,7 +296,13 @@ fn sync_live_files(store: &Store, p: &dyn Provider, live: Option<Value>) -> Resu
         (p.expires_at(&creds), p.expires_at(&entry.creds)),
         (Some(live), Some(stored)) if live < stored
     );
-    if older || awaiting_install(store, &entry, &creds)? {
+    let pending = pending_rotation(store, &entry, &creds)?;
+    let keep_stored = match &pending {
+        Some(PendingRotation::Install) => true,
+        Some(PendingRotation::Save(_)) => false,
+        None => older,
+    };
+    if keep_stored {
         eprintln!(
             "warning: {} is newer in the store than in {}; keeping the store's copy",
             entry.qualified(),
@@ -308,6 +327,9 @@ fn sync_live_files(store: &Store, p: &dyn Provider, live: Option<Value>) -> Resu
     }
     if changed {
         store.save(&entry)?;
+        if let Some(PendingRotation::Save(marker)) = pending {
+            let _ = std::fs::remove_file(marker);
+        }
     }
     Ok(LiveState::Stored {
         name: entry.name,
@@ -551,6 +573,17 @@ fn renew_active(
             "the new tokens are in the store, and go into {} on the next refresh",
             p.name()
         ))),
+        (Err(e), Ok(())) if early => {
+            let kept = store
+                .set_aside(p.id(), &entry.meta.account_id, &entry.creds)
+                .context(
+                    "the new tokens are in Codex's files but could not be saved or set aside",
+                )?;
+            Err(e.context(format!(
+                "the new tokens are in Codex's files and in {}",
+                kept.display()
+            )))
+        }
         (Err(e), Ok(())) => Err(e.context(format!(
             "the new tokens are in {}'s files, and come back to the store on its next sync",
             p.name()
