@@ -147,19 +147,34 @@ fn sync_live_read(store: &Store, p: &dyn Provider) -> Result<(LiveState, Option<
     Ok((state, live))
 }
 
-fn install_marker(store: &Store, entry: &Entry) -> Result<std::path::PathBuf> {
-    use std::os::unix::fs::MetadataExt;
+fn install_marker(store: &Store, entry: &Entry) -> Result<(std::path::PathBuf, Option<String>)> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
     let seat = crate::store::digest(&entry.meta.account_id);
     let path = store.root().join(format!(".codex-install-{seat}"));
-    match std::fs::symlink_metadata(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path),
-        Err(e) => Err(e.into()),
-        Ok(m) if m.is_file() && m.nlink() == 1 && m.mode() & 0o7177 == 0 && m.len() == 64 => {
-            Ok(path)
-        }
-        Ok(_) => bail!("invalid Codex installation marker"),
+    let file = match std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)
+    {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((path, None)),
+        result => result?,
+    };
+    let m = file.metadata()?;
+    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o7177 != 0 || m.len() != 64 {
+        bail!("invalid Codex installation marker");
     }
+    let mut digest = String::new();
+    file.take(65).read_to_string(&mut digest)?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        bail!("invalid Codex installation marker");
+    }
+    Ok((path, Some(digest)))
 }
 
 fn rotation_digest(outgoing: &Value, replacement: &Value) -> Result<String> {
@@ -170,7 +185,7 @@ fn rotation_digest(outgoing: &Value, replacement: &Value) -> Result<String> {
 }
 
 fn mark_rotation(store: &Store, entry: &Entry, outgoing: &Value) -> Result<()> {
-    let marker = install_marker(store, entry)?;
+    let (marker, _) = install_marker(store, entry)?;
     crate::fsx::write_private(&marker, &rotation_digest(outgoing, &entry.creds)?)?;
     std::fs::File::open(store.root())?.sync_all()?;
     Ok(())
@@ -180,11 +195,8 @@ fn awaiting_install(store: &Store, entry: &Entry, live: &Value) -> Result<bool> 
     if entry.provider != "codex" || entry.creds == *live {
         return Ok(false);
     }
-    let path = install_marker(store, entry)?;
-    Ok(
-        path.try_exists()?
-            && std::fs::read_to_string(path)? == rotation_digest(live, &entry.creds)?,
-    )
+    let (_, marker) = install_marker(store, entry)?;
+    Ok(marker.is_some() && marker == Some(rotation_digest(live, &entry.creds)?))
 }
 
 fn sync_live_files(store: &Store, p: &dyn Provider, live: Option<Value>) -> Result<LiveState> {
@@ -450,6 +462,10 @@ pub fn refresh_active_with_recovery(
         let Some(cancel) = recover(&entry, access, pending)? else {
             return Ok(false);
         };
+        if let Err(e) = install_marker(store, &entry) {
+            cancel()?;
+            return Err(e);
+        }
         let current = p.live();
         if !matches!(&current, Ok(Some(live)) if live == &outgoing) || busy() {
             cancel()?;
@@ -498,13 +514,13 @@ fn renew_active(
             note_refresh(store, &entry, &rotated);
         }
         rotated?;
-        let save = || -> Result<()> {
-            if early && p.expires_at(&entry.creds) <= p.expires_at(&outgoing) {
-                mark_rotation(store, &entry, &outgoing)?;
-            }
-            store.save(&entry)
-        };
-        let saved = save();
+        if early
+            && p.expires_at(&entry.creds) <= p.expires_at(&outgoing)
+            && mark_rotation(store, &entry, &outgoing).is_err()
+        {
+            eprintln!("warning: could not record the pending Codex rotation");
+        }
+        let saved = store.save(&entry);
         note_refresh(store, &entry, &saved);
         saved
     };
@@ -516,8 +532,9 @@ fn renew_active(
         result => result,
     };
     if early
+        && saved.is_ok()
         && installed.is_ok()
-        && let Ok(marker) = install_marker(store, &entry)
+        && let Ok((marker, Some(_))) = install_marker(store, &entry)
     {
         let _ = std::fs::remove_file(marker);
     }
