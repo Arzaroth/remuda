@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, metered, modelRates, plans, rate, removed, waiting, weights, type Week } from './value';
+import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, metered, modelRates, planLabel, plans, rate, removed, waiting, weights, type Week } from './value';
 import type { Login } from './spend';
 
 const DAY = 86_400_000;
@@ -213,6 +213,30 @@ describe('value', () => {
     expect(got.map((p) => p.login)).toEqual(['work', 'perso', 'work']);
     expect(got[0].weeks.map((w) => w.account)).toEqual(['d-old']);
     expect(got[2].weeks.map((w) => w.openedAt)).toEqual([7 * DAY, 14 * DAY]);
+  });
+
+  it('starts fresh at an upgrade, a return to a tier or a gap in plan history', () => {
+    const plus = { at: 1, name: 'Plus', weight: 1 };
+    const pro = { at: 2, name: 'Pro', weight: 20 };
+    const ps = plans([
+      week(0), week(1, { plans: [plus] }), week(2, { plans: [pro] }),
+      week(3, { plans: [plus] }), week(4, { plans: [{ ...plus, at: 5 }] }),
+      week(5, { plans: [plus, pro], usdPerPercent: null }), week(6, { plans: [pro], open: true }),
+      week(1, { login: 'other' }),
+    ]);
+    const work = ps.filter((p) => p.login === 'work');
+    expect(work.map(planLabel)).toEqual(['Pro', 'Plus → Pro', 'Plus', 'Pro', 'Plus', 'Plan unrecorded']);
+    expect(work[2].weeks).toHaveLength(2);
+    expect(rate(work[1].weeks)).toBeNull();
+    expect(weights(ps, { codex: { work: 20, other: 1 } }).size).toBe(0);
+  });
+
+  it('separates identically named tiers and never measures a former weight as current', () => {
+    const tier = (weight: number) => [{ at: 1, name: 'Team', weight }];
+    const ps = plans([week(1, { plans: tier(1) }), week(2, { plans: tier(5) }), week(2, { login: 'other' })]);
+    expect(ps).toHaveLength(3);
+    expect(weights(ps, { codex: { work: 1, other: 1 } }).size).toBe(0);
+    expect(weights(ps, { codex: { work: 5, other: 1 } }).size).toBe(2);
   });
 
   it('keeps Fable spend and limits separate from weekly comparisons and plan weights', () => {

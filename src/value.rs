@@ -1034,6 +1034,47 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_change_keeps_spend_but_has_no_weekly_rate() {
+        let mut old = closed("work", "secondary", WEEK_MINUTES, MON, 40);
+        old["plans"] = json!([
+            {"at": MON + HOUR, "name":"Plus", "weight":1},
+            {"at": MON + 2 * HOUR, "name":"Plus", "weight":1},
+            {"at": MON + 3 * HOUR, "name":"Pro", "weight":20}
+        ]);
+        let mut current = closed("work", "secondary", WEEK_MINUTES, MON + 7 * DAY, 10);
+        current["samples"] = json!([[MON + 8 * DAY, 10]]);
+        current["plans"] = json!([{}, {"at": MON + 8 * DAY, "name":"Pro", "weight":20}]);
+        let history = json!({"closed":[old], "trails":[current]});
+        let rows = export(
+            &[
+                ("2026-10-05", Some("d-work"), 50.),
+                ("2026-10-12", Some("d-work"), 30.),
+            ],
+            Some("2026-09-01"),
+        );
+        let got = weeks(
+            &history,
+            &[],
+            &rows,
+            &digests(),
+            &known(),
+            &TimeZone::UTC,
+            MON + 9 * DAY,
+        );
+        assert_eq!(got[0].plans[0].name, "Pro");
+        assert_eq!(got[0].usd_per_percent, Some(3.));
+        assert_eq!(got[1].plans.len(), 2);
+        assert_eq!(
+            (got[1].usd, got[1].used, got[1].usd_per_percent),
+            (50., 40, None)
+        );
+        let mut span = spans(&history, MON + 9 * DAY).remove(0);
+        let after = span.split_at(MON + 3 * HOUR, None, false);
+        assert_eq!(after.plans[0].name, "Pro");
+        assert!(span.plans.iter().all(|p| p.name == "Plus"));
+    }
+
+    #[test]
     fn a_week_counts_its_logins_days_and_a_day_it_covers_in_part_in_proportion() {
         let opened = MON + DAY / 2;
         let history = json!({"closed": [closed("work", "primary", WEEK_MINUTES, opened, 40)]});
