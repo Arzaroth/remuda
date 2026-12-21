@@ -1296,6 +1296,31 @@ mod tests {
     }
 
     #[test]
+    fn a_refill_merges_overlapping_fleet_plans_in_timestamp_order() {
+        let at = MON + DAY;
+        let seen = at - 120_000;
+        let history = json!({"closed": [
+            {"provider":"claude","credential":"work","accountDigest":"d-work",
+             "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+             "resetsAt":iso(MON+7*DAY),"seenAt":iso(seen),"used":52,
+             "plans":[{"at":seen-100_000,"name":"Pro"},{"at":seen,"name":"Max"}]},
+            {"provider":"claude","credential":"work","accountDigest":"d-work",
+             "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(seen),
+             "resetsAt":iso(MON+7*DAY),"seenAt":iso(at+60_000),"used":1,
+             "plans":[{"at":seen-30_000,"name":"Pro"},{"at":at+60_000,"name":"Max"}]}
+        ]});
+        let got = claude_weeks(&history, &[reset_event(at, "weekly")], &hourly(&[]));
+        let names = |week: &Week| {
+            week.plans
+                .iter()
+                .map(|p| p.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&got[1]), ["Pro", "Max"]);
+        assert_eq!(names(&got[0]), ["Max"]);
+    }
+
+    #[test]
     fn a_fable_refill_uses_the_log_time_and_counts_only_new_weekly_points() {
         let at = MON + DAY;
         let seen = at - 2 * 60_000;
