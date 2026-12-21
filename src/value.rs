@@ -1282,6 +1282,144 @@ mod tests {
     }
 
     #[test]
+    fn fleet_aliases_share_one_week_even_when_their_timestamps_differ() {
+        let week = |id, opened, seen, used| {
+            json!({"provider":"claude","credential":"work",
+            "accountDigest":id,"window":"secondary","windowMinutes":WEEK_MINUTES,
+            "openedAt":iso(opened),"resetsAt":iso(opened+7*DAY),"seenAt":iso(seen),
+            "used":used,"samples":[[seen,used]]})
+        };
+        let history = json!({"closed":[
+            week("bare",MON-15,MON+HOUR,100),
+            week("d-work",MON+110,MON+DAY,99),
+            week("other",MON,MON+HOUR,17)
+        ]});
+        let mut rows = hourly(&[(MON, Some("d-work"), 33.0)]);
+        rows.rows[0].provider = "claude".into();
+        let mut ids = known();
+        ids.insert("bare".into(), "d-work".into());
+        ids.insert("other".into(), "other".into());
+        let got = weeks(
+            &history,
+            &[],
+            &rows,
+            &HashMap::new(),
+            &ids,
+            &TimeZone::UTC,
+            MON + 8 * DAY,
+        );
+        assert_eq!(got.len(), 2);
+        let work = got
+            .iter()
+            .find(|w| w.account.as_deref() == Some("d-work"))
+            .unwrap();
+        assert_eq!((work.opened_at, work.used, work.usd), (MON - 15, 99, 33.0));
+        assert!(got.iter().any(|w| w.used == 17));
+    }
+
+    #[test]
+    fn fleet_readings_after_a_refill_do_not_replace_the_pre_reset_meter() {
+        let at = MON + DAY;
+        let seen = at - 120_000;
+        let closed = |window, used, before| {
+            json!({"provider":"claude","credential":"work",
+            "window":window,"windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(at+5*HOUR),"used":used,
+            "samples":[[seen,before],[at+5*HOUR,used]]})
+        };
+        let trail = |window, start, end| {
+            json!({"provider":"claude","credential":"work",
+            "window":window,"windowMinutes":WEEK_MINUTES,"openedAt":iso(seen),
+            "resetsAt":iso(MON+7*DAY),"samples":[[at+60_000,start],[at+HOUR,end]]})
+        };
+        let history = json!({"closed":[closed("secondary",91,52),closed(FABLE,2,96)],
+            "trails":[trail("secondary",5,60),trail(FABLE,2,100)]});
+        let mut refused = reset_event(at - 100_000, "fable");
+        refused.ok = false;
+        refused.message = "429 Too Many Requests".into();
+        let mut legacy = reset_event(at, "fable");
+        legacy.reset = None;
+        let rows = hourly(&[]);
+        assert_eq!(
+            claude_weeks(&history, &[refused.clone()], &rows),
+            claude_weeks(&history, &[], &rows)
+        );
+        let got = claude_weeks(&history, &[refused, legacy], &rows);
+        assert_eq!(got.len(), 4);
+        for w in got {
+            if w.open {
+                assert_eq!((w.opened_at, w.used), (at, if w.fable { 100 } else { 55 }));
+            } else {
+                assert_eq!((w.ends_at, w.used), (at, if w.fable { 96 } else { 52 }));
+            }
+        }
+    }
+
+    #[test]
+    fn fleet_paired_drops_keep_the_weekly_remainder_without_a_local_log() {
+        let at = MON + DAY;
+        let old = |window, used| {
+            json!({"provider":"claude","credential":"work",
+            "window":window,"windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(at),"used":used})
+        };
+        let new = |window, start, end| {
+            json!({"provider":"claude","credential":"work",
+            "window":window,"windowMinutes":WEEK_MINUTES,"openedAt":iso(at),
+            "resetsAt":iso(MON+7*DAY),"samples":[[at+HOUR,start],[at+2*HOUR,end]]})
+        };
+        let mut history = json!({"closed":[old("secondary",60),old(FABLE,100)],
+            "trails":[new("secondary",10,91),new(FABLE,0,2)]});
+        let mut rows = hourly(&[(at, Some("d-work"), 4.0)]);
+        rows.rows[0].provider = "claude".into();
+        let weekly = |history: &Value, events: &[Event]| {
+            claude_weeks(history, events, &rows)
+                .into_iter()
+                .find(|w| w.open && !w.fable)
+                .unwrap()
+        };
+        let got = weekly(&history, &[]);
+        assert_eq!(
+            (got.used, got.baseline, got.excluded_usd),
+            (81, Some(10), 4.0)
+        );
+        assert_eq!(weekly(&history, &[reset_event(at, "weekly")]).used, 91);
+        history["trails"][1]["credential"] = json!("other");
+        assert_eq!(weekly(&history, &[]).used, 91);
+    }
+
+    #[test]
+    fn fleet_drop_and_confirmation_are_one_refill_despite_polling_skew() {
+        let at = MON + DAY;
+        let opened = at - 217_000;
+        let history = json!({"closed":[{"provider":"claude","credential":"work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(opened+12_495),"used":60}],
+            "trails":[{"provider":"claude","credential":"work","window":"secondary",
+            "windowMinutes":WEEK_MINUTES,"openedAt":iso(opened),"resetsAt":iso(MON+7*DAY),
+            "samples":[[at-30,10],[at+20_000,10],[at+HOUR,91]]}]});
+        let mut event = reset_event(at, "fable");
+        event.reset.as_mut().unwrap().weekly = Some(60);
+        let mut rows = hourly(&[
+            (at - HOUR, Some("d-work"), 9.138),
+            (at, Some("d-work"), 36.0),
+        ]);
+        for r in &mut rows.rows {
+            r.provider = "claude".into();
+        }
+        let got = claude_weeks(&history, std::slice::from_ref(&event), &rows);
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[1].ends_at, got[1].used, got[1].usd), (at, 60, 9.138));
+        assert_eq!(
+            (got[0].opened_at, got[0].used, got[0].baseline),
+            (at, 81, Some(10))
+        );
+        assert!(close(got[0].usd + got[0].excluded_usd, 36.0));
+        event.at += 60_000;
+        assert_eq!(claude_weeks(&history, &[event], &rows).len(), 3);
+    }
+
+    #[test]
     fn a_fable_refill_uses_the_log_time_and_counts_only_new_weekly_points() {
         let at = MON + DAY;
         let seen = at - 2 * 60_000;
