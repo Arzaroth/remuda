@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Value reconciles Claude usage recorded on multiple machines. Duplicate
+  weeks and delayed reset confirmations no longer create extra same-day
+  rows, and readings after a refill no longer inflate the previous period.
+
 ## [0.50.2] - 2026-12-20
 
 ### Fixed

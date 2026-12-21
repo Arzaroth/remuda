@@ -257,13 +257,23 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   proportion, the row still running as spent when the export was made, a
   week reset early ends where the next one opened and says after how many
   days, and the open week runs to now ("so far").
+  Value merges duplicate full Claude weeks for the same known account,
+  login and meter when their deadlines differ by at most two seconds.
+  Where one machine missed an in-place refill, readings from the next
+  period cannot set the previous period's final percentage.
   For a confirmed reset from the page, Value uses the time in the local
   [reset history](log.md#reset-history) and any readings taken just before
   redemption. It adjusts
   the split TokenGauge observed or splits a trail itself if polling missed
   the drop. Older log events without grant details can only adjust an
   observed split. A coincident Fable split indicates a Fable reset.
-  Without a matching event, TokenGauge's opening time stands.
+  Refused attempts never split a week. A lower reading up to two seconds
+  before confirmation can already reflect the reset if the recorded
+  pre-reset percentage matches. Without a matching event, TokenGauge's
+  opening time stands. If both meters drop at the same opening and first
+  observation, Fable reaches zero and weekly use remains, Value counts
+  from that weekly remainder. See the [matching rules and regression
+  tests](../decisions/DEC-20261221-67ab78-value-window-reconciliation.md).
   A fully cleared meter starts at zero. A Fable reset leaves other models'
   weekly use on the meter. When the first weekly reading is nonzero, Value
   counts the change from that reading and reports the prorated spend before
