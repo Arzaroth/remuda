@@ -29,6 +29,7 @@ use jiff::tz::TimeZone;
 use serde::Serialize;
 use serde_json::Value;
 
+const CLOCK_SKEW_MS: u64 = 2_000;
 const HOUR_MS: i64 = 3_600_000;
 const WEEK_MINUTES: u64 = 10_080;
 const FABLE: &str = "claude-weekly-scoped-fable";
@@ -282,21 +283,75 @@ impl Span {
             && self.window == other.window
     }
 
-    // A refill normally opens at the previous reading. A provider that
-    // moves the deadline can also give the new window its own opening.
-    fn refilled_at(&self, next: &Self, at: i64) -> bool {
+    fn same_deadline(&self, next: &Self) -> bool {
+        self.resets.abs_diff(next.resets) <= CLOCK_SKEW_MS
+    }
+
+    fn merge_week(&mut self, next: &mut Self) -> bool {
+        let full = |s: &Self| s.resets.checked_sub(s.opened) == Some(WEEK_MINUTES as i64 * 60_000);
+        if self.provider != "claude"
+            || !self.same_meter(next)
+            || self.recorded.is_none()
+            || next.recorded.is_none()
+            || !self.same_deadline(next)
+            || !full(self)
+            || !full(next)
+        {
+            return false;
+        }
+        if next.seen > self.seen {
+            self.seen = next.seen;
+            self.used = next.used;
+        }
+        self.open |= next.open;
+        self.samples.append(&mut next.samples);
+        self.samples
+            .sort_unstable_by_key(|&(at, used)| (at, std::cmp::Reverse(used)));
+        self.samples.dedup_by_key(|s| s.0);
+        true
+    }
+
+    fn trim_overlap(&mut self, next: &Self) {
+        if self.provider != "claude"
+            || self.open
+            || !self.same_meter(next)
+            || !self.same_deadline(next)
+            || self.seen.is_none_or(|last| last <= next.opened)
+        {
+            return;
+        }
+        // A peer may have kept polling the original week through a refill.
+        let cutoff = next
+            .samples
+            .first()
+            .map_or(next.opened, |s| s.0.saturating_sub(1));
+        if self.seen.is_some_and(|last| last <= cutoff) {
+            return;
+        }
+        self.samples.retain(|s| s.0 <= next.opened);
+        self.seen = self.samples.last().map(|s| s.0);
+        self.used = self.samples.last().map_or(0, |s| s.1);
+    }
+
+    fn refilled_at(&self, next: &Self, at: i64, before: Option<u64>) -> bool {
+        let Some(first) = next.samples.first().map(|s| s.0).or(next.seen) else {
+            return false;
+        };
+        let last = self.seen.unwrap_or(next.opened);
+        let observed = self.seen == Some(next.opened)
+            || next.opened == at
+            || (self.same_deadline(next) && next.opened <= at && last < first);
+        // A peer can see the drop while the redemption response is in flight.
+        let in_flight = before == Some(self.used)
+            && at.abs_diff(first) <= CLOCK_SKEW_MS
+            && next.samples.first().is_some_and(|s| s.1 < self.used);
         self.same_meter(next)
             && self.opened < at
             && at < self.resets
             && next.opened < self.resets
-            && (self.seen == Some(next.opened) || next.opened == at)
-            && self.seen.is_some_and(|last| last <= at)
-            && next
-                .samples
-                .first()
-                .map(|s| s.0)
-                .or(next.seen)
-                .is_some_and(|first| at <= first)
+            && observed
+            && last <= at
+            && (at <= first || in_flight)
     }
 
     fn split_at(&mut self, at: i64, before: Option<u64>, carry: bool) -> Self {
@@ -324,6 +379,40 @@ impl Span {
     }
 }
 
+fn reconcile_windows(spans: &mut Vec<Span>) {
+    spans.dedup_by(|next, prior| prior.merge_week(next));
+    for i in 1..spans.len() {
+        let (prior, following) = spans.split_at_mut(i);
+        prior[i - 1].trim_overlap(&following[0]);
+    }
+
+    let mut cleared = std::collections::HashSet::new();
+    let mut remainders = Vec::new();
+    for (i, pair) in spans.windows(2).enumerate() {
+        let (old, new) = (&pair[0], &pair[1]);
+        let Some(&(at, used)) = new.samples.first() else {
+            continue;
+        };
+        if new.provider != "claude"
+            || new.digest.is_none()
+            || !old.same_meter(new)
+            || !old.same_deadline(new)
+            || used >= old.used
+        {
+            continue;
+        }
+        let key = (new.login.clone(), new.digest.clone(), new.opened, at);
+        if new.window == FABLE && used == 0 {
+            cleared.insert(key);
+        } else if new.window != FABLE && used > 0 {
+            remainders.push((i + 1, key));
+        }
+    }
+    for (i, key) in remainders {
+        spans[i].carry = cleared.contains(&key);
+    }
+}
+
 /// Reconcile a confirmed reset with the observed drop. If polling missed
 /// the drop entirely, split the samples ourselves, even before the next fetch.
 fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
@@ -343,7 +432,7 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
             reset.kind.as_str()
         } else {
             let paired = spans.windows(2).any(|p| {
-                matches_login(&p[0]) && p[0].window == FABLE && p[0].refilled_at(&p[1], e.at)
+                matches_login(&p[0]) && p[0].window == FABLE && p[0].refilled_at(&p[1], e.at, None)
             });
             if paired { "fable" } else { "weekly" }
         };
@@ -378,7 +467,7 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
             let carry = !fable && kind == "fable" && !clears_weekly;
             if let Some(i) = spans
                 .windows(2)
-                .position(|p| matches(&p[0]) && p[0].refilled_at(&p[1], e.at))
+                .position(|p| matches(&p[0]) && p[0].refilled_at(&p[1], e.at, before))
             {
                 if let Some(used) = before {
                     spans[i].used = used;
@@ -450,6 +539,7 @@ pub fn weeks(
             b.opened,
         ))
     });
+    reconcile_windows(&mut spans);
     apply_resets(&mut spans, events, now);
     let day_ms = |date: &str| -> Option<(i64, i64)> {
         let day = date.parse::<Date>().ok()?;
@@ -492,7 +582,7 @@ pub fn weeks(
         // Match both dollars and points from the first known weekly level.
         let baseline = s.carry.then(|| s.samples.first().copied()).flatten();
         let (start_at, used) = match baseline {
-            Some((at, n)) if n > 0 => (at, s.used.saturating_sub(n)),
+            Some((at, n)) if n > 0 => (at.max(s.opened), s.used.saturating_sub(n)),
             None if s.carry => (s.opened, 0),
             _ => (s.opened, s.used),
         };
