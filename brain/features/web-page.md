@@ -263,8 +263,13 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   **Plan unrecorded**. A change within one week leaves spend and usage
   visible but gives no rate or model estimate. A reset can separate the
   periods. Filtering out a change never joins the two sides. Historical
-  cards compare their own weeks, and only the newest period can supply
-  measured weight when its recorded weight agrees with the current one.
+  cards compare their own weeks. Only the newest period can supply
+  measured weight. A recorded weight must agree with the current one
+  when available. Without a recorded weight the comparison uses the
+  current advertised weight.
+  When a confirmed reset moves the opening of a week, backfilled plan
+  observations before the reset belong to the previous week. Without
+  a plan reading after a reset, the new week has no recorded plan.
   See [the decision](../decisions/DEC-20261220-536c78-value-plan-periods.md).
   For a confirmed reset from the page, Value uses the time in the local
   [reset history](log.md#reset-history) and any readings taken just before

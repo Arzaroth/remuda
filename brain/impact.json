@@ -18,7 +18,8 @@
     "src/proxy/*.rs"
   ],
   "brain/architecture/web.md": [
-    "web/src/api.ts"
+    "web/src/api.ts",
+    "src/value.rs"
   ],
   "brain/architecture/distribution.md": [
     "src/project.rs"
