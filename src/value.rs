@@ -1272,6 +1272,29 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmed_refill_reassigns_backfilled_plans_at_the_reset_time() {
+        let at = MON + DAY;
+        let seen = at - 120_000;
+        let history = json!({
+            "closed": [{"provider":"claude","credential":"work","accountDigest":"d-work",
+                "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+                "resetsAt":iso(MON+7*DAY),"seenAt":iso(seen),"used":52}],
+            "trails": [{"provider":"claude","credential":"work","accountDigest":"d-work",
+                "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(seen),
+                "resetsAt":iso(MON+7*DAY),"samples":[[at+60_000,0],[at+HOUR,10]],
+                "plans":[{"at":at-1,"name":"Pro"},{"at":at,"name":"Max"}]}]
+        });
+        let mut rows = hourly(&[(at, Some("d-work"), 30.)]);
+        rows.rows[0].provider = "claude".into();
+        let got = claude_weeks(&history, &[reset_event(at, "weekly")], &rows);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].usd_per_percent, Some(3.));
+        assert_eq!(got[0].plans[0].name, "Max");
+        assert_eq!(got[1].plans[0].name, "Pro");
+        assert_eq!(got[1].ends_at, at);
+    }
+
+    #[test]
     fn a_fable_refill_uses_the_log_time_and_counts_only_new_weekly_points() {
         let at = MON + DAY;
         let seen = at - 2 * 60_000;
@@ -1349,6 +1372,7 @@ mod tests {
             "samples":[[at-HOUR,1]]})
         };
         let mut history = json!({"trails":[trail("secondary"),trail("Fable only")]});
+        history["trails"][0]["plans"] = json!([{"at":at-HOUR,"name":"Pro"}]);
         let rows = hourly(&[]);
         let mut e = reset_event(at, "fable");
         let got = claude_weeks(&history, &[e.clone()], &rows);
@@ -1359,6 +1383,11 @@ mod tests {
                 .all(|w| w.opened_at == at && w.used == 0 && w.usd_per_percent.is_none())
         );
         assert!(got.iter().any(|w| w.missing_baseline && !w.fable));
+        assert!(got.iter().filter(|w| w.open).all(|w| w.plans.is_empty()));
+        assert!(
+            got.iter()
+                .any(|w| !w.open && !w.fable && w.plans[0].name == "Pro")
+        );
         assert!(
             got.iter()
                 .filter(|w| !w.open)
