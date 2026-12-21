@@ -54,7 +54,7 @@ git log "$published_tag"..HEAD --oneline
 
 ## 3. Prepare the version PR and publish the tag
 
-Do not run `scripts/release.sh`. It pushes master directly. Before editing
+The retired `scripts/release.sh` command always fails. Before editing
 versions, stop if `[Unreleased]` is missing or has no entries. Headings
 alone do not count. Check the release notes against the merged changes.
 

@@ -78,8 +78,8 @@ that ADR too.
 - Follow the [release skill](.claude/skills/release/SKILL.md). Prepare a
   version PR with release notes, wait for review and the release rehearsal,
   then tag the verified integration. The tag starts the build, signing,
-  verification and publication jobs. Never run `scripts/release.sh` to
-  publish a release. It pushes master directly.
+  verification and publication jobs. The retired `scripts/release.sh`
+  exits with an error and points to the release skill.
   The signing key's public half is
   `packaging/remuda.asc`; once it is committed a release without the
   `REMUDA_GPG_KEY` secret fails.

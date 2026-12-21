@@ -5,8 +5,9 @@ Users are not expected to have cargo.
 ## Release
 
 Follow the [release skill](../../.claude/skills/release/SKILL.md).
-Do not use the legacy `scripts/release.sh` publisher. It pushes master
-directly and bypasses PR review.
+The retired `scripts/release.sh` command exits with an error before
+running Git and points to the release skill. The regression test in
+`src/project.rs` checks the refusal with no tools on PATH.
 
 On a release branch, check that `[Unreleased]` contains entries, move them
 into a dated section and bump `Cargo.toml` and `Cargo.lock`. Run the gate on
@@ -183,7 +184,7 @@ release that carries it: updating from 0.5.0 only restarts
 ## Sources
 
 - [Release procedure](../../.claude/skills/release/SKILL.md)
-- [Legacy publisher](../../scripts/release.sh)
+- [Retired release command](../../scripts/release.sh)
 - [scripts/install.sh](../../scripts/install.sh)
 - [.github/workflows/release.yml](../../.github/workflows/release.yml)
 - [.github/workflows/ci.yml](../../.github/workflows/ci.yml)

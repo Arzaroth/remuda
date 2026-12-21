@@ -88,6 +88,26 @@ mod tests {
     }
 
     #[test]
+    fn the_retired_publisher_refuses_before_running_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("release.sh");
+        std::fs::write(&script, include_str!("../scripts/release.sh")).unwrap();
+        let output = std::process::Command::new("/bin/bash")
+            .current_dir(dir.path())
+            .env_clear()
+            .env("PATH", dir.path())
+            .arg(script)
+            .arg("1.2.3")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(message.lines().count(), 1);
+        assert!(message.contains(".claude/skills/release/SKILL.md"));
+    }
+
+    #[test]
     fn the_release_refuses_a_tag_the_binary_disagrees_with() {
         assert!(release_workflow().contains("does not match the binary's version"));
     }
