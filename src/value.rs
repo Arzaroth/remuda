@@ -412,6 +412,7 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
                 let (old, new) = (&mut prior[i], &mut following[0]);
                 let cut = new.plans.partition_point(|p| p.at < e.at);
                 old.plans.extend(new.plans.drain(..cut));
+                old.plans.sort_by_key(|p| p.at);
                 if let Some(used) = before {
                     old.used = used;
                 }
