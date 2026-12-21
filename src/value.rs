@@ -408,12 +408,16 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
                 .windows(2)
                 .position(|p| matches(&p[0]) && p[0].refilled_at(&p[1], e.at))
             {
+                let (prior, following) = spans.split_at_mut(i + 1);
+                let (old, new) = (&mut prior[i], &mut following[0]);
+                let cut = new.plans.partition_point(|p| p.at < e.at);
+                old.plans.extend(new.plans.drain(..cut));
                 if let Some(used) = before {
-                    spans[i].used = used;
+                    old.used = used;
                 }
-                spans[i].resets = e.at;
-                spans[i + 1].opened = e.at;
-                spans[i + 1].carry = carry;
+                old.resets = e.at;
+                new.opened = e.at;
+                new.carry = carry;
                 continue;
             }
             if legacy {
