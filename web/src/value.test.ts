@@ -37,7 +37,10 @@ describe('weeks an offer touched', () => {
 
   it('does not call a part one a reset cut short, and hides an unsplit one as incomplete', () => {
     expect(cutShort(week(0, { endsAt: 2 * DAY }))).toBe(2);
-    expect(cutShort(week(0, { endsAt: 2 * DAY, part: true }))).toBeNull();
+    expect(cutShort(week(0, { endsAt: 2 * DAY, weekOpenedAt: 0, continues: true }))).toBeNull();
+    const later = { openedAt: 2 * DAY, weekOpenedAt: 0 };
+    expect(cutShort(week(0, later))).toBeNull();
+    expect(cutShort(week(0, { ...later, endsAt: 3 * DAY }))).toBe(3);
     expect(kept(week(0, { mixed: true }), { ...FILTERS, incomplete: true }, 8 * DAY)).toBe(false);
   });
 });

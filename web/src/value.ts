@@ -25,7 +25,8 @@ export type Week = {
   unpriced: boolean;
   unattributedUnpriced?: boolean;
   offer?: number;
-  part?: boolean;
+  weekOpenedAt?: number;
+  continues?: boolean;
   mixed?: boolean;
   intervals?: Interval[];
 };
@@ -100,11 +101,12 @@ export function waiting(weeks: Week[], until: number | null | undefined, now: nu
   return until != null && weeks.some((w) => Math.min(w.endsAt, now) - until >= HOUR) ? until : null;
 }
 
-// The days a week ran when a reset closed it before its seventh. A part of
-// a week an offer cut is short without one.
+// The days a week ran when a reset closed it before its seventh. A part an
+// offer cut off counts from the whole week's opening, and one that ends at the
+// cut had no reset.
 export function cutShort(w: Week): number | null {
-  if (w.open || w.part) return null;
-  const days = (w.endsAt - w.openedAt) / DAY;
+  if (w.open || w.continues) return null;
+  const days = (w.endsAt - (w.weekOpenedAt ?? w.openedAt)) / DAY;
   return days < 7 - 1 / 24 ? days : null;
 }
 
