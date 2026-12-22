@@ -163,6 +163,7 @@ jobs:
       - name: Download the binaries
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          pattern: remuda-*
           path: binaries
 
       - name: Package
@@ -199,16 +200,64 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # makepkg needs an Arch system. The -bin package repackages the archives the
-  # job above made; the source one is built to prove its PKGBUILD, and only
-  # that PKGBUILD ships.
+  # makepkg needs an Arch system. The source package is built to prove its
+  # PKGBUILD, and only that PKGBUILD ships. It compiles remuda itself, so it
+  # waits for nothing.
+  arch-source:
+    runs-on: ubuntu-latest
+    container: archlinux:base-20261220.0.641360@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334
+    steps:
+      - name: Tools
+        # The keyring first: the pinned image may predate a packager's key.
+        run: |
+          pacman -Sy --noconfirm --needed archlinux-keyring
+          pacman -Su --noconfirm --needed base-devel pacman-contrib cargo git nodejs pnpm
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+
+      - name: The tag
+        run: |
+          if [[ $PUBLISH == true ]]; then
+            echo "REF_NAME=${REF#refs/tags/}" >>"$GITHUB_ENV"
+          else
+            echo "REF_NAME=v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)" >>"$GITHUB_ENV"
+          fi
+
+      - name: Build the package
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          version="${REF_NAME#v}"
+          git config --global --add safe.directory "$PWD"
+          if [[ $PUBLISH == true ]]; then
+            curl -fsSL "https://github.com/$REPOSITORY/archive/refs/tags/$REF_NAME.tar.gz" -o source.tar.gz
+          else
+            git archive --prefix="remuda-$version/" HEAD -o source.tar.gz
+          fi
+          useradd -m builder
+          chown -R builder .
+          su builder -c "scripts/arch.sh source $version dist source.tar.gz"
+          tar -cf pkgbuild-source.tar -C dist/arch remuda
+
+      - name: Upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pkgbuild-source
+          path: pkgbuild-source.tar
+          if-no-files-found: error
+
+  # The -bin package repackages the archives the assets job made.
   arch:
-    needs: assets
+    needs: [assets, arch-source]
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed base-devel pacman-contrib cargo git nodejs pnpm
+        run: pacman -Syu --noconfirm --needed base-devel pacman-contrib git
 
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -230,22 +279,19 @@ jobs:
           name: dist-assets
           path: dist
 
+      - name: The source package's PKGBUILD
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: pkgbuild-source
+
       - name: Build the packages
-        env:
-          REPOSITORY: ${{ github.repository }}
         run: |
           version="${REF_NAME#v}"
           safe="${REF_NAME//[^A-Za-z0-9._-]/_}"
-          git config --global --add safe.directory "$PWD"
-          if [[ $PUBLISH == true ]]; then
-            curl -fsSL "https://github.com/$REPOSITORY/archive/refs/tags/$REF_NAME.tar.gz" -o source.tar.gz
-          else
-            git archive --prefix="remuda-$version/" HEAD -o source.tar.gz
-          fi
           useradd -m builder
           chown -R builder .
           su builder -c "scripts/arch.sh bin $version dist"
-          su builder -c "scripts/arch.sh source $version dist source.tar.gz"
+          tar -xf pkgbuild-source.tar -C dist/arch
           mkdir -p out
           cp dist/remuda-bin-*.pkg.tar.zst out/
           tar -czf "out/remuda-$safe-pkgbuild.tar.gz" -C dist/arch .
