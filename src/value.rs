@@ -1952,6 +1952,63 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_week_keeps_its_spend_when_the_deadline_passes() {
+        let dir = tempfile::tempdir().unwrap();
+        let snapshot = dir.path().join("tokengauge-usage.json");
+        let path = history_paths(&snapshot)[0].clone();
+        let at = MON + DAY;
+        let due = MON + 7 * DAY;
+        let mut week = closed("work", "secondary", WEEK_MINUTES, MON, 60);
+        week["provider"] = json!("claude");
+        week["accountDigest"] = json!("d-work");
+        let mut rows = hourly(&[(at - HOUR, Some("d-work"), 18.0), (at, Some("d-work"), 6.0)]);
+        for r in &mut rows.rows {
+            r.provider = "claude".into();
+        }
+        let write = |written, trails: Value| {
+            std::fs::write(&path, json!({"closed":[week],"trails":trails}).to_string()).unwrap();
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(written as u64);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        };
+        let read = |now| {
+            let got = super::weeks(
+                &history(&snapshot).unwrap(),
+                &[],
+                &rows,
+                &HashMap::new(),
+                &known(),
+                &TimeZone::UTC,
+                now,
+            );
+            assert_eq!(got.len(), 1);
+            let w = &got[0];
+            (w.open, w.ends_at, w.used, w.usd)
+        };
+        let stale = json!({"provider":"claude","credential":"work","accountDigest":"d-work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"resetsAt":iso(due),
+            "samples":[[at-HOUR,50]]});
+        for trails in [json!([]), json!([stale])] {
+            write(at + HOUR, trails);
+            for now in [due - 1, due, due + DAY] {
+                assert_eq!(read(now), (false, at, 60, 18.0));
+            }
+        }
+        let current = json!({"provider":"claude","credential":"work","accountDigest":"d-work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"resetsAt":iso(due),
+            "samples":[[at+HOUR,65]]});
+        write(at + 2 * HOUR, json!([current]));
+        assert_eq!(read(due - 1), (true, due - 1, 65, 24.0));
+        assert_eq!(read(due + DAY), (false, due, 65, 24.0));
+        write(due, json!([]));
+        assert_eq!(read(due + DAY), (false, due, 60, 24.0));
+    }
+
+    #[test]
     fn the_fleets_view_is_read_first_and_this_machines_history_without_it() {
         let dir = tempfile::tempdir().unwrap();
         let snapshot = dir.path().join("tokengauge-usage.json");
