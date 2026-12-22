@@ -36,6 +36,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # Third-party crates only: the workspace's own are always compiled from
+      # the checkout. Only master writes it, so no pull request can plant one.
+      - name: Compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          cache-bin: false
+
       - name: Standalone credential manager without the page or proxy
         if: matrix.arch == 'x86_64'
         run: cargo test --locked -p remuda-core
@@ -133,11 +141,9 @@ jobs:
       - uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad
         with:
           tool: cargo-llvm-cov@0.9.1
-      - name: Cache Cargo dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-coverage-${{ hashFiles('Cargo.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          cache-bin: false
       - run: .repo/coverage
