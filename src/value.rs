@@ -98,7 +98,7 @@ fn ms(v: Option<&Value>) -> Option<i64> {
     Some(v?.as_str()?.parse::<Timestamp>().ok()?.as_millisecond())
 }
 
-fn spans(history: &Value, now: i64) -> Vec<Span> {
+fn spans(history: &History, now: i64) -> Vec<Span> {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     let weekly = |v: &Value| {
         v.get("windowMinutes").and_then(Value::as_u64) == Some(WEEK_MINUTES)
@@ -109,6 +109,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
     };
     let list = |k: &str| {
         history
+            .data
             .get(k)
             .and_then(Value::as_array)
             .into_iter()
@@ -158,7 +159,12 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
             continue;
         };
         let samples = samples(t).unwrap_or_default();
-        if resets <= now {
+        let as_of = if provider == "claude" {
+            history.written_at.unwrap_or(now).min(now)
+        } else {
+            now
+        };
+        if resets <= as_of {
             continue;
         }
         let due = resets - WEEK_MINUTES as i64 * 60_000;
@@ -499,7 +505,7 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
 /// `digests` gives its provider and name: a name the store reused for another
 /// account names the stored one.
 pub fn weeks(
-    history: &Value,
+    history: &History,
     events: &[Event],
     export: &UsageExport,
     digests: &HashMap<(String, String), String>,
@@ -574,9 +580,15 @@ pub fn weeks(
             .filter(|n| s.same_meter(n))
             .map(|n| n.opened);
         let ends = if s.open {
-            now
-        } else if s.provider == "claude" && next.is_none() && s.resets > now {
-            s.seen.unwrap_or(now).clamp(s.opened.min(now), now)
+            now.min(s.resets)
+        } else if s.provider == "claude"
+            && next.is_none()
+            && let Some((last, written)) = s.seen.zip(history.written_at)
+            && s.opened <= last
+            && last <= written
+            && written < s.resets
+        {
+            last
         } else {
             next.map_or(s.resets, |n| n.min(s.resets))
         };
@@ -649,7 +661,7 @@ pub fn weeks(
             account: s.digest.clone(),
             opened_at: s.opened,
             ends_at: ends,
-            open: s.open,
+            open: s.open && s.resets > now,
             fable,
             baseline: baseline.map(|(_, n)| n),
             missing_baseline: s.carry && baseline.is_none(),
@@ -677,20 +689,32 @@ pub fn history_paths(snapshot: &Path) -> [std::path::PathBuf; 2] {
     ]
 }
 
-/// TokenGauge's window history, beside its snapshot: `Null` when there is
-/// none yet, an error when it is there and cannot be read.
-pub fn history(snapshot: &Path) -> anyhow::Result<Value> {
+#[derive(Debug, Default)]
+pub struct History {
+    data: Value,
+    written_at: Option<i64>,
+}
+
+pub fn history(snapshot: &Path) -> anyhow::Result<History> {
     for path in history_paths(snapshot) {
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                return serde_json::from_str(&text)
-                    .map_err(|e| anyhow::anyhow!("{} does not parse: {e}", path.display()));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(anyhow::anyhow!("{} could not be read: {e}", path.display())),
-        }
+        };
+        let written_at = file
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| Timestamp::try_from(at).ok())
+            .map(|at| at.as_millisecond());
+        let text = std::io::read_to_string(file)
+            .map_err(|e| anyhow::anyhow!("{} could not be read: {e}", path.display()))?;
+        let data = serde_json::from_str(&text)
+            .map_err(|e| anyhow::anyhow!("{} does not parse: {e}", path.display()))?;
+        return Ok(History { data, written_at });
     }
-    Ok(Value::Null)
+    Ok(History::default())
 }
 
 #[cfg(test)]
@@ -703,6 +727,22 @@ mod tests {
     const HOUR: i64 = 3_600_000;
     // 2026-10-05T00:00:00Z, a Monday.
     const MON: i64 = 1_791_158_400_000;
+
+    fn weeks(
+        data: &Value,
+        events: &[Event],
+        export: &UsageExport,
+        digests: &HashMap<(String, String), String>,
+        known: &HashMap<String, String>,
+        tz: &TimeZone,
+        now: i64,
+    ) -> Vec<Week> {
+        let history = History {
+            data: data.clone(),
+            written_at: Some(now),
+        };
+        super::weeks(&history, events, export, digests, known, tz, now)
+    }
 
     fn iso(ms: i64) -> String {
         Timestamp::from_millisecond(ms).unwrap().to_string()
@@ -1919,16 +1959,16 @@ mod tests {
         let fleet = dir.path().join("tokengauge-window-fleet.json");
         std::fs::write(&own, r#"{"from": "own"}"#).unwrap();
         std::fs::write(&fleet, r#"{"from": "fleet"}"#).unwrap();
-        assert_eq!(history(&snapshot).unwrap()["from"], "fleet");
+        assert_eq!(history(&snapshot).unwrap().data["from"], "fleet");
         std::fs::remove_file(&fleet).unwrap();
-        assert_eq!(history(&snapshot).unwrap()["from"], "own");
+        assert_eq!(history(&snapshot).unwrap().data["from"], "own");
     }
 
     #[test]
     fn a_history_that_cannot_be_read_is_an_error_and_a_missing_one_is_none() {
         let dir = tempfile::tempdir().unwrap();
         let snapshot = dir.path().join("tokengauge-usage.json");
-        assert_eq!(history(&snapshot).unwrap(), Value::Null);
+        assert_eq!(history(&snapshot).unwrap().data, Value::Null);
         std::fs::write(dir.path().join("tokengauge-window-history.json"), "{nope").unwrap();
         assert!(
             history(&snapshot)
