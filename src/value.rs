@@ -302,8 +302,11 @@ impl Span {
         if next.seen > self.seen {
             self.seen = next.seen;
             self.used = next.used;
+            self.open = next.open;
+        } else if next.seen == self.seen {
+            self.used = self.used.max(next.used);
+            self.open &= next.open;
         }
-        self.open |= next.open;
         self.samples.append(&mut next.samples);
         self.samples
             .sort_unstable_by_key(|&(at, used)| (at, std::cmp::Reverse(used)));
@@ -312,12 +315,11 @@ impl Span {
     }
 
     fn trim_overlap(&mut self, next: &Self) {
-        if self.provider != "claude"
-            || self.open
-            || !self.same_meter(next)
-            || !self.same_deadline(next)
-            || self.seen.is_none_or(|last| last <= next.opened)
-        {
+        if self.provider != "claude" || !self.same_meter(next) || self.opened >= next.opened {
+            return;
+        }
+        self.open = false;
+        if !self.same_deadline(next) || self.seen.is_none_or(|last| last <= next.opened) {
             return;
         }
         // A peer may have kept polling the original week through a refill.
@@ -573,6 +575,8 @@ pub fn weeks(
             .map(|n| n.opened);
         let ends = if s.open {
             now
+        } else if s.provider == "claude" && next.is_none() && s.resets > now {
+            s.seen.unwrap_or(now).clamp(s.opened.min(now), now)
         } else {
             next.map_or(s.resets, |n| n.min(s.resets))
         };
