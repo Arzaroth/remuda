@@ -8,7 +8,9 @@
   weeks and delayed reset confirmations no longer create extra same-day
   rows, and readings after a refill no longer inflate the previous period.
   The weekly total and model intervals now agree on simultaneous readings,
-  and an older reading can no longer reopen a closed week.
+  and an older reading can no longer reopen a closed week. Passing the
+  scheduled deadline no longer adds spend to a week the same history
+  file had already recorded as closed.
 
 ## [0.50.2] - 2026-12-20
 

@@ -261,10 +261,15 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   login and meter when their deadlines differ by at most two seconds.
   The latest observation sets the usage and whether the week is open.
   At the same instant, the higher reading and evidence of closure win.
-  A later opening on that meter also closes the earlier period. A Claude
-  week already closed before its deadline with no successor on record
-  counts spend through its last reading. See the [regression tests and
-  rationale](../decisions/DEC-20261222-efe5f1-value-reading-ties.md).
+  A later opening on that meter also closes the earlier period. See the
+  [tie rules](../decisions/DEC-20261222-efe5f1-value-reading-ties.md).
+  When a Claude week has no successor and the history file was written
+  between its last reading and scheduled deadline, a closed record counts
+  spend through that reading even after the deadline passes. A trail still
+  open in the file counts through now or its deadline, whichever comes
+  first. Without evidence of early closure, including when a later rewrite
+  loses that timing evidence, the scheduled end stands. See the [closure
+  rules](../decisions/DEC-20261222-bb6772-value-early-closure.md).
   Where one machine missed an in-place refill, readings from the next
   period cannot set the previous period's final percentage.
   For a confirmed reset from the page, Value uses the time in the local
