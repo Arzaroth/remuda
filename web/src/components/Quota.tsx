@@ -4,7 +4,7 @@ import { DAY, HOUR } from '../format';
 import { now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, knownFrom, logins, pick, project, rateAt, recorded, remaining, shares, usual, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, knownFrom, logins, offerAt, pick, project, rateAt, recorded, remaining, shares, steady, usual, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Usage';
@@ -248,18 +248,19 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
   const isUsual = () => props.prefs.pace === 'usual';
   const hours = () => (props.prefs.pace === 'usual' ? RECENT : props.prefs.pace);
   const spent = () => burn(ls(), t(), hours());
-  const week = createMemo(() => usual(ls(), t()));
+  const offers = () => store.s?.shown?.[props.id]?.offers ?? [];
+  const week = createMemo(() => usual(ls(), t(), offers()));
   const horizon = () => Math.max(to(), t() + 7 * DAY);
   const pace = createMemo(() => {
     const f = props.prefs.future;
-    if (!isUsual()) return spent() === null ? null : spent()! * f;
+    if (!isUsual()) return spent() === null ? null : steady(spent()! * f, t(), offers());
     const w = week();
     if (!w) return null;
-    const at = rateAt(w.slots);
+    const at = rateAt(w.slots, offers());
     return (time: number) => at(time) * f;
   });
   const ahead = createMemo(() => project(ls(), t(), pace() ?? 0, horizon()));
-  const alt = createMemo(() => (isUsual() && spent() !== null ? project(ls(), t(), spent()! * props.prefs.future, horizon()).points : []));
+  const alt = createMemo(() => (isUsual() && spent() !== null ? project(ls(), t(), steady(spent()! * props.prefs.future, t(), offers()), horizon()).points : []));
   const paceAt = (time: number) => {
     const p = pace();
     return p === null ? 0 : typeof p === 'number' ? p : p(time);
@@ -287,7 +288,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
   });
   const next = () => ahead().refills.find((r) => r.at > t());
   const each = createMemo(() => {
-    const all = shares(ls(), t(), hours(), isUsual() ? week() : null);
+    const all = shares(ls(), t(), hours(), isUsual() ? week() : null, offers());
     return isUsual() && !week() ? all.map((s) => ({ ...s, own: null, pooled: null, empty: null })) : all;
   });
   const noPace = () => (isUsual() ? 'under a day on record' : 'no burn yet');
@@ -337,7 +338,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
             value={week() ? pct(week()!.week) : '-'}
             note={
               week()
-                ? `needed, of ${pct(cap())}, from ${days(week()!.days)}${week()!.unseen.length ? `, without ${week()!.unseen.join(', ')}` : ''}`
+                ? `needed, of ${pct(cap())}${offerAt(offers(), t()) === 1 ? '' : ' outside the offer'}, from ${days(week()!.days)}${week()!.unseen.length ? `, without ${week()!.unseen.join(', ')}` : ''}`
                 : 'under a day on record'
             }
           />

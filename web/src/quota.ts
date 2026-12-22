@@ -1,5 +1,5 @@
 import { HOUR, MIN } from './format';
-import type { Combined } from './types';
+import type { Combined, Offer } from './types';
 
 export type Login = {
   name: string;
@@ -43,6 +43,13 @@ export const capacity = (ls: Login[]) => ls.reduce((a, l) => a + l.weight * 100,
 export const remaining = (ls: Login[]) => ls.reduce((a, l) => a + l.weight * (100 - l.used), 0);
 
 export const knownFrom = (ls: Login[]) => Math.max(...ls.map((l) => l.samples[0][0]));
+
+export const offerAt = (offers: Offer[], t: number) => offers.find((o) => o.from <= t && t < o.until)?.rate ?? 1;
+
+// The time from a to b, the stretches inside an offer weighed by its rate:
+// what steady work moves the percent in proportion to.
+const metered = (offers: Offer[], a: number, b: number) =>
+  offers.reduce((left, o) => left - Math.max(0, Math.min(b, o.until) - Math.max(a, o.from)) * (1 - o.rate), b - a);
 
 function usedAt(l: Login, t: number): number {
   let [was, used] = l.samples[0];
@@ -107,12 +114,19 @@ export type Share = {
   empty: number | null;
 };
 
-export function shares(ls: Login[], at: number, hours: number, week: Usual | null = null): Share[] {
+export function shares(ls: Login[], at: number, hours: number, week: Usual | null = null, offers: Offer[] = []): Share[] {
   const from = since(ls, at, hours);
   return ls.map((l, i) => {
     const slots = week?.own[i] ?? null;
-    const own = week ? (slots ? slots.reduce((a, v) => a + v, 0) / slots.length : null) : from === null ? null : rise(l, from, at) / ((at - from) / HOUR);
-    const dry = slots ? emptyBy(l, at, rateAt(slots)) : own ? at + ((100 - l.used) / own) * HOUR : null;
+    const own = week ? (slots ? (slots.reduce((a, v) => a + v, 0) / slots.length) * offerAt(offers, at) : null) : from === null ? null : rise(l, from, at) / ((at - from) / HOUR);
+    const flat = own ? steady(own, at, offers) : null;
+    const dry = slots
+      ? emptyBy(l, at, rateAt(slots, offers))
+      : typeof flat === 'function'
+        ? emptyBy(l, at, flat)
+        : flat
+          ? at + ((100 - l.used) / flat) * HOUR
+          : null;
     return {
       name: l.name,
       weight: l.weight,
@@ -133,6 +147,12 @@ export type Projection = {
 };
 
 export type Rate = number | ((t: number) => number);
+
+// A burn measured at `at` and kept up: the same work, at each hour's rate.
+export function steady(rate: number, at: number, offers: Offer[]): Rate {
+  if (!offers.some((o) => o.until > at)) return rate;
+  return (t) => (rate / offerAt(offers, at)) * offerAt(offers, t);
+}
 
 export function project(ls: Login[], now: number, pace: Rate, until: number): Projection {
   const rateOf = typeof pace === 'number' ? () => pace : pace;
@@ -193,11 +213,13 @@ const slotOf = (t: number) => {
   return d.getDay() * 24 + d.getHours();
 };
 
-export const rateAt = (slots: number[]) => (t: number) => slots[slotOf(t)];
+export const rateAt = (slots: number[], offers: Offer[] = []) => (t: number) => slots[slotOf(t)] * offerAt(offers, t);
 
 type Hourly = { rise: Map<number, number>; seen: Set<number>; full: Set<number> };
 
-function hourly(l: Login): Hourly {
+// What each hour on record spent, at the usual rate: a rise seen during an
+// offer counts for what the same work moves the percent by outside it.
+function hourly(l: Login, offers: Offer[]): Hourly {
   const out: Hourly = { rise: new Map(), seen: new Set(), full: new Set() };
   const lastSeen = Math.max(-Infinity, ...l.past.map((i) => i.samples.at(-1)?.[0] ?? -Infinity));
   const opened = l.resetsAt !== null && l.length ? Math.max(l.resetsAt - l.length, lastSeen) : null;
@@ -213,7 +235,7 @@ function hourly(l: Login): Hourly {
       if (was >= FULL) for (let k = hourFrom(a); hourAfter(k) <= b; k = hourAfter(k)) out.full.add(k);
       if (now <= was) continue;
       for (let k = hourOf(a); k < b; k = hourAfter(k)) {
-        const part = (Math.min(b, hourAfter(k)) - Math.max(a, k)) / (b - a);
+        const part = (Math.min(b, hourAfter(k)) - Math.max(a, k)) / metered(offers, a, b);
         out.rise.set(k, (out.rise.get(k) ?? 0) + (now - was) * part);
       }
     }
@@ -244,9 +266,9 @@ function average(hours: Iterable<number>, before: number, value: (k: number) => 
 
 export type Usual = { slots: number[]; days: number; week: number; own: (number[] | null)[]; unseen: string[] };
 
-export function usual(ls: Login[], now: number): Usual | null {
+export function usual(ls: Login[], now: number, offers: Offer[] = []): Usual | null {
   if (!ls.length) return null;
-  const hs = ls.map(hourly);
+  const hs = ls.map((l) => hourly(l, offers));
   const before = hourOf(now);
   const known = hs.filter((h) => h.seen.size);
   if (!known.length) return null;

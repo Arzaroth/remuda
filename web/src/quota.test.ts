@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HOUR, MIN } from './format';
-import { burn, capacity, hourAfter, knownFrom, logins, pick, project, rateAt, recorded, remaining, shares, usual, type Login, type Point } from './quota';
+import { burn, capacity, hourAfter, knownFrom, logins, pick, project, rateAt, recorded, remaining, shares, steady, usual, type Login, type Point } from './quota';
 import type { Combined, Window } from './types';
 
 const NOW = Date.UTC(2026, 10, 4, 12);
@@ -238,6 +238,31 @@ describe('usual', () => {
     expect(rateAt(u.slots)(at(1, 10))).toBeCloseTo(3);
     expect(rateAt(u.slots)(at(1, 15))).toBeCloseTo(0);
     expect(rateAt(u.slots)(at(1, 3))).toBeCloseTo(0);
+  });
+
+  it('learns the same week when an offer halved what part of it cost', () => {
+    const offer = { from: at(-4, 0), until: at(7, 0), rate: 0.5 };
+    let paid = 0;
+    let was = 0;
+    const halved = mornings(-7, 0).map(([t, used]): Point => {
+      paid += (used - was) * (t > offer.from ? 0.5 : 1);
+      was = used;
+      return [t, paid];
+    });
+    const usualWeek = usual([week('max', 0, mornings(-7, 0))], MID)!;
+    const u = usual([week('max', 0, halved)], MID, [offer])!;
+    u.slots.forEach((v, i) => expect(v).toBeCloseTo(usualWeek.slots[i]));
+    expect(usual([week('max', 0, halved)], MID)!.week).toBeLessThan(u.week);
+    expect(rateAt(u.slots, [offer])(at(1, 10))).toBeCloseTo(1.5);
+    expect(rateAt(u.slots, [offer])(at(8, 10))).toBeCloseTo(3);
+  });
+
+  it('spends a kept up burn at the full rate once an offer ends', () => {
+    const offer = { from: NOW - 24 * HOUR, until: NOW + 10 * HOUR, rate: 0.5 };
+    const ls = [login('max', 70, 3 * 24 * HOUR, [[NOW - HOUR, 69]])];
+    expect(project(ls, NOW, steady(1, NOW, [offer]), NOW + 48 * HOUR).poolEmpty).toBeCloseTo(NOW + 20 * HOUR);
+    expect(shares(ls, NOW, 1, null, [offer])[0].empty).toBeCloseTo(NOW + 20 * HOUR);
+    expect(steady(1, NOW, [{ ...offer, until: NOW }])).toBe(1);
   });
 
   it('weighs each login and counts only the hours every login is on record', () => {

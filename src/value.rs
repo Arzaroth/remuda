@@ -37,7 +37,8 @@ const HOUR_MS: i64 = 3_600_000;
 const WEEK_MINUTES: u64 = 10_080;
 const FABLE: &str = "claude-weekly-scoped-fable";
 /// A dated offer during which Claude counts usage at another rate.
-struct Offer {
+#[derive(Serialize)]
+pub struct Offer {
     from: i64,
     until: i64,
     rate: f64,
@@ -50,6 +51,11 @@ const OFFERS: [Offer; 1] = [Offer {
     until: 1_799_020_800_000,
     rate: 0.5,
 }];
+
+/// The offers that change how fast `provider`'s windows fill.
+pub fn offers(provider: &str) -> &'static [Offer] {
+    if provider == "claude" { &OFFERS } else { &[] }
+}
 
 /// The most points the meter may move between the readings either side of a
 /// cut: past it, how many fell on which side is a guess.
