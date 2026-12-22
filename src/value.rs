@@ -481,9 +481,10 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
     }
 }
 
-/// Where the meter stood at `at`, from the readings either side of it. `None`
-/// when they are missing or too far apart to say.
-fn level_at(s: &Span, at: i64, offer: &Offer) -> Option<u64> {
+/// Where the meter stood at `at`, and whether that is a reading rather than an
+/// estimate from the ones either side. `None` when they are missing or too far
+/// apart to say.
+fn level_at(s: &Span, at: i64, offer: &Offer) -> Option<(u64, bool)> {
     let origin = (s.opened, s.level.unwrap_or(0));
     let known = (!s.carry || s.level.is_some()).then_some(origin);
     let (t0, u0) = s
@@ -493,6 +494,9 @@ fn level_at(s: &Span, at: i64, offer: &Offer) -> Option<u64> {
         .take_while(|(t, _)| *t <= at)
         .last()
         .or(known)?;
+    if t0 == at {
+        return Some((u0, true));
+    }
     let &(t1, u1) = s.samples.iter().find(|(t, _)| *t > at)?;
     let rise = u1.checked_sub(u0).filter(|n| *n <= CUT_POINTS)?;
     let (before, after) = ((at - t0) as f64, (t1 - at) as f64);
@@ -501,7 +505,8 @@ fn level_at(s: &Span, at: i64, offer: &Offer) -> Option<u64> {
     } else {
         (before * offer.rate, after)
     };
-    Some(u0 + (rise as f64 * before / (before + after)).round() as u64)
+    let level = u0 + (rise as f64 * before / (before + after)).round() as u64;
+    Some((level, rise == 0))
 }
 
 /// Cuts Claude's weeks where an offer began or ended.
@@ -517,9 +522,17 @@ fn apply_offers(spans: &mut Vec<Span>, now: i64) {
                     .map_or(s.resets, |n| n.opened.min(s.resets))
                     .min(now);
                 if s.provider == "claude" && s.opened < at && at < end {
-                    if let Some(level) = level_at(s, at, offer).filter(|_| !s.mixed) {
+                    if let Some((level, read)) = level_at(s, at, offer).filter(|_| !s.mixed) {
                         let mut new = spans[i].split_at(at, Some(level), false);
                         new.level = Some(level);
+                        // The hours either side of the cut both end on a
+                        // reading there, and only on a reading.
+                        if read {
+                            spans[i].samples.push((at, level));
+                            if new.samples.first().is_none_or(|(t, _)| *t > at) {
+                                new.samples.insert(0, (at, level));
+                            }
+                        }
                         (spans[i].part, new.part) = (true, true);
                         spans.insert(i + 1, new);
                         i += 1;
@@ -1386,6 +1399,7 @@ mod tests {
         let samples: Vec<_> = samples.iter().map(|(h, n)| (at + h * HOUR, *n)).collect();
         let used = samples.last().map_or(40, |s| s.1);
         let window = json!({"provider": provider, "credential": "work", "window": "secondary",
+            "accountDigest": "d-work",
             "windowMinutes": WEEK_MINUTES, "openedAt": iso(opened), "resetsAt": iso(opened + 7 * DAY),
             "seenAt": iso(at + DAY), "used": used, "samples": samples});
         let history = json!({if open { "trails" } else { "closed" }: [window]});
@@ -1456,6 +1470,47 @@ mod tests {
             assert_eq!(week.usd_per_percent, None);
             assert!(close(week.usd, 48.0));
         }
+    }
+
+    #[test]
+    fn a_reading_at_the_cut_needs_none_near_it() {
+        let [offer] = &OFFERS;
+        for (samples, used) in [(&[(0, 24), (1, 30)][..], (24, 6)), (&[(0, 24)], (24, 0))] {
+            let weeks = across("claude", offer.from, samples, true);
+            assert_eq!((weeks[0].used, weeks[1].used), used);
+        }
+    }
+
+    #[test]
+    fn the_hours_beside_a_cut_keep_their_intervals_when_the_level_was_read() {
+        let [offer] = &OFFERS;
+        let hours = |samples: &[(i64, u64)]| {
+            across("claude", offer.from, samples, true)
+                .iter()
+                .map(|w| {
+                    w.intervals
+                        .iter()
+                        .map(|i| {
+                            (
+                                (i.from - offer.from) / HOUR,
+                                (i.until - offer.from) / HOUR,
+                                i.used,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            hours(&[(-1, 20), (0, 24), (1, 25)]),
+            [vec![(-1, 0, 4)], vec![(0, 1, 1)]]
+        );
+        assert_eq!(
+            hours(&[(-1, 24), (1, 24)]),
+            [vec![(-1, 0, 0)], vec![(0, 1, 0)]]
+        );
+        // An estimated level bounds no interval.
+        assert_eq!(hours(&[(-1, 24), (1, 26)]), [vec![], vec![]]);
     }
 
     #[test]
