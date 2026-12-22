@@ -40,10 +40,12 @@ own logins.
   and fixed timestamps for evidence boundaries. With debug assertions,
   `test-support` and the mock OpenAI endpoint, `REMUDA_TEST_PROC` supplies
   a synthetic process list so a real session cannot affect the tests.
-- **Offline is a bound port nobody listens on** (`ops::testing::OFFLINE`):
-  bound once and kept for the whole run without listening, so connecting is
-  refused at once and no other test's server can be given the port. It serves
-  the paths that must behave when a confirmation fails.
+- **Offline is a port nobody listens on** (`ops::testing::OFFLINE`), so
+  connecting is refused at once, and one no other test's server can be given.
+  On Linux it is bound once and kept for the whole run without listening.
+  macOS drops a connection to such a port and each request would wait out its
+  30 second limit, so there it is port 1, which the system never hands out. It
+  serves the paths that must behave when a confirmation fails.
 - **`ops::testing`** holds the shared fixtures: an `Env` with a temp store and a
   `Claude` pointed at it, `oauth(...)`, `account(...)`, `stored(...)`,
   `sign_in(...)`, and a profile body.

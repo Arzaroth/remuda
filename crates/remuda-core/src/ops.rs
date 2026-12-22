@@ -788,9 +788,14 @@ pub mod testing {
     pub const HOUR: i64 = 3_600_000;
     /// A loopback port nothing listens on: bound for the whole run without
     /// listening, so connecting is refused at once and no other test's server
-    /// can be given it.
+    /// can be given it. macOS drops a connection to such a port instead, and
+    /// the client waits out its timeout, so there it is port 1: never handed
+    /// out by the system, and only root can bind it.
     pub static OFFLINE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         use socket2::{Domain, Socket, Type};
+        if cfg!(target_os = "macos") {
+            return "http://127.0.0.1:1".into();
+        }
         let socket = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
         socket
             .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into())
@@ -893,6 +898,14 @@ mod tests {
     fn offline_keeps_its_port_for_the_whole_run() {
         let addr = OFFLINE.trim_start_matches("http://");
         assert!(std::net::TcpListener::bind(addr).is_err());
+    }
+
+    #[test]
+    fn offline_refuses_a_connection_without_waiting() {
+        let addr = OFFLINE.trim_start_matches("http://").parse().unwrap();
+        let err = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(5))
+            .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::ConnectionRefused);
     }
 
     fn confirming(uuid: &str) -> mockito::ServerGuard {
