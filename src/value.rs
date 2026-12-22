@@ -1322,6 +1322,72 @@ mod tests {
     }
 
     #[test]
+    fn fleet_simultaneous_readings_agree_with_the_last_interval() {
+        let week = |used| {
+            json!({"provider":"claude","credential":"work","accountDigest":"d-work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(MON+HOUR),"used":used,
+            "samples":[[MON,0],[MON+HOUR,used]]})
+        };
+        let mut rows = hourly(&[(MON, Some("d-work"), 40.0)]);
+        rows.rows[0].provider = "claude".into();
+        for pair in [[week(10), week(20)], [week(20), week(10)]] {
+            let got = claude_weeks(&json!({"closed":pair}), &[], &rows);
+            assert_eq!(got.len(), 1);
+            let w = &got[0];
+            assert_eq!(
+                (w.used, w.intervals[0].used, w.usd_per_percent),
+                (20, 20, Some(2.0))
+            );
+        }
+    }
+
+    #[test]
+    fn fleet_stale_trail_cannot_reopen_a_closed_week_or_repeat_refill_spend() {
+        let at = MON + DAY;
+        let old = json!({"provider":"claude","credential":"work","accountDigest":"d-work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(at),"used":60,"samples":[[at,60]]});
+        let trail = |seen, used| {
+            json!({"provider":"claude","credential":"work","accountDigest":"d-work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"resetsAt":iso(MON+7*DAY+125),
+            "samples":[[seen,used]]})
+        };
+        let mut rows = hourly(&[(at - HOUR, Some("d-work"), 18.0), (at, Some("d-work"), 6.0)]);
+        for r in &mut rows.rows {
+            r.provider = "claude".into();
+        }
+        for seen in [at - HOUR, at] {
+            let h = json!({"closed":[old],"trails":[trail(seen,50)]});
+            let got = claude_weeks(&h, &[], &rows);
+            assert_eq!(
+                (got[0].open, got[0].ends_at, got[0].used, got[0].usd),
+                (false, at, 60, 18.0)
+            );
+        }
+
+        let h = json!({"closed":[old],"trails":[trail(at+HOUR,65)]});
+        let got = claude_weeks(&h, &[], &rows);
+        assert_eq!((got[0].open, got[0].used, got[0].usd), (true, 65, 24.0));
+
+        let h = json!({"trails":[trail(at,60),trail(at+HOUR,65)]});
+        let got = claude_weeks(&h, &[], &rows);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].open, got[0].used, got[0].usd), (true, 65, 24.0));
+
+        let mut refill = trail(at + HOUR / 2, 5);
+        refill["openedAt"] = json!(iso(at));
+        let h = json!({"closed":[old],"trails":[trail(at+HOUR,65),refill]});
+        let got = claude_weeks(&h, &[], &rows);
+        assert_eq!(got.len(), 2);
+        assert_eq!(
+            (got[1].open, got[1].ends_at, got[1].used, got[1].usd),
+            (false, at, 60, 18.0)
+        );
+        assert_eq!((got[0].open, got[0].used, got[0].usd), (true, 5, 6.0));
+    }
+
+    #[test]
     fn fleet_readings_after_a_refill_do_not_replace_the_pre_reset_meter() {
         let at = MON + DAY;
         let seen = at - 120_000;
