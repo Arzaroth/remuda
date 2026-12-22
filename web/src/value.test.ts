@@ -25,7 +25,7 @@ describe('weeks an offer touched', () => {
   it('leaves them out of the comparison and the measured rate', () => {
     expect(rate([week(0), week(1, offer)])).toBe(1);
     expect(rate([week(0, { mixed: true })])).toBeNull();
-    expect(change([week(0), week(1), week(2, offer)])).toBe(1);
+    expect(change([week(0), week(1, { usdPerPercent: 2 }), week(2, offer)])).toBeNull();
     expect(change([week(0), week(1, offer), week(2, { usdPerPercent: 1.5 })])).toBe(1.5);
   });
 
