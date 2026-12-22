@@ -259,6 +259,12 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   days, and the open week runs to now ("so far").
   Value merges duplicate full Claude weeks for the same known account,
   login and meter when their deadlines differ by at most two seconds.
+  The latest observation sets the usage and whether the week is open.
+  At the same instant, the higher reading and evidence of closure win.
+  A later opening on that meter also closes the earlier period. A Claude
+  week already closed before its deadline with no successor on record
+  counts spend through its last reading. See the [regression tests and
+  rationale](../decisions/DEC-20261222-efe5f1-value-reading-ties.md).
   Where one machine missed an in-place refill, readings from the next
   period cannot set the previous period's final percentage.
   For a confirmed reset from the page, Value uses the time in the local
