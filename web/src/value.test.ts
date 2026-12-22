@@ -19,6 +19,29 @@ const week = (n: number, over: Partial<Week> = {}): Week => ({
   ...over,
 });
 
+describe('weeks an offer touched', () => {
+  const offer = { offer: 0.5, usdPerPercent: 2, usd: 100 };
+
+  it('leaves them out of the comparison and the measured rate', () => {
+    expect(rate([week(0), week(1, offer)])).toBe(1);
+    expect(rate([week(0, { mixed: true })])).toBeNull();
+    expect(change([week(0), week(1), week(2, offer)])).toBe(1);
+    expect(change([week(0), week(1, offer), week(2, { usdPerPercent: 1.5 })])).toBe(1.5);
+  });
+
+  it('rates no model from them', () => {
+    const intervals = [6, 6].map((used, i) => ({ from: i, until: i + 1, used, usd: { opus: 20 } }));
+    expect(modelRates([week(0, { intervals })])).toHaveLength(1);
+    expect(modelRates([week(0, { intervals, offer: 0.5 })])).toEqual([]);
+  });
+
+  it('does not call a part one a reset cut short, and hides an unsplit one as incomplete', () => {
+    expect(cutShort(week(0, { endsAt: 2 * DAY }))).toBe(2);
+    expect(cutShort(week(0, { endsAt: 2 * DAY, part: true }))).toBeNull();
+    expect(kept(week(0, { mixed: true }), { ...FILTERS, incomplete: true }, 8 * DAY)).toBe(false);
+  });
+});
+
 describe('Claude model value', () => {
   const withSpend = (...rows: [number, Record<string, number>][]) => week(0, {
     provider: 'claude',

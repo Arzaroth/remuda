@@ -24,6 +24,9 @@ export type Week = {
   partial: boolean;
   unpriced: boolean;
   unattributedUnpriced?: boolean;
+  offer?: number;
+  part?: boolean;
+  mixed?: boolean;
   intervals?: Interval[];
 };
 
@@ -70,11 +73,15 @@ export function metered(w: Week): number | null {
   return typeof w.baseline === 'number' && w.baseline > 0 && typeof w.meter === 'number' ? w.meter : null;
 }
 
+// Whether a percent of the week bought what it usually does: an offer's own
+// weeks say nothing about a plan or a model outside it.
+export const usual = (w: Week) => w.offer == null && !w.mixed;
+
 // How the latest closed week's dollars per percent compare with the closed
 // weeks before it (four at most): 2 is twice as much, 0.5 half. Null without
 // two closed weeks with a whole, priced figure.
 export function change(weeks: Week[]): number | null {
-  const closed = weeks.filter((w) => !w.open && w.usdPerPercent != null && !w.partial && !w.unpriced);
+  const closed = weeks.filter((w) => usual(w) && !w.open && w.usdPerPercent != null && !w.partial && !w.unpriced);
   if (closed.length < 2) return null;
   const last = closed[closed.length - 1].usdPerPercent!;
   const before = closed.slice(-5, -1).map((w) => w.usdPerPercent!);
@@ -91,9 +98,10 @@ export function waiting(weeks: Week[], until: number | null | undefined, now: nu
   return until != null && weeks.some((w) => Math.min(w.endsAt, now) - until >= HOUR) ? until : null;
 }
 
-// The days a week ran when a reset closed it before its seventh.
+// The days a week ran when a reset closed it before its seventh. A part of
+// a week an offer cut is short without one.
 export function cutShort(w: Week): number | null {
-  if (w.open) return null;
+  if (w.open || w.part) return null;
   const days = (w.endsAt - w.openedAt) / DAY;
   return days < 7 - 1 / 24 ? days : null;
 }
@@ -106,7 +114,7 @@ export function changeText(ratio: number): string {
 
 export function rate(weeks: Week[], last = 4): number | null {
   const closed = weeks
-    .filter((w) => !mixed(w) && !w.open && !w.partial && !w.unpriced && w.used > 0 && !w.unattributedUnpriced && w.unattributedUsd <= w.usd / 100)
+    .filter((w) => usual(w) && !mixed(w) && !w.open && !w.partial && !w.unpriced && w.used > 0 && !w.unattributedUnpriced && w.unattributedUsd <= w.usd / 100)
     .slice(-last);
   const used = closed.reduce((a, w) => a + w.used, 0);
   return used > 0 ? closed.reduce((a, w) => a + w.usd, 0) / used : null;
@@ -197,7 +205,7 @@ function fit(weeks: Week[]): { rates: ModelRate[]; spare: number } {
 }
 
 export function modelRates(weeks: Week[]): ModelRate[] {
-  return fit(weeks).rates;
+  return fit(weeks.filter(usual)).rates;
 }
 
 export type Drift = { model: string; earlier: { week: Week; perDollar: number }; later: { week: Week; perDollar: number } };
@@ -211,7 +219,7 @@ const WIDE = 1.25;
 // and a model rated in one does not compare with a model rated in the other.
 // The widest such pair, or null.
 export function drift(weeks: Week[]): Drift | null {
-  const seen = weeks.flatMap((week) => {
+  const seen = weeks.filter(usual).flatMap((week) => {
     const { rates, spare } = fit([week]);
     if (spare < STEADY) return [];
     return rates.flatMap((r) => (r.perDollar != null && r.error != null ? [{ week, model: r.model, perDollar: r.perDollar, error: r.error }] : []));
@@ -303,7 +311,7 @@ export function kept(w: Week, f: Filters, now: number): boolean {
   if (w.used < f.minUsed) return false;
   if (f.unclaimed && w.unattributedUsd >= 0.01) return false;
   if (f.open && w.open) return false;
-  if (f.incomplete && (mixed(w) || w.partial || w.unpriced || w.missingBaseline)) return false;
+  if (f.incomplete && (w.mixed || mixed(w) || w.partial || w.unpriced || w.missingBaseline)) return false;
   if (f.idle && w.usd < 0.01) return false;
   if (f.cut && cutShort(w) != null) return false;
   return true;
