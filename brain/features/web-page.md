@@ -418,6 +418,15 @@ it gives back and whose it is, and the burn.
   daylight saving changes of an hour or half of one. Each login's own usual burn comes from every hour that login was on
   record, which can reach further back than the pool's, the ones it sat full
   left out. A window with no trail adds no hours, whatever its opening.
+- **A usage offer** (`OFFERS` in `src/value.rs`) changes how much percent the
+  same work costs. The server sends each provider's offers (`shown.offers`).
+  The usual week is learnt at the usual rate, a rise during an offer counting
+  for what it would have cost outside it, and every hour ahead spends at the
+  rate in force then (`rateAt`, `steady`). The Usual week figure is at the usual
+  rate, and says "outside the offer" while one runs. Every Claude login is taken
+  to have the offer: nothing reports it, so one left out is learnt at twice its
+  use for those days. A Last 1h, 3h or 6h burn measured across an end of the
+  offer mixes both rates until its hours have passed.
 - **Pace** picks what the projection spends: Usual week (the default) spends
   each coming hour what that hour of a usual week does, flat through the
   nights and days off; Last 1h, 3h or 6h spend that burn around the clock.

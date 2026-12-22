@@ -255,7 +255,9 @@ the last switch), `accounts` (what each stored login's card shows, by the
 lookup above, `{passive}` or `{missing}` when TokenGauge has nothing for it),
 `weighable`, and `weighted` and `absolute`: every window added up across the
 logins that report it, each with `title`, `weighted`, `used`, `of`, `pooled`,
-`parts` (`name`, `active`, `window`, `weight`), `widths` and `leftOut`. The sum
+`parts` (`name`, `active`, `window`, `weight`), `widths` and `leftOut`.
+`offers` lists the usage offers that change how fast the CLI's windows fill
+(`{from, until, rate}`, times in ms), empty for all but Claude. The sum
 is `inferfolio::plans`, the same code TokenGauge's ALL PLANS header runs, so the
 two cannot disagree. `App`
 takes both locations as `Places`, so tests point them at a temporary

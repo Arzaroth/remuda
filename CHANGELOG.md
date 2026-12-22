@@ -12,6 +12,13 @@
   of the comparison with the weeks before, the measured plan weight and the
   model rates.
 
+### Fixed
+
+- Quota's forecast allows for Claude's holiday offer. The usual week is learnt
+  as if use had counted at its usual rate, and the hours ahead spend at the
+  rate in force, so January is no longer projected from halved use. The Last
+  1h, 3h and 6h paces also speed up when the offer ends.
+
 ## [0.50.2] - 2026-12-20
 
 ### Fixed
