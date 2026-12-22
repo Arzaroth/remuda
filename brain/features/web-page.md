@@ -284,6 +284,16 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   it separately as `excludedUsd` (listed from a cent). Its Used is that
   change, with the meter's own last reading (`meter`) under it. Without a retained reading
   it shows no weekly rate. The history files themselves stay unchanged.
+  A Claude week is also cut where a usage offer began or ended (`OFFERS`,
+  `apply_offers`), since 1% buys more on one side than on the other. The meter
+  runs on across the cut, so the later part counts from the level it stood at,
+  with the spend from the cut on. `offer` is the rate in force and `part` marks
+  both sides. When the readings either side are missing or more than two points
+  apart, the week stays whole, is marked `mixed` and has no rate. TokenGauge
+  drops a closed week's samples after eight weeks, so its parts become one
+  `mixed` week then. Weeks and parts inside an offer, and `mixed` weeks, set no
+  comparison, plan weight or model rate. Nothing is rescaled, so an account the
+  offer left out still shows its true figures.
   Spend no record attributes is shown beside the week, a week
   with unpriced use of its login or from before the usage record starts is
   marked, and a week of a login neither the store nor the attribution ledger

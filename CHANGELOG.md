@@ -6,6 +6,11 @@
 
 - Usage → Value separates consecutive weeks by recorded plan. A week with
   a plan change shows spend and usage without a misleading rate.
+- Value splits a Claude week where the holiday offer began or ended
+  (December 21, 19:00 UTC to January 4, 00:00 UTC), since 1% buys about twice
+  as much during it. Each part has its own rate. The offer's parts are left out
+  of the comparison with the weeks before, the measured plan weight and the
+  model rates.
 
 ## [0.50.2] - 2026-12-20
 
