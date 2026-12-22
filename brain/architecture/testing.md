@@ -110,8 +110,12 @@ changes in a clean checkout with full history. If `origin/HEAD` is missing or po
 set `BASE_REF` to the remote-tracking ref for the PR target branch. For a PR
 that targets `master` on `origin`, run
 `BASE_REF=origin/master mise run gate`. First install the locked dependencies in `web/`. The gate builds the page, runs its tests and tests each library independently. Linux CI enforces at least 94% Rust line coverage across the workspace. Raise the floor toward 98% as coverage improves.
-The [coverage job](../../.github/workflows/ci.yml) reuses Cargo registry and Git
-downloads for the same OS, architecture and lockfile. It rebuilds the instrumented binaries.
+The [CI workflow](../../.github/workflows/ci.yml) reuses compiled third-party crates in
+its Rust jobs. Each job and platform has its own entry, keyed on the lockfile, the compiler
+and the build settings. Only runs on `master` store one, and Remuda's own crates are left
+out, so they are always compiled from the checkout. Without an entry a job compiles
+everything. CI also builds without incremental state and with line tables only, which
+a backtrace still turns into files and lines.
 
 The gate fails if the branch has no commits beyond the comparison base.
 It also fails if the branch exceeds a file limit in

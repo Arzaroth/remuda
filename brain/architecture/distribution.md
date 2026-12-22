@@ -29,10 +29,10 @@ The tag starts `.github/workflows/release.yml`, in jobs:
    x86_64 binary since they do not depend on the architecture) and the
    licences. `scripts/package.sh` then turns each archive into a `.deb` and
    an `.rpm` (nfpm, `packaging/nfpm.yaml`).
-3. **arch** (in an `archlinux` container): `scripts/arch.sh` builds
-   `remuda-bin` for both architectures from the archives, and builds the
-   source `remuda` PKGBUILD from the tag's GitHub tarball (a `git archive` on
-   a pull request) to prove it. Only `remuda-bin`'s packages ship, with both
+3. **arch-source** and **arch** (in `archlinux` containers): `scripts/arch.sh`
+   builds the source `remuda` PKGBUILD from the tag's GitHub tarball (a
+   `git archive` on a pull request) to prove it, starting with job 1, then
+   `remuda-bin` for both architectures from the archives. Only `remuda-bin`'s packages ship, with both
    rendered PKGBUILDs and `.SRCINFO`s in `remuda-vX.Y.Z-pkgbuild.tar.gz`.
 4. **checksums**: signs, then writes `SHA256SUMS` over every asset (see
    [Signing](#signing)).
@@ -178,7 +178,8 @@ release that carries it: updating from 0.5.0 only restarts
 ## CI
 
 `.github/workflows/ci.yml` on pull requests and pushes to `master`: fmt, clippy
-`-D warnings`, tests on both architectures, and shellcheck on `install.sh`,
+`-D warnings`, tests on both architectures (see [Testing](testing.md#branch-checks)
+for what it reuses between runs), and shellcheck on `install.sh`,
 `release.sh`, `package.sh`, `arch.sh` and `check-package.sh`.
 
 ## Sources
