@@ -12,6 +12,12 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Every run starts from a fresh checkout, so incremental state is written and
+# never read. Line tables keep file and line in a backtrace.
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   binary:
     strategy:
