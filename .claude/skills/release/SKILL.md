@@ -1,34 +1,42 @@
 ---
 name: release
-description: Cut a remuda release, the whole shebang - docs sweep (CHANGELOG, README, brain, the TokenGauge store contract), then scripts/release.sh (changelog promotion, version bump, gate, commit, annotated tag, push), then watch the Release workflow until the GitHub release has both archives and the installer can fetch it. Use when the user says "cut a release", "release", "tag vX.Y.Z", or "the whole release shebang".
+description: Cut a remuda release, the whole shebang - docs sweep (CHANGELOG, README, brain, the TokenGauge store contract), then a version PR and a tag on its integrated commit, then watch the Release workflow until the GitHub release has both archives and the installer can fetch it. Use when the user says "cut a release", "release", "tag vX.Y.Z", or "the whole release shebang".
 ---
 
 # Release shebang
 
-Everything between "the code is on master" and "users can install it". The
-mechanics live in `scripts/release.sh`; the value of this skill is the docs
-sweep before it and the verification after it. Pushing the tag is what builds
-and publishes the release, so there is no undo once step 3 runs: a bad tag means
-a new patch release.
+The release tag starts publication. Verify the integrated commit first.
 
 ## 1. Pre-flight
 
-- On `master`, working tree clean, level with `origin/master` (the script refuses
-  otherwise). Stash unrelated dirty files and restore them afterwards.
+- Use a clean Worktrunk release branch based on the latest `origin/master`.
 - Anything still on a feature branch is not in this release: finish it first
   (the **babysit-pr** skill) or leave it out on purpose.
-- Last version: `git describe --tags --abbrev=0` (tags are `vX.Y.Z`; before the
-  first release there is none). Pick the next semver: minor for a new command,
-  provider or user-visible behaviour, patch for fix-only. While on 0.x, a
-  breaking change to the store layout is a minor bump that says so in the
-  changelog.
+- For a new release, choose an unused version above the existing tags on
+  origin in this release line, including any failed attempts. Pick a minor
+  bump for a new command, provider or user-visible behaviour, and a patch
+  for fixes. While on 0.x, a breaking store change gets a minor bump and
+  a changelog entry.
+- Use `gh release list -R Arzaroth/remuda` to identify the last published
+  release in this line. Confirm it shipped its assets and set `published_tag`
+  to its tag. A newer Git tag alone does not establish publication.
 
-## 2. Docs sweep (review against `git diff v<last>..HEAD`)
+## 2. Docs sweep
 
-- **CHANGELOG.md `[Unreleased]`** covers every user-visible change since the
-  last tag. Entries are added per branch, so this is a completeness check
-  against `git log v<last>..HEAD --oneline`. That section becomes the GitHub
-  release notes verbatim.
+For a first publication, review the entire history and current tree.
+Otherwise, fetch the published tag and review the changes since then.
+
+```bash
+git fetch origin tag "${published_tag:?set the last published tag}" || exit 1
+git diff "$published_tag"..HEAD
+git log "$published_tag"..HEAD --oneline
+```
+
+- **CHANGELOG.md** must cover every user-visible change since the last
+  published release. If a tag never shipped, carry its still-relevant changes
+  forward into `[Unreleased]` along with the fix. Name each skipped version,
+  deduplicate entries and omit reverted changes. The workflow extracts only
+  the new version's section, so a reference to the old notes is insufficient.
 - **README.md**: the commands table, the install flags, the store layout, and
   the Caveats line naming the Claude Code / codex-cli versions the OAuth
   constants came from.
@@ -37,30 +45,42 @@ a new patch release.
 - **The TokenGauge contract**: if the store layout or sidecar keys changed,
   TokenGauge's `docs/adr/0003-credentials-under-a-provider.md` must say the
   same. A mismatch there breaks TokenGauge's reader without any error.
-- **Dependencies**: `git diff v<last>..HEAD -- Cargo.toml`. A new dependency
+- **Dependencies**: review `Cargo.toml` over the same range. A new dependency
   needs no docs entry, but check it builds on both release runners as a static
   musl binary (anything linking C is the risk; rustls is fine, native-tls is
   not). A pull request touching `Cargo.toml` or `Cargo.lock` rehearses the
   release, so its Release run is the check.
-- Commit the sweep as `[master] docs(release): ...` (the script needs a clean
-  tree).
+- Commit the sweep as `[<branch>] docs(release): ...`.
 
-## 3. Cut it
+## 3. Prepare the version PR and publish the tag
+
+The retired `scripts/release.sh` command always fails. Before editing
+versions, stop if `[Unreleased]` is missing or has no entries. Headings
+alone do not count. Check the release notes against the merged changes.
 
 ```bash
-scripts/release.sh <x.y.z> --dry-run   # prints the [Unreleased] block it will promote
-scripts/release.sh <x.y.z>
+awk '
+  /^## \[Unreleased\][[:space:]]*$/ { pending = 1; next }
+  pending && /^## / { exit }
+  pending && /^-[[:space:]]+[^[:space:]]/ { entry = 1 }
+  END { exit !entry }
+' CHANGELOG.md || { echo "Missing entries under [Unreleased]" >&2; exit 1; }
 ```
 
-The script moves `[Unreleased]` into `## [x.y.z] - <UTC date>`, sets the
-version in `Cargo.toml` and `Cargo.lock`, runs fmt, clippy `-D warnings`, the
-tests and a `--version` check, then commits `[master] chore(release): x.y.z`,
-creates annotated tag `vx.y.z` and pushes both. The commit carries
-`Decision: DEC-20261219-1ee508`, naming
-[the release bump record](../../../brain/decisions/DEC-20261219-1ee508-release-bump-files.md)
-so the decision check accepts the version files; a file that starts carrying
-the version joins that record and the script in the same branch. If the gate fails it restores
-the three files and exits; fix the cause on a branch and start again.
+Promote `[Unreleased]` into `## [x.y.z] - <UTC date>`, keep a fresh
+Unreleased section, set the workspace version in Cargo.toml and refresh
+Cargo.lock with `cargo update -q -p remuda --offline`.
+Commit as `[<branch>] chore(release): x.y.z` with
+`Decision: DEC-20261219-1ee508` from the
+[release bump record](../../../brain/decisions/DEC-20261219-1ee508-release-bump-files.md).
+Check formatting, clippy with warnings denied, locked tests and
+`cargo run -q --locked -- --version`. Run `BASE_REF=origin/master mise run gate`.
+
+Use babysit-pr to push the release branch to origin and open a ready PR
+on the GitHub mirror. Wait for CI, hosted OCR and required approvals.
+Integrate under AGENTS.md and verify the resulting master on both hosts.
+Check the integrated version and changelog before tagging that exact SHA.
+Create an annotated `vx.y.z` tag there and push only that tag to origin.
 
 ## 4. Watch the Release workflow
 
@@ -75,12 +95,22 @@ Expect, per architecture, `remuda-v<x.y.z>-linux-<arch>.tar.gz`,
 `remuda-bin-<x.y.z>-1-<arch>.pkg.tar.zst` with its `.sig`; then
 `remuda-v<x.y.z>-pkgbuild.tar.gz`, `remuda-release-key.asc`, `SHA256SUMS` and
 `SHA256SUMS.asc`. The verify job has already installed every package on a
-clean distribution before publish ran. A
-failed run leaves a pushed tag without a release: read the failing job
-(`gh run view "$run" --log-failed`), fix on `master`, and re-run the workflow
-for the same tag with
-`gh workflow run Release -R Arzaroth/remuda -f tag=v<x.y.z>` rather than
-moving the tag.
+clean distribution before publish ran.
+
+If publication fails, inspect the failed job and check whether any assets
+were published. Never move a published tag. The workflow checks out the
+requested tag even when dispatched from master.
+
+- For a transient runner or network failure, retry the failed jobs for
+  the same tag once the cause clears.
+- For a workflow-only defect, merge the workflow fix through a reviewed
+  PR. If all inputs read from the tag remain valid, dispatch the corrected
+  workflow from master with the original tag as its `tag` input.
+- If any input read from the tag needs a fix, including source, manifests,
+  packaging scripts or release notes, merge the fix through a reviewed PR.
+  Prepare a new patch release with its own version PR and tag. Repeat the
+  docs sweep from the last published release to include changes that never
+  shipped. This applies even when the workflow also needs a fix.
 
 ## 5. Verify it installs
 
