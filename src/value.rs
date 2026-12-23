@@ -97,6 +97,8 @@ pub struct Week {
     /// When it reset, or now for a week still open.
     pub ends_at: i64,
     pub open: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing_final: bool,
     /// A separate series priced only with Claude Fable usage.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fable: bool,
@@ -851,7 +853,8 @@ pub fn weeks(
         let mut plans = s.plans.clone();
         plans.dedup_by(|a, b| a.name == b.name && a.weight == b.weight);
         let mixed = plans.len() > 1;
-        if mixed {
+        let missing_final = s.open && s.resets <= now;
+        if mixed || missing_final {
             matched.clear();
         }
         out.push(Week {
@@ -862,7 +865,8 @@ pub fn weeks(
             account: s.digest.clone(),
             opened_at: s.opened,
             ends_at: ends,
-            open: s.open && s.resets > now,
+            open: s.open && !missing_final,
+            missing_final,
             fable,
             baseline: baseline.map(|(_, n)| n),
             missing_baseline: s.carry && baseline.is_none(),
@@ -870,8 +874,12 @@ pub fn weeks(
             used,
             meter: baseline.map(|_| s.used),
             usd,
-            usd_per_percent: (!mixed && !s.unsplit && used > 0 && digest.is_some())
-                .then(|| usd / used as f64),
+            usd_per_percent: (!missing_final
+                && !mixed
+                && !s.unsplit
+                && used > 0
+                && digest.is_some())
+            .then(|| usd / used as f64),
             unattributed_usd: unattributed,
             partial: covers_from.is_none_or(|from| from > s.opened),
             unpriced,

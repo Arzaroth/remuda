@@ -39,6 +39,7 @@ const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 
 function flags(w: Week): string {
   const out: string[] = [];
   if (w.open) out.push('so far');
+  if (w.missingFinal) out.push('last observed usage · final reading unavailable');
   if (mixed(w)) out.push('plan changed during this week · no comparable rate');
   if (w.offer != null) out.push(`offer: use counted ×${w.offer}, so 1% buys more`);
   else if (w.weekOpenedAt != null) out.push('the part outside the offer');
