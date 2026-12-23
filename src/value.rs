@@ -1452,6 +1452,28 @@ mod tests {
     }
 
     #[test]
+    fn fleet_aliases_preserve_plan_changes_in_time_order() {
+        let week = |at, name| {
+            json!({"provider":"claude","credential":"work","accountDigest":"d-work",
+                "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+                "resetsAt":iso(MON+7*DAY),"seenAt":iso(at),"used":50,
+                "plans":[{"at":at,"name":name}]})
+        };
+        let early = week(MON + HOUR, "Pro");
+        let later = week(MON + 2 * HOUR, "Max");
+        let mut rows = hourly(&[(MON, Some("d-work"), 33.0)]);
+        rows.rows[0].provider = "claude".into();
+        for pair in [[&early, &later], [&later, &early]] {
+            let got = claude_weeks(&json!({"closed":pair}), &[], &rows);
+            assert_eq!(got.len(), 1);
+            let w = &got[0];
+            assert_eq!((w.usd, w.usd_per_percent), (33., None));
+            let names: Vec<_> = w.plans.iter().map(|p| p.name.as_str()).collect();
+            assert_eq!(names, ["Pro", "Max"]);
+        }
+    }
+
+    #[test]
     fn fleet_simultaneous_readings_agree_with_the_last_interval() {
         let week = |used| {
             json!({"provider":"claude","credential":"work","accountDigest":"d-work",
@@ -1507,7 +1529,9 @@ mod tests {
 
         let mut refill = trail(at + HOUR / 2, 5);
         refill["openedAt"] = json!(iso(at));
-        let h = json!({"closed":[old],"trails":[trail(at+HOUR,65),refill]});
+        let mut peer = trail(at + HOUR, 65);
+        peer["plans"] = json!([{"at":at,"name":"Pro"},{"at":at+HOUR,"name":"Max"}]);
+        let h = json!({"closed":[old],"trails":[peer,refill]});
         let got = claude_weeks(&h, &[], &rows);
         assert_eq!(got.len(), 2);
         assert_eq!(
@@ -1515,6 +1539,9 @@ mod tests {
             (false, at, 60, 18.0)
         );
         assert_eq!((got[0].open, got[0].used, got[0].usd), (true, 5, 6.0));
+        assert_eq!(got[1].plans.len(), 1);
+        assert_eq!(got[1].plans[0].name, "Pro");
+        assert_eq!(got[0].plans[0].name, "Max");
     }
 
     #[test]
