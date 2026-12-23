@@ -51,15 +51,6 @@ export const offerAt = (offers: Offer[], t: number) => offers.find((o) => o.from
 const metered = (offers: Offer[], a: number, b: number) =>
   offers.reduce((left, o) => left - Math.max(0, Math.min(b, o.until) - Math.max(a, o.from)) * (1 - o.rate), b - a);
 
-function usedAt(l: Login, t: number): number {
-  let [was, used] = l.samples[0];
-  for (const [at, u] of l.samples) {
-    if (at > t) return u > used && at > was ? used + ((u - used) * Math.max(0, t - was)) / (at - was) : used;
-    [was, used] = [at, u];
-  }
-  return used;
-}
-
 export function recorded(ls: Login[]): { points: Point[]; refills: Refill[] } {
   if (!ls.length) return { points: [], refills: [] };
   const start = knownFrom(ls);
@@ -86,26 +77,26 @@ function since(ls: Login[], at: number, hours: number): number | null {
   return at - from < 15 * MIN ? null : from;
 }
 
-function rise(l: Login, from: number, at: number): number {
+// What the login spent, at the usual rate. A rise is spread evenly over the
+// work between its two readings, so a lookback or an offer can cut it.
+function rise(l: Login, from: number, at: number, offers: Offer[]): number {
   let spent = 0;
-  let held = usedAt(l, from);
+  let [was, held] = l.samples[0];
   for (const [t, u] of l.samples) {
-    if (t <= from) continue;
     if (t > at) break;
-    if (u > held) spent += u - held;
-    held = u;
+    if (t > from && t > was && u > held) spent += ((u - held) * (t - Math.max(from, was))) / metered(offers, was, t);
+    [was, held] = [t, u];
   }
   return spent;
 }
 
 // At the rate in force at `at`, whatever part of the lookback an offer covered.
-const perHour = (spent: number, from: number, at: number, offers: Offer[]) =>
-  (spent / (metered(offers, from, at) / HOUR)) * offerAt(offers, at);
+const perHour = (spent: number, from: number, at: number, offers: Offer[]) => (spent / ((at - from) / HOUR)) * offerAt(offers, at);
 
 export function burn(ls: Login[], at: number, hours: number, offers: Offer[] = []): number | null {
   const from = since(ls, at, hours);
   if (from === null) return null;
-  return perHour(ls.reduce((a, l) => a + l.weight * rise(l, from, at), 0), from, at, offers);
+  return perHour(ls.reduce((a, l) => a + l.weight * rise(l, from, at, offers), 0), from, at, offers);
 }
 
 export type Share = {
@@ -122,7 +113,7 @@ export function shares(ls: Login[], at: number, hours: number, week: Usual | nul
   const from = since(ls, at, hours);
   return ls.map((l, i) => {
     const slots = week?.own[i] ?? null;
-    const own = week ? (slots ? (slots.reduce((a, v) => a + v, 0) / slots.length) * offerAt(offers, at) : null) : from === null ? null : perHour(rise(l, from, at), from, at, offers);
+    const own = week ? (slots ? (slots.reduce((a, v) => a + v, 0) / slots.length) * offerAt(offers, at) : null) : from === null ? null : perHour(rise(l, from, at, offers), from, at, offers);
     const dry = slots
       ? emptyBy(l, at, weekly(slots, offers), at + 14 * 24 * HOUR)
       : own

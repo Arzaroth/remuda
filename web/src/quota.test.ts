@@ -274,6 +274,16 @@ describe('usual', () => {
     expect(burn(ls, NOW, 3)).toBeCloseTo(5);
   });
 
+  it('reads each rise at its own rate, one the lookback or an offer cuts included', () => {
+    const ended = { from: NOW - WEEK, until: NOW - HOUR, rate: 0.5 };
+    const uneven = [login('max', 16, null, [[NOW - 3 * HOUR, 10], [NOW - 2 * HOUR, 13], [NOW - HOUR, 16]])];
+    expect(burn(uneven, NOW, 3, [ended])).toBeCloseTo(4);
+    const began = { from: NOW - HOUR, until: NOW + WEEK, rate: 0.5 };
+    const sparse = [login('max', 9, null, [[NOW - 2 * HOUR, 0]])];
+    expect(burn(sparse, NOW, 1, [began])).toBeCloseTo(3);
+    expect(shares(sparse, NOW, 1, null, [began])[0].own).toBeCloseTo(3);
+  });
+
   it('changes rate at the minute an offer ends, inside an hour', () => {
     const offer = { from: NOW - WEEK, until: NOW + 30 * MIN, rate: 0.5 };
     const ls = [login('max', 96, WEEK, [[NOW - HOUR, 92]])];
