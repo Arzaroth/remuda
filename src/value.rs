@@ -158,6 +158,7 @@ struct Span {
     resets: i64,
     used: u64,
     open: bool,
+    missing_final: bool,
     samples: Samples,
     closed_readings: Vec<(i64, u64)>,
     seen: Option<i64>,
@@ -225,6 +226,7 @@ fn spans(history: &History, now: i64) -> Vec<Span> {
             open: false,
             seen: ms(c.get("seenAt")).or_else(|| samples.last().map(|s| s.0)),
             samples,
+            missing_final: false,
             closed_readings: Vec::new(),
             carry: false,
             level: None,
@@ -262,6 +264,7 @@ fn spans(history: &History, now: i64) -> Vec<Span> {
             open: true,
             seen: samples.last().map(|s| s.0),
             samples,
+            missing_final: false,
             closed_readings: Vec::new(),
             carry: false,
             level: None,
@@ -761,6 +764,9 @@ pub fn weeks(
     });
     reconcile_windows(&mut spans);
     apply_resets(&mut spans, events, now);
+    for span in &mut spans {
+        span.missing_final = span.open && span.resets <= now;
+    }
     apply_offers(&mut spans, history.written_at, now);
     let day_ms = |date: &str| -> Option<(i64, i64)> {
         let day = date.parse::<Date>().ok()?;
@@ -857,7 +863,7 @@ pub fn weeks(
         let mut plans = s.plans.clone();
         plans.dedup_by(|a, b| a.name == b.name && a.weight == b.weight);
         let mixed = plans.len() > 1;
-        let missing_final = s.open && s.resets <= now;
+        let missing_final = s.missing_final;
         if mixed || missing_final {
             matched.clear();
         }
