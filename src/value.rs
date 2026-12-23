@@ -459,15 +459,17 @@ impl Span {
             return;
         }
         self.samples.retain(|s| s.0 <= next.opened);
-        let last = self.samples.last().copied().max(
-            self.closed_readings
-                .iter()
-                .copied()
-                .filter(|&(at, _)| at <= next.opened)
-                .max(),
-        );
+        self.closed_readings.retain(|s| s.0 <= next.opened);
+        let last = self.last_reading();
         self.seen = last.map(|s| s.0);
         self.used = last.map_or(0, |s| s.1);
+    }
+
+    fn last_reading(&self) -> Option<(i64, u64)> {
+        self.samples
+            .last()
+            .copied()
+            .max(self.closed_readings.iter().copied().max())
     }
 
     fn refilled_at(&self, next: &Self, at: i64, before: Option<u64>) -> bool {
@@ -494,12 +496,13 @@ impl Span {
     fn split_at(&mut self, at: i64, before: Option<u64>, carry: bool) -> Self {
         let cut = self.samples.partition_point(|s| s.0 < at);
         let samples = self.samples.split_off(cut);
+        let closed_readings = self.closed_readings.extract_if(.., |s| s.0 >= at).collect();
         // A closed window retains its final reading after the samples expire.
         let last = self.seen.map(|seen| (seen, self.used));
         let after = last.filter(|(seen, _)| *seen >= at);
         let prior = last
             .filter(|(seen, _)| *seen < at)
-            .or_else(|| self.samples.last().copied());
+            .or_else(|| self.last_reading());
         let new = Self {
             plans: self
                 .plans
@@ -507,6 +510,7 @@ impl Span {
             used: after.map_or(0, |s| s.1),
             seen: after.map(|s| s.0),
             samples,
+            closed_readings,
             opened: at,
             carry,
             level: None,
