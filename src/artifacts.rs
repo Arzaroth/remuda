@@ -138,25 +138,18 @@ fn republishes(input: &Input) -> bool {
         && matches!(field("action"), None | Some("publish"))
 }
 
-fn left_alone(input: &Input, owner: &str, current: &str) -> Value {
-    let elsewhere = format!(
-        "remuda keeps Claude Code on {current}, because moving it stops the other open sessions. To act as {owner}, start a separate session with `remuda run claude/{owner}`; ask the user before `remuda use claude/{owner}`, which moves every session."
-    );
-    if republishes(input) {
-        return json!({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": format!(
-                "remuda: {owner} published the artifact made from this file, and {current} is signed in, so publishing it now would make a second artifact under {current}. {elsewhere} If the user wants a new artifact under {current}, publish a copy of the file from another path."
-            ),
-        }});
+/// `why`, as a refusal where the call could make a second artifact.
+fn answer(input: &Input, current: &str, why: String) -> Value {
+    if !republishes(input) {
+        return said("PreToolUse", why);
     }
-    said(
-        "PreToolUse",
-        format!(
-            "remuda: {owner} published this artifact and {current} is signed in, so the call is refused unless the artifact is shared with {current}. {elsewhere}"
+    json!({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": format!(
+            "{why} Publishing this file now could make a second artifact under {current}. If it is shared with {current} for editing, publish with its `url`. If the user wants a new one there, publish a copy of the file from another path."
         ),
-    )
+    }})
 }
 
 /// Handles one Claude Code hook event on an artifact tool, given its JSON;
@@ -222,10 +215,11 @@ fn before(
                 [one] => one.clone(),
                 _ => owner.clone(),
             };
-            return Ok(Some(said(
-                EVENT,
+            return Ok(Some(answer(
+                input,
+                name,
                 format!(
-                    "remuda: this session runs on {name} through `remuda run`, but {whose} published this artifact, so the call is likely refused. Publishing again without its url makes a new artifact under {name}."
+                    "remuda: this session runs on {name} through `remuda run`, but {whose} published this artifact, so the call is likely refused."
                 ),
             )));
         }
@@ -238,12 +232,22 @@ fn before(
             save(store, &ledger);
             return Ok(None);
         }
+        let busy = !owners.is_empty()
+            && ledger.sessions.iter().any(|(id, s)| {
+                *id != input.session_id && s.restore.as_ref().is_some_and(|r| r.on == current.name)
+            });
+        if busy && now_ms() - started < WAIT_MS {
+            drop(lock);
+            pause();
+            continue;
+        }
         let to = match owners.as_slice() {
             [one] => one.clone(),
             [] => {
                 save(store, &ledger);
-                return Ok(Some(said(
-                    EVENT,
+                return Ok(Some(answer(
+                    input,
+                    &current.name,
                     format!(
                         "remuda: this artifact was published by account {owner}, which remuda does not store, and {} is signed in now: the call is likely refused.",
                         current.name
@@ -252,8 +256,9 @@ fn before(
             }
             several => {
                 save(store, &ledger);
-                return Ok(Some(said(
-                    EVENT,
+                return Ok(Some(answer(
+                    input,
+                    &current.name,
                     format!(
                         "remuda: this artifact was published by account {owner}, which {} each hold in a different organization, and remuda cannot tell which one published it; {} is signed in now, and the call is likely refused if it is not that one.",
                         several.join(" and "),
@@ -262,17 +267,16 @@ fn before(
                 )));
             }
         };
-        let busy = ledger.sessions.iter().any(|(id, s)| {
-            *id != input.session_id && s.restore.as_ref().is_some_and(|r| r.on == current.name)
-        });
-        if busy && now_ms() - started < WAIT_MS {
-            drop(lock);
-            pause();
-            continue;
-        }
         if !matches!(seat, Seat::Live { switch: true }) {
             save(store, &ledger);
-            return Ok(Some(left_alone(input, &to, &current.name)));
+            let current = &current.name;
+            return Ok(Some(answer(
+                input,
+                current,
+                format!(
+                    "remuda: {to} published this artifact and {current} is signed in, so the call is refused unless the artifact is shared with {current}. remuda keeps Claude Code on {current}, because moving it stops the other open sessions. To act as {to}, start a separate session with `remuda run claude/{to}`; ask the user before `remuda use claude/{to}`, which moves every session."
+                ),
+            )));
         }
         let why = "for an artifact it published";
         if let Err(e) = ops::switch_when(store, p, &to, false, By::Hook, Some(why), &|| Ok(())) {
@@ -426,9 +430,21 @@ fn learn(ledger: &mut Ledger, input: &Input, account: &str) {
             let Some(slug) = r.get("url").and_then(Value::as_str).and_then(key) else {
                 return;
             };
+            // An account the artifact is shared with can update it by its link.
+            let update = input.tool_input.get("url").is_some();
+            let mut own = |key: String| {
+                let owner = ledger
+                    .owners
+                    .entry(key)
+                    .or_insert_with(|| account.to_owned());
+                if !update {
+                    account.clone_into(owner);
+                }
+            };
             if let Some(id) = r.get("artifact_id").and_then(Value::as_str) {
-                ledger.owners.insert(id.to_owned(), account.to_owned());
+                own(id.to_owned());
             }
+            own(slug.clone());
             let file = r
                 .get("path")
                 .or_else(|| input.tool_input.get("file_path"))
@@ -436,9 +452,8 @@ fn learn(ledger: &mut Ledger, input: &Input, account: &str) {
             if let Some(file) = file
                 && let Some(session) = ledger.sessions.get_mut(&input.session_id)
             {
-                session.paths.insert(file.to_owned(), slug.clone());
+                session.paths.insert(file.to_owned(), slug);
             }
-            ledger.owners.insert(slug, account.to_owned());
         }
         "list" => {
             let scope = input.tool_input.get("scope").and_then(Value::as_str);
@@ -872,6 +887,59 @@ mod tests {
         assert!(said.is_none(), "{said:?}");
         assert_eq!(waits.get(), 1);
         assert_eq!(active(&e), "work");
+    }
+
+    #[test]
+    fn a_republish_is_denied_whoever_else_the_owner_may_be() {
+        let e = two();
+        store_login(&e, "team", "u-work__o-team", account("u-work"));
+        let mut ledger = load(&e.store);
+        ledger.owners.insert("Many".into(), "u-work".into());
+        ledger.owners.insert("Gone".into(), "u-gone".into());
+        let session = ledger.sessions.entry("s1".into()).or_default();
+        session.seen = now_ms();
+        session.paths.insert("/many.html".into(), "Many".into());
+        session.paths.insert("/gone.html".into(), "Gone".into());
+        save(&e.store, &ledger);
+
+        let seats = [
+            Seat::Live { switch: false },
+            Seat::Live { switch: true },
+            Seat::Run("perso"),
+        ];
+        for seat in seats {
+            for (file, slug) in [("/many.html", "Many"), ("/gone.html", "Gone")] {
+                let call = |input| {
+                    let raw = event("PreToolUse", "s1", input, Value::Null);
+                    hook(&e.store, &e.claude, seat, &raw, &|| panic!(), &|| panic!())
+                        .unwrap()
+                        .unwrap()["hookSpecificOutput"]
+                        .clone()
+                };
+                assert_eq!(
+                    call(json!({"file_path": file}))["permissionDecision"],
+                    "deny"
+                );
+                let link = format!("https://claude.ai/artifact/{slug}");
+                let read = call(json!({"action": "read", "url": link}));
+                assert!(read["permissionDecision"].is_null(), "{read}");
+            }
+        }
+        assert_eq!(active(&e), "perso");
+    }
+
+    #[test]
+    fn an_update_through_a_shared_link_keeps_the_owner() {
+        let e = two();
+        let first = event("PostToolUse", "s1", json!({}), published("P", "/p.html"));
+        unasked(&e, &first);
+        let owner = load(&e.store).owners["P"].clone();
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        let update = json!({"file_path": "/copy.html", "url": "https://claude.ai/artifact/P"});
+        let done = event("PostToolUse", "s2", update, published("P", "/copy.html"));
+        unasked(&e, &done);
+        let owners = load(&e.store).owners;
+        assert_eq!((&owners["P"], &owners["id-P"]), (&owner, &owner));
     }
 
     #[test]
