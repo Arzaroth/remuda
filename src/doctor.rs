@@ -217,7 +217,7 @@ fn artifact_hook(c: &Checkup) -> Option<Vital> {
             "artifact-hook",
             Level::Ok,
             TITLE,
-            "an artifact call is switched to the login that published it",
+            "an artifact call names the login that published it, and leaves the login alone",
         ));
     }
     let missing: Vec<&str> = HOOK_EVENTS
@@ -230,7 +230,7 @@ fn artifact_hook(c: &Checkup) -> Option<Vital> {
             Level::Warn,
             TITLE,
             format!(
-                "not run on {}: after a switch, a session's artifacts can be refused or published under the other account",
+                "not run on {}: after a switch, a session can publish its artifacts again under the other account",
                 and_list(&missing)
             ),
         )

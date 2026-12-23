@@ -1699,9 +1699,17 @@ fn a_pinned_directory_starts_its_cli_on_the_pinned_login() {
 
 impl Home {
     fn hook(&self, event: &str, input: Value, response: Value) -> String {
+        self.hook_as(event, input, response, None)
+    }
+
+    fn hook_as(&self, event: &str, input: Value, response: Value, switch: Option<&str>) -> String {
         use std::io::Write;
-        let mut child = self
-            .command(&["hook", "artifact"])
+        let mut command = self.command(&["hook", "artifact"]);
+        command.env_remove("REMUDA_ARTIFACT_SWITCH");
+        if let Some(value) = switch {
+            command.env("REMUDA_ARTIFACT_SWITCH", value);
+        }
+        let mut child = command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -1731,7 +1739,7 @@ impl Home {
 }
 
 #[test]
-fn the_artifact_hook_switches_to_the_publishing_login_and_back() {
+fn the_artifact_hook_moves_the_login_only_for_a_session_that_asked() {
     let home = Home::new();
     assert_eq!(home.hook("PreToolUse", json!({}), Value::Null), "");
 
@@ -1747,8 +1755,17 @@ fn the_artifact_hook_switches_to_the_publishing_login_and_back() {
     );
     home.ok(&["use", "work"]);
 
-    let said: Value =
-        serde_json::from_str(&home.hook("PreToolUse", page.clone(), Value::Null)).unwrap();
+    for switch in [None, Some("0")] {
+        let said = home.hook_as("PreToolUse", page.clone(), Value::Null, switch);
+        assert!(said.contains(r#""permissionDecision":"deny""#), "{said}");
+        assert_eq!(
+            read(&home.creds())["claudeAiOauth"]["refreshToken"],
+            "r-work"
+        );
+    }
+
+    let said = home.hook_as("PreToolUse", page.clone(), Value::Null, Some("1"));
+    let said: Value = serde_json::from_str(&said).unwrap();
     let text = said["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
@@ -1758,7 +1775,7 @@ fn the_artifact_hook_switches_to_the_publishing_login_and_back() {
         "r-perso"
     );
 
-    home.hook("PostToolUse", page, published);
+    home.hook_as("PostToolUse", page, published, Some("1"));
     assert_eq!(
         read(&home.creds())["claudeAiOauth"]["refreshToken"],
         "r-work"

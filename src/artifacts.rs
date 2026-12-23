@@ -75,10 +75,18 @@ pub fn key(url: &str) -> Option<String> {
     segments.next().filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
+/// Set to 1 for a session whose artifact calls may move the CLI's login.
+pub const SWITCH_VAR: &str = "REMUDA_ARTIFACT_SWITCH";
+
 /// Where the hook may act: the CLI's own login, or a `remuda run` session's,
 /// which stays on its login whatever the CLI's files hold.
+#[derive(Clone, Copy)]
 pub enum Seat<'a> {
-    Live,
+    /// `switch`: this session asked for the login to be moved for its calls.
+    /// Claude Code stops any other session that sends meanwhile.
+    Live {
+        switch: bool,
+    },
     Run(&'a str),
 }
 
@@ -119,6 +127,36 @@ fn owner_logins(store: &Store, p: &dyn Provider, account: &str) -> Result<Vec<St
 
 fn said(event: &str, text: String) -> Value {
     json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}})
+}
+
+/// A republish names a file, not the artifact, so on another account it can
+/// make a second one.
+fn republishes(input: &Input) -> bool {
+    let field = |name| input.tool_input.get(name).and_then(Value::as_str);
+    input.tool_name == "Artifact"
+        && field("url").is_none()
+        && matches!(field("action"), None | Some("publish"))
+}
+
+fn left_alone(input: &Input, owner: &str, current: &str) -> Value {
+    let elsewhere = format!(
+        "remuda keeps Claude Code on {current}, because moving it stops the other open sessions. To act as {owner}, start a separate session with `remuda run claude/{owner}`; ask the user before `remuda use claude/{owner}`, which moves every session."
+    );
+    if republishes(input) {
+        return json!({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": format!(
+                "remuda: {owner} published the artifact made from this file, and {current} is signed in, so publishing it now would make a second artifact under {current}. {elsewhere} If the user wants a new artifact under {current}, publish a copy of the file from another path."
+            ),
+        }});
+    }
+    said(
+        "PreToolUse",
+        format!(
+            "remuda: {owner} published this artifact and {current} is signed in, so the call is refused unless the artifact is shared with {current}. {elsewhere}"
+        ),
+    )
 }
 
 /// Handles one Claude Code hook event on an artifact tool, given its JSON;
@@ -224,6 +262,10 @@ fn before(
                 )));
             }
         };
+        if !matches!(seat, Seat::Live { switch: true }) {
+            save(store, &ledger);
+            return Ok(Some(left_alone(input, &to, &current.name)));
+        }
         let busy = ledger.sessions.iter().any(|(id, s)| {
             *id != input.session_id && s.restore.as_ref().is_some_and(|r| r.on == current.name)
         });
@@ -277,7 +319,7 @@ fn after(
     let mut ledger = load(store);
     let account = match seat {
         Seat::Run(name) => login(store, p, name)?,
-        Seat::Live => live(store, p)?,
+        Seat::Live { .. } => live(store, p)?,
     };
     let session = ledger.sessions.entry(input.session_id.clone()).or_default();
     session.seen = now_ms();
@@ -527,10 +569,22 @@ mod tests {
         hook(
             &e.store,
             &e.claude,
-            Seat::Live,
+            Seat::Live { switch: true },
             raw,
             &|| panic!("no wait"),
             &nudge,
+        )
+        .unwrap()
+    }
+
+    fn unasked(e: &Env, raw: &str) -> Option<Value> {
+        hook(
+            &e.store,
+            &e.claude,
+            Seat::Live { switch: false },
+            raw,
+            &|| panic!("no wait"),
+            &|| panic!("no nudge"),
         )
         .unwrap()
     }
@@ -539,6 +593,59 @@ mod tests {
         v.as_ref().unwrap()["hookSpecificOutput"]["additionalContext"]
             .as_str()
             .unwrap()
+    }
+
+    #[test]
+    fn a_session_that_did_not_ask_leaves_the_login_alone() {
+        let e = two();
+        let page = json!({"file_path": "/s/page.html"});
+        let post = event(
+            "PostToolUse",
+            "s1",
+            page.clone(),
+            published("Abc", "/s/page.html"),
+        );
+        assert!(unasked(&e, &post).is_none());
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+
+        let link = "https://claude.ai/artifact/Abc";
+        for input in [
+            json!({"action": "read", "url": link}),
+            json!({"file_path": "/s/page.html", "url": link}),
+        ] {
+            let said = unasked(&e, &event("PreToolUse", "s1", input.clone(), Value::Null));
+            assert!(context(&said).contains("perso published"), "{said:?}");
+            assert!(said.unwrap()["hookSpecificOutput"]["permissionDecision"].is_null());
+            assert!(unasked(&e, &event("PostToolUseFailure", "s1", input, Value::Null)).is_none());
+        }
+
+        let said = unasked(&e, &event("PreToolUse", "s1", page, Value::Null)).unwrap();
+        let out = &said["hookSpecificOutput"];
+        assert_eq!(out["permissionDecision"], "deny");
+        let why = out["permissionDecisionReason"].as_str().unwrap();
+        assert!(why.contains("remuda run claude/perso"), "{why}");
+
+        assert_eq!(active(&e), "work");
+        assert!(load(&e.store).sessions["s1"].restore.is_none());
+        let by_hook = crate::logbook::read(&e.store)
+            .into_iter()
+            .filter(|ev| ev.by == Some(By::Hook))
+            .count();
+        assert_eq!(by_hook, 0);
+    }
+
+    #[test]
+    fn a_session_that_did_not_ask_still_uses_its_own_artifacts() {
+        let e = two();
+        let post = event("PostToolUse", "s1", json!({}), published("P", "/p.html"));
+        unasked(&e, &post);
+        let again = event(
+            "PreToolUse",
+            "s1",
+            json!({"file_path": "/p.html"}),
+            Value::Null,
+        );
+        assert!(unasked(&e, &again).is_none());
     }
 
     #[test]
@@ -711,7 +818,7 @@ mod tests {
             hook(
                 &e.store,
                 &e.claude,
-                Seat::Live,
+                Seat::Live { switch: true },
                 &event("PostToolUse", "a", read_p.clone(), Value::Null),
                 &|| {},
                 &|| {},
@@ -721,7 +828,7 @@ mod tests {
         hook(
             &e.store,
             &e.claude,
-            Seat::Live,
+            Seat::Live { switch: true },
             &event("PreToolUse", "b", read_w, Value::Null),
             &pause,
             &|| {},

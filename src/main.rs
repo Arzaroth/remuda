@@ -1008,7 +1008,9 @@ fn hook(store: &Store, claude: &Claude, what: &str) -> Result<()> {
     let pinned = run_login(store);
     let seat = match &pinned {
         Some(name) => artifacts::Seat::Run(name),
-        None => artifacts::Seat::Live,
+        None => artifacts::Seat::Live {
+            switch: std::env::var(artifacts::SWITCH_VAR).is_ok_and(|v| v == "1"),
+        },
     };
     let pause = || std::thread::sleep(std::time::Duration::from_millis(500));
     let nudge = || gauge::nudge(&paths::tokengauge_snapshot());
