@@ -164,11 +164,14 @@ week closed before its deadline and no successor, `value::weeks` uses
 the last reading for `endsAt` even after the deadline passes. A rewrite
 can erase that evidence. See [the closure test](../decisions/DEC-20261222-bb6772-value-early-closure.md).
 When `Span::merge_week` combines duplicate weeks, it retains earlier
-closed readings separately for overlap trimming. Only retained samples
-can supply a post-reset baseline. If a Claude trail reaches its deadline
-without closure evidence, `value::weeks` returns `open: false` and
+closed readings separately for overlap trimming and the pre-reset
+percentage in `Span::split_at`. Only retained samples can supply a
+post-reset baseline. For a Claude trail still open in a file written
+before its deadline, `value::weeks` returns `open: false` after expiry and
 `missingFinal: true`, with a null rate and no model intervals.
-See [incomplete week tests](../decisions/DEC-20261223-8281ea-value-incomplete-weeks.md).
+`apply_offers` preserves this on both parts of the week.
+See [reset and offer boundary tests](../decisions/DEC-20261223-8012f5-value-reset-boundaries.md)
+and [incomplete week tests](../decisions/DEC-20261223-8281ea-value-incomplete-weeks.md).
 `Span::trim_overlap` assigns plans by opening time even between polls.
 `apply_resets` then adjusts the split for confirmed resets. The [fleet tests](../decisions/DEC-20261223-c0c773-value-fleet-plans.md)
 cover both device orders and a missed refill. The server leaves the

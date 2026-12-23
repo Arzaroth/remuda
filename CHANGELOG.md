@@ -28,9 +28,12 @@
 - When the Fable and weekly meters drop together and Fable reaches zero,
   Value keeps the weekly remainder even without a local reset log.
   Duplicate records no longer hide post-reset spend when samples expire.
+  Value can recover a missing pre-reset percentage from an earlier
+  closed record for the same period.
 - Value labels expired Claude weeks that lack a final reading and leaves
-  them out of rates, comparisons and measured plan weights. An offer
-  starting after a week closed no longer removes that week's rate.
+  them out of rates, comparisons and measured plan weights, even when
+  an offer splits the week. An offer starting after a week closed no
+  longer removes that week's rate.
 - For a closed Claude week without a recorded reset or successor, Value
   counts spend through the last reading when the history file's modification
   time shows it closed early. A rewrite after the deadline can erase that

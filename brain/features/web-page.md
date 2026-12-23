@@ -272,10 +272,12 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   rules](../decisions/DEC-20261222-bb6772-value-early-closure.md).
   Offer cuts use that same end, so an offer starting after the week
   closed cannot remove its rate.
-  If only an expired trail remains, Value labels the usage as the last
-  observation and shows spend through the deadline. The week has no
-  rate or model intervals. It cannot set plan weights or the Last week
-  comparison. Hiding incomplete weeks also hides this row.
+  Value keeps an expired Claude trail only if the file's modification
+  time shows it was written before the deadline. It shows the last
+  observed usage and spend through the deadline. The incomplete week
+  has no rate or model intervals, even when an offer splits it into two
+  parts. It cannot set plan weights or the Last week comparison.
+  Hiding incomplete weeks hides all its parts.
   Where one machine missed an in-place refill, readings from the next
   period cannot set the previous period's final percentage. The last
   recorded percentage survives even when detailed samples have expired.
@@ -318,7 +320,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   change, with the meter's own last reading (`meter`) under it. Without a retained reading
   it shows no weekly rate. A closed record's final percentage can restore
   the pre-refill reading but cannot serve as the first post-refill sample.
-  See [incomplete weeks](../decisions/DEC-20261223-8281ea-value-incomplete-weeks.md).
+  If a confirmed reset lacks a percentage, Value takes the last reading
+  in that period strictly before the reset. See [reset boundaries](../decisions/DEC-20261223-8012f5-value-reset-boundaries.md)
+  and [incomplete weeks](../decisions/DEC-20261223-8281ea-value-incomplete-weeks.md).
   The history files themselves stay unchanged.
   A Claude week is also cut where a usage offer began or ended (`OFFERS`,
   `apply_offers`), since 1% buys more on one side than on the other. The meter
