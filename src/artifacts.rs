@@ -196,7 +196,11 @@ fn before(
     loop {
         let lock = store.lock()?;
         let mut ledger = load(store);
-        restore_stale(store, p, &mut ledger, &input.session_id, nudge)?;
+        if matches!(seat, Seat::Live { switch: true }) {
+            restore_stale(store, p, &mut ledger, &input.session_id, nudge)?;
+        }
+        let now = now_ms();
+        ledger.sessions.retain(|_, s| now - s.seen < FORGET_MS);
         let session = ledger.sessions.entry(input.session_id.clone()).or_default();
         session.seen = now_ms();
         let Some(owner) = target(input, session).and_then(|k| ledger.owners.get(&k).cloned())
@@ -234,7 +238,10 @@ fn before(
         }
         let busy = !owners.is_empty()
             && ledger.sessions.iter().any(|(id, s)| {
-                *id != input.session_id && s.restore.as_ref().is_some_and(|r| r.on == current.name)
+                *id != input.session_id
+                    && s.restore
+                        .as_ref()
+                        .is_some_and(|r| r.on == current.name && now - r.at <= STALE_MS)
             });
         if busy && now_ms() - started < WAIT_MS {
             drop(lock);
@@ -408,9 +415,6 @@ fn restore_stale(
         let current = live(store, p)?;
         put_back(store, p, &restore, current.as_ref(), nudge)?;
     }
-    ledger
-        .sessions
-        .retain(|_, s| s.restore.is_some() || now - s.seen < FORGET_MS);
     Ok(())
 }
 
@@ -940,6 +944,44 @@ mod tests {
         unasked(&e, &done);
         let owners = load(&e.store).owners;
         assert_eq!((&owners["P"], &owners["id-P"]), (&owner, &owner));
+    }
+
+    #[test]
+    fn a_switch_back_left_behind_waits_for_a_session_that_asked() {
+        let e = two();
+        run(
+            &e,
+            &event("PostToolUse", "a", json!({}), published("P", "/p.html")),
+        );
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        run(
+            &e,
+            &event("PostToolUse", "b", json!({}), published("W", "/w.html")),
+        );
+        let read = |slug: &str| json!({"action": "read", "url": format!("https://claude.ai/artifact/{slug}")});
+        run(&e, &event("PreToolUse", "a", read("P"), Value::Null));
+        let mut ledger = load(&e.store);
+        let left = ledger.sessions.get_mut("a").unwrap();
+        left.restore.as_mut().unwrap().at -= STALE_MS + 1;
+        save(&e.store, &ledger);
+
+        let said = unasked(&e, &event("PreToolUse", "b", read("W"), Value::Null));
+        assert!(context(&said).contains("work published"), "{said:?}");
+        let pinned = event("PreToolUse", "c", read("W"), Value::Null);
+        let seat = Seat::Run("perso");
+        hook(
+            &e.store,
+            &e.claude,
+            seat,
+            &pinned,
+            &|| panic!(),
+            &|| panic!(),
+        )
+        .unwrap();
+        assert_eq!(active(&e), "perso");
+
+        assert!(run(&e, &event("PreToolUse", "b", read("W"), Value::Null)).is_none());
+        assert_eq!(active(&e), "work");
     }
 
     #[test]
