@@ -425,8 +425,10 @@ it gives back and whose it is, and the burn.
   rate in force then (`rateAt`, `steady`). The Usual week figure is at the usual
   rate, and says "outside the offer" while one runs. Every Claude login is taken
   to have the offer: nothing reports it, so one left out is learnt at twice its
-  use for those days. A Last 1h, 3h or 6h burn measured across an end of the
-  offer mixes both rates until its hours have passed.
+  use for those days. A Last 1h, 3h or 6h burn
+  is read the same way, so one measured across an end of the offer is at the rate
+  in force after it. A projection changes rate at the offer's own minute, not at
+  the next hour.
 - **Pace** picks what the projection spends: Usual week (the default) spends
   each coming hour what that hour of a usual week does, flat through the
   nights and days off; Last 1h, 3h or 6h spend that burn around the clock.

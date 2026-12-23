@@ -4,7 +4,7 @@ import { DAY, HOUR } from '../format';
 import { now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, knownFrom, logins, offerAt, pick, project, rateAt, recorded, remaining, shares, steady, usual, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, knownFrom, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Usage';
@@ -247,7 +247,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
   const to = () => dayFrom(from(), SPAN);
   const isUsual = () => props.prefs.pace === 'usual';
   const hours = () => (props.prefs.pace === 'usual' ? RECENT : props.prefs.pace);
-  const spent = () => burn(ls(), t(), hours());
+  const spent = () => burn(ls(), t(), hours(), offers());
   const offers = () => store.s?.shown?.[props.id]?.offers ?? [];
   const week = createMemo(() => usual(ls(), t(), offers()));
   const horizon = () => Math.max(to(), t() + 7 * DAY);
@@ -256,21 +256,19 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
     if (!isUsual()) return spent() === null ? null : steady(spent()! * f, t(), offers());
     const w = week();
     if (!w) return null;
-    const at = rateAt(w.slots, offers());
-    return (time: number) => at(time) * f;
+    return weekly(w.slots.map((v) => v * f), offers());
   });
-  const ahead = createMemo(() => project(ls(), t(), pace() ?? 0, horizon()));
+  const ahead = createMemo(() => project(ls(), t(), pace() ?? steady(0, t(), []), horizon()));
   const alt = createMemo(() => (isUsual() && spent() !== null ? project(ls(), t(), steady(spent()! * props.prefs.future, t(), offers()), horizon()).points : []));
-  const paceAt = (time: number) => {
-    const p = pace();
-    return p === null ? 0 : typeof p === 'number' ? p : p(time);
-  };
   const drainAhead = createMemo((): Point[] => {
-    if (pace() === null) return [];
+    const p = pace();
+    if (p === null) return [];
     const out: Point[] = [];
-    for (let at = t(); at < Math.max(to(), t()); at = hourAfter(at)) {
-      const next = Math.min(Math.max(to(), t()), hourAfter(at));
-      out.push([at, paceAt(at)], [next, paceAt(at)]);
+    const end = Math.max(to(), t());
+    for (let at = t(); at < end; ) {
+      const next = Math.min(end, hourAfter(at), p.until(at));
+      out.push([at, p.at(at)], [next, p.at(at)]);
+      at = next;
     }
     return out;
   });
@@ -279,10 +277,10 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
     if (!ls().length) return [];
     const out: Point[] = [];
     for (let at = Math.max(knownFrom(ls()), from()); at <= t(); at += HOUR) {
-      const r = burn(ls(), at, hours());
+      const r = burn(ls(), at, hours(), offers());
       if (r !== null) out.push([at, r]);
     }
-    const last = burn(ls(), t(), hours());
+    const last = burn(ls(), t(), hours(), offers());
     if (last !== null) out.push([t(), last]);
     return out;
   });

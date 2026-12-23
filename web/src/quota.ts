@@ -98,10 +98,14 @@ function rise(l: Login, from: number, at: number): number {
   return spent;
 }
 
-export function burn(ls: Login[], at: number, hours: number): number | null {
+// At the rate in force at `at`, whatever part of the lookback an offer covered.
+const perHour = (spent: number, from: number, at: number, offers: Offer[]) =>
+  (spent / (metered(offers, from, at) / HOUR)) * offerAt(offers, at);
+
+export function burn(ls: Login[], at: number, hours: number, offers: Offer[] = []): number | null {
   const from = since(ls, at, hours);
   if (from === null) return null;
-  return ls.reduce((a, l) => a + l.weight * rise(l, from, at), 0) / ((at - from) / HOUR);
+  return perHour(ls.reduce((a, l) => a + l.weight * rise(l, from, at), 0), from, at, offers);
 }
 
 export type Share = {
@@ -118,15 +122,12 @@ export function shares(ls: Login[], at: number, hours: number, week: Usual | nul
   const from = since(ls, at, hours);
   return ls.map((l, i) => {
     const slots = week?.own[i] ?? null;
-    const own = week ? (slots ? (slots.reduce((a, v) => a + v, 0) / slots.length) * offerAt(offers, at) : null) : from === null ? null : rise(l, from, at) / ((at - from) / HOUR);
-    const flat = own ? steady(own, at, offers) : null;
+    const own = week ? (slots ? (slots.reduce((a, v) => a + v, 0) / slots.length) * offerAt(offers, at) : null) : from === null ? null : perHour(rise(l, from, at), from, at, offers);
     const dry = slots
-      ? emptyBy(l, at, rateAt(slots, offers))
-      : typeof flat === 'function'
-        ? emptyBy(l, at, flat)
-        : flat
-          ? at + ((100 - l.used) / flat) * HOUR
-          : null;
+      ? emptyBy(l, at, weekly(slots, offers), at + 14 * 24 * HOUR)
+      : own
+        ? emptyBy(l, at, steady(own, at, offers))
+        : null;
     return {
       name: l.name,
       weight: l.weight,
@@ -146,16 +147,23 @@ export type Projection = {
   poolEmpty: number | null;
 };
 
-export type Rate = number | ((t: number) => number);
+// Percent per hour at a time, and when that may next change.
+export type Pace = { at: (t: number) => number; until: (t: number) => number };
+
+const boundary = (offers: Offer[], t: number) =>
+  Math.min(Infinity, ...offers.flatMap((o) => [o.from, o.until]).filter((end) => end > t));
 
 // A burn measured at `at` and kept up: the same work, at each hour's rate.
-export function steady(rate: number, at: number, offers: Offer[]): Rate {
-  if (!offers.some((o) => o.until > at)) return rate;
-  return (t) => (rate / offerAt(offers, at)) * offerAt(offers, t);
+export function steady(rate: number, at: number, offers: Offer[]): Pace {
+  const usual = rate / offerAt(offers, at);
+  return { at: (t) => usual * offerAt(offers, t), until: (t) => boundary(offers, t) };
 }
 
-export function project(ls: Login[], now: number, pace: Rate, until: number): Projection {
-  const rateOf = typeof pace === 'number' ? () => pace : pace;
+export function weekly(slots: number[], offers: Offer[]): Pace {
+  return { at: rateAt(slots, offers), until: (t) => Math.min(hourAfter(t), boundary(offers, t)) };
+}
+
+export function project(ls: Login[], now: number, pace: Pace, until: number): Projection {
   const left = ls.map((l) => 100 - l.used);
   const next = ls.map((l) => l.resetsAt);
   const pool = () => ls.reduce((a, l, i) => a + l.weight * left[i], 0);
@@ -165,13 +173,13 @@ export function project(ls: Login[], now: number, pace: Rate, until: number): Pr
   let poolEmpty: number | null = ls.length && pool() === 0 ? now : null;
   let t = now;
   for (let guard = 0; t < until && guard < 10_000; guard++) {
-    const rate = rateOf(t);
+    const rate = pace.at(t);
     const open = ls.map((_, i) => i).filter((i) => left[i] > 0);
     const d = open.length ? open.reduce((a, i) => ((next[i] ?? Infinity) < (next[a] ?? Infinity) ? i : a)) : null;
     if (d !== null && rate > 0 && next[d] === null && ls[d].length) next[d] = t + ls[d].length;
     const soonest = Math.max(t, Math.min(...next.map((n) => n ?? Infinity)));
     const dry = d !== null && rate > 0 ? t + ((left[d] * ls[d].weight) / rate) * HOUR : Infinity;
-    const to = Math.min(dry, soonest, until, typeof pace === 'number' ? Infinity : hourAfter(t));
+    const to = Math.min(dry, soonest, until, pace.until(t));
     if (d !== null && rate > 0) left[d] = Math.max(0, left[d] - (((to - t) / HOUR) * rate) / ls[d].weight);
     t = to;
     points.push([t, pool()]);
@@ -286,14 +294,16 @@ export function usual(ls: Login[], now: number, offers: Offer[] = []): Usual | n
   };
 }
 
-function emptyBy(l: Login, at: number, rate: (t: number) => number): number | null {
+function emptyBy(l: Login, at: number, pace: Pace, horizon = Infinity): number | null {
   let left = 100 - l.used;
-  const end = l.resetsAt ?? at + 14 * 24 * HOUR;
+  if (left <= 0) return at;
+  const end = l.resetsAt ?? horizon;
   for (let t = at; t < end; ) {
-    const to = Math.min(end, hourAfter(t));
-    const spend = (rate(t) * (to - t)) / HOUR;
-    if (spend >= left) return spend > 0 ? t + (left / spend) * (to - t) : t;
-    left -= spend;
+    const to = Math.min(end, pace.until(t));
+    const rate = pace.at(t);
+    const dry = rate > 0 ? t + (left / rate) * HOUR : Infinity;
+    if (dry <= to) return Number.isFinite(dry) ? dry : null;
+    left -= (rate * (to - t)) / HOUR;
     t = to;
   }
   return null;
