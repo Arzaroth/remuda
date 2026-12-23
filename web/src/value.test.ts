@@ -24,7 +24,7 @@ describe('weeks an offer touched', () => {
 
   it('leaves them out of the comparison and the measured rate', () => {
     expect(rate([week(0), week(1, offer)])).toBe(1);
-    expect(rate([week(0, { mixed: true })])).toBeNull();
+    expect(rate([week(0, { unsplit: true })])).toBeNull();
     expect(change([week(0), week(1, { usdPerPercent: 2 }), week(2, offer)])).toBeNull();
     expect(change([week(0), week(1, offer), week(2, { usdPerPercent: 1.5 })])).toBe(1.5);
   });
@@ -41,7 +41,7 @@ describe('weeks an offer touched', () => {
     const later = { openedAt: 2 * DAY, weekOpenedAt: 0 };
     expect(cutShort(week(0, later))).toBeNull();
     expect(cutShort(week(0, { ...later, endsAt: 3 * DAY }))).toBe(3);
-    expect(kept(week(0, { mixed: true }), { ...FILTERS, incomplete: true }, 8 * DAY)).toBe(false);
+    expect(kept(week(0, { unsplit: true }), { ...FILTERS, incomplete: true }, 8 * DAY)).toBe(false);
   });
 });
 

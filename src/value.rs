@@ -130,7 +130,7 @@ pub struct Week {
     /// An offer began or ended in the week, and no reading says at what level,
     /// so it has no rate.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub mixed: bool,
+    pub unsplit: bool,
     /// Changes in Claude's shared allowance matched to hourly model spend.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub intervals: Vec<Interval>,
@@ -156,7 +156,7 @@ struct Span {
     level: Option<u64>,
     week: Option<i64>,
     continues: bool,
-    mixed: bool,
+    unsplit: bool,
 }
 
 fn ms(v: Option<&Value>) -> Option<i64> {
@@ -218,7 +218,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
             level: None,
             week: None,
             continues: false,
-            mixed: false,
+            unsplit: false,
         });
     }
     for t in list("trails") {
@@ -249,7 +249,7 @@ fn spans(history: &Value, now: i64) -> Vec<Span> {
             level: None,
             week: None,
             continues: false,
-            mixed: false,
+            unsplit: false,
         });
     }
     out
@@ -529,9 +529,16 @@ fn apply_offers(spans: &mut Vec<Span>, now: i64) {
                     .map_or(s.resets, |n| n.opened.min(s.resets))
                     .min(now);
                 if s.provider == "claude" && s.opened < at && at < end {
-                    if let Some((level, read)) = level_at(s, at, offer).filter(|_| !s.mixed) {
+                    if let Some((level, read)) = level_at(s, at, offer).filter(|_| !s.unsplit) {
                         let mut new = spans[i].split_at(at, Some(level), false);
                         new.level = Some(level);
+                        // The plan runs on across the cut too, and it is
+                        // recorded where it was seen, not in every part.
+                        if new.plans.first().is_none_or(|p| p.at > at)
+                            && let Some(plan) = spans[i].plans.last()
+                        {
+                            new.plans.insert(0, Plan { at, ..plan.clone() });
+                        }
                         // The hours either side of the cut both end on a
                         // reading there, and only on a reading.
                         if read {
@@ -546,7 +553,7 @@ fn apply_offers(spans: &mut Vec<Span>, now: i64) {
                         spans.insert(i + 1, new);
                         i += 1;
                     } else {
-                        spans[i].mixed = true;
+                        spans[i].unsplit = true;
                     }
                 }
                 i += 1;
@@ -726,7 +733,8 @@ pub fn weeks(
             used,
             meter: baseline.map(|_| s.used),
             usd,
-            usd_per_percent: (!mixed && !s.mixed && used > 0 && digest.is_some()).then(|| usd / used as f64),
+            usd_per_percent: (!mixed && !s.unsplit && used > 0 && digest.is_some())
+                .then(|| usd / used as f64),
             unattributed_usd: unattributed,
             partial: covers_from.is_none_or(|from| from > s.opened),
             unpriced,
@@ -737,7 +745,7 @@ pub fn weeks(
                 .map(|o| o.rate),
             week_opened_at: s.week,
             continues: s.continues,
-            mixed: s.mixed,
+            unsplit: s.unsplit,
         });
     }
     out.sort_by_key(|w| std::cmp::Reverse(w.opened_at));
@@ -1457,12 +1465,39 @@ mod tests {
                     [Some(at - 2 * DAY); 2]
                 );
                 assert!(before.continues && !after.continues);
-                assert!(!before.mixed && !after.mixed);
+                assert!(!before.unsplit && !after.unsplit);
                 assert!(close(before.usd_per_percent.unwrap(), 1.0));
                 assert!(close(after.usd_per_percent.unwrap(), 2.0));
                 assert!(close(after.excluded_usd, 0.0));
             }
         }
+    }
+
+    #[test]
+    fn the_plan_runs_on_across_a_cut() {
+        let [offer] = &OFFERS;
+        let plan = |hours: i64, name: &str| json!({"at": offer.from + hours * HOUR, "name": name});
+        let names = |plans: Value| {
+            let mut history = json!({"closed": [], "trails": [{"provider": "claude",
+                "credential": "work", "accountDigest": "d-work", "window": "secondary",
+                "windowMinutes": WEEK_MINUTES, "openedAt": iso(offer.from - 2 * DAY),
+                "resetsAt": iso(offer.from + 5 * DAY),
+                "samples": [[offer.from - HOUR, 24], [offer.from + HOUR, 24]]}]});
+            history["trails"][0]["plans"] = plans;
+            let mut spans = spans(&history, offer.from + DAY);
+            apply_offers(&mut spans, offer.from + DAY);
+            spans
+                .iter()
+                .map(|s| s.plans.iter().map(|p| p.name.clone()).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(json!([plan(-30, "Max")])), [["Max"], ["Max"]]);
+        assert_eq!(names(json!([plan(3, "Max")])), [vec![], vec!["Max"]]);
+        assert_eq!(
+            names(json!([plan(-30, "Pro"), plan(3, "Max")])),
+            [vec!["Pro"], vec!["Pro", "Max"]]
+        );
+        assert_eq!(names(json!([])), [Vec::<String>::new(), vec![]]);
     }
 
     #[test]
@@ -1481,7 +1516,7 @@ mod tests {
             let [week] = weeks.as_slice() else {
                 panic!("{weeks:?}")
             };
-            assert!(week.mixed && week.week_opened_at.is_none() && week.offer.is_none());
+            assert!(week.unsplit && week.week_opened_at.is_none() && week.offer.is_none());
             assert_eq!(week.usd_per_percent, None);
             assert!(close(week.usd, 48.0));
         }
@@ -1533,7 +1568,7 @@ mod tests {
         let [offer] = &OFFERS;
         let weeks = across("codex", offer.from, &[(-1, 24), (1, 24)], false);
         assert_eq!(weeks.len(), 1);
-        assert!(!weeks[0].mixed && weeks[0].offer.is_none());
+        assert!(!weeks[0].unsplit && weeks[0].offer.is_none());
     }
 
     #[test]

@@ -42,7 +42,7 @@ function flags(w: Week): string {
   if (mixed(w)) out.push('plan changed during this week · no comparable rate');
   if (w.offer != null) out.push(`offer: use counted ×${w.offer}, so 1% buys more`);
   else if (w.weekOpenedAt != null) out.push('the part outside the offer');
-  if (w.mixed) out.push('an offer began or ended mid-week, with no reading to split it at');
+  if (w.unsplit) out.push('an offer began or ended mid-week, with no reading to split it at');
   if (w.missingBaseline) out.push('weekly baseline unavailable after Fable reset');
   if (typeof w.baseline === 'number' && w.baseline > 0) out.push(`counted from ${w.baseline}%, where the meter stood`);
   if (w.excludedUsd && w.excludedUsd >= 0.01) out.push(`${money(w.excludedUsd)} before that reading excluded`);

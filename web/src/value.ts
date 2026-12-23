@@ -27,7 +27,7 @@ export type Week = {
   offer?: number;
   weekOpenedAt?: number;
   continues?: boolean;
-  mixed?: boolean;
+  unsplit?: boolean;
   intervals?: Interval[];
 };
 
@@ -76,7 +76,7 @@ export function metered(w: Week): number | null {
 
 // Whether a percent of the week bought what it usually does: an offer's own
 // weeks say nothing about a plan or a model outside it.
-export const usual = (w: Week) => w.offer == null && !w.mixed;
+export const usual = (w: Week) => w.offer == null && !w.unsplit;
 
 // How the latest closed week's dollars per percent compare with the closed
 // weeks before it (four at most): 2 is twice as much, 0.5 half. Null without
@@ -315,7 +315,7 @@ export function kept(w: Week, f: Filters, now: number): boolean {
   if (w.used < f.minUsed) return false;
   if (f.unclaimed && w.unattributedUsd >= 0.01) return false;
   if (f.open && w.open) return false;
-  if (f.incomplete && (w.mixed || mixed(w) || w.partial || w.unpriced || w.missingBaseline)) return false;
+  if (f.incomplete && (w.unsplit || mixed(w) || w.partial || w.unpriced || w.missingBaseline)) return false;
   if (f.idle && w.usd < 0.01) return false;
   if (f.cut && cutShort(w) != null) return false;
   return true;
