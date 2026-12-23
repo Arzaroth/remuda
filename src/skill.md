@@ -22,8 +22,9 @@ account: it is refused (not found, no write access), and a republish without a
 
 remuda's artifact hook notes which account publishes or lists each artifact.
 Before a call on one that another stored login published, it tells you whose it
-is, as additional context starting with `remuda`. It denies a republish without
-a `url`, which would make a second artifact. It does not switch the login,
+is, as additional context starting with `remuda`. When you publish a file
+again without its artifact's `url`, it denies the call, which would make a second
+artifact. It does not switch the login,
 because that would stop the user's other open sessions.
 
 To act as the login that published it, use a session of its own:

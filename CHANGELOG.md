@@ -17,7 +17,8 @@
 - An artifact call no longer switches Claude Code's login. Claude Code now ties
   a session to its account, so the switch stopped other open sessions with
   "This session belongs to another account". The hook names the login that
-  published the artifact and blocks a republish that would duplicate it. Start a
+  published the artifact, and blocks a session from publishing the same file again
+  under another account without the artifact's link. Start a
   session with `REMUDA_ARTIFACT_SWITCH=1` to keep the switch there and back.
 
 ### Fixed

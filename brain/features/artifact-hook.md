@@ -32,7 +32,7 @@ same `file_path`, so the session's file paths are kept too.
 | `owners` | An artifact's slug, and its `artifact_id` when a publish gave one, mapped to the `accountId` it was published or listed under |
 | `sessions.<id>.paths` | The file each artifact was published from in that session |
 | `sessions.<id>.restore` | The login a call was switched to (`on`) and the one to go back to (`back`), while the call runs |
-| `sessions.<id>.seen` | Last event; a session unseen for 30 days with nothing to restore is dropped |
+| `sessions.<id>.seen` | Last event; a session unseen for 30 days is dropped |
 
 Owners are learnt after a successful call (`PostToolUse`), under the account
 the call ran on: a publish's `url`, `artifact_id` and `path`, and every row of a
@@ -59,11 +59,13 @@ stops with "This session belongs to another account, so nothing was sent". The
 hook names the publishing login as `additionalContext` and lets the call go on,
 since the artifact may be shared with the current one. A publish that names its
 file but no `url` (`republishes`) is denied, because it could make a second
-artifact under the current login. That holds in every session, also when the
-owner is not stored or matches several logins.
+artifact under the current login. That also holds in a `remuda run` session,
+and when the owner is not stored or matches several logins. It covers files this
+session published (`sessions.<id>.paths`): in a new session, publishing the same
+file is how Claude Code makes a new artifact.
 
 With `REMUDA_ARTIFACT_SWITCH=1` in the session's environment
-(`artifacts::SWITCH_VAR`), that login is switched to through `ops::switch_when`, by `By::Hook`, which the
+(`artifacts::SWITCH_VAR`), a republish included, that login is switched to through `ops::switch_when`, by `By::Hook`, which the
 log shows as `[artifact hook]`, and the restore is noted. Consecutive calls
 keep the first `back`, so a run of calls returns to the login before the
 first; a restore whose `on` is no longer live was left by a call that never
@@ -83,8 +85,10 @@ is likely refused.
 restore is taken and the CLI switched back to `back`, unless it is no longer
 on `on`: something else moved it meanwhile, and the hook leaves it there.
 
-A restore no event came for (the session died mid-call) is made by the next
-hook of another session once it is 10 minutes old.
+A restore no event came for (the session died mid-call) is made once it is 10
+minutes old, by the next hook of another session that asked for switches. Other
+sessions leave it, and no longer wait for it. Until then the login stays where
+the call left it, unless `remuda use` or auto mode moves it.
 
 Each switch is an ordinary one and starts auto mode's dwell. The switch to the
 publishing login also waits for TokenGauge's next fetch, which keeps auto mode

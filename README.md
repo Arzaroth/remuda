@@ -285,8 +285,9 @@ A switch moves every open Claude Code session to the other account, and an
 artifact belongs to the account that published it: after a switch, a session
 can no longer update its own page. remuda's artifact hook notes which login
 publishes or lists each artifact. On a call for one that another login
-published, it tells the session whose it is, and it blocks a republish that
-would make a second artifact under the wrong account. It leaves the login alone:
+published, it tells the session whose it is. When the session publishes the
+same file again without the link, it blocks the call, which would make a second
+artifact under the wrong account. It leaves the login alone:
 Claude Code ties a session to its account and stops any session that sends while
 another account is signed in.
 
