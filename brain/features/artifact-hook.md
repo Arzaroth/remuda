@@ -67,9 +67,10 @@ first; a restore whose `on` is no longer live was left by a call that never
 returned, and the live login becomes `back` instead. An owner several logins
 may be is never switched to: the hook names them. The hook says what it did as `additionalContext`, so the session knows.
 
-When another such session's call is on the login this one must leave (its restore
-has `on` equal to the live login), the hook waits, unlocked, for up to 30
-seconds, then switches anyway.
+When another session's call moved the login off the one this call needs (its
+restore has `on` equal to the live login), the hook waits, unlocked, for up to
+30 seconds for it to come back. Then it switches if this session asked for
+that, and otherwise names the owner or denies the republish as above.
 
 An owner remuda does not store, or a switch that is refused (the login is in a
 run session, say), is said to the session as context; the call goes ahead and
