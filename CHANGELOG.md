@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-23
+
 ### Added
 
 - Usage → Value separates consecutive weeks by recorded plan. A week with
