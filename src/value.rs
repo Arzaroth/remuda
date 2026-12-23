@@ -16,6 +16,10 @@
 //! A login whose weekly window moved to another slot
 //! keeps the weeks that ended before the move; a week the move cut through
 //! is not counted, since its percent covers the whole of it.
+//!
+//! A week an [`Offer`] began or ended in is cut there, since a percent bought
+//! more on one side than on the other. The meter runs on across the cut: the
+//! later part counts from the level it stood at.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -33,6 +37,31 @@ const CLOCK_SKEW_MS: u64 = 2_000;
 const HOUR_MS: i64 = 3_600_000;
 const WEEK_MINUTES: u64 = 10_080;
 const FABLE: &str = "claude-weekly-scoped-fable";
+/// A dated offer during which Claude counts usage at another rate.
+#[derive(Serialize)]
+pub struct Offer {
+    from: i64,
+    until: i64,
+    rate: f64,
+}
+
+/// <https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion>,
+/// from 2026-12-21T19:00Z to 2027-01-04T00:00Z.
+const OFFERS: [Offer; 1] = [Offer {
+    from: 1_797_879_600_000,
+    until: 1_799_020_800_000,
+    rate: 0.5,
+}];
+
+/// The offers that change how fast `provider`'s windows fill.
+pub fn offers(provider: &str) -> &'static [Offer] {
+    if provider == "claude" { &OFFERS } else { &[] }
+}
+
+/// The most points the meter may move between the readings either side of a
+/// cut: past it, how many fell on which side is a guess.
+const CUT_POINTS: u64 = 2;
+
 const FIXED: [&str; 3] = ["primary", "secondary", "tertiary"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
@@ -94,6 +123,21 @@ pub struct Week {
     /// Some usage no record attributes to a login had no price, so
     /// `unattributed_usd` is short.
     pub unattributed_unpriced: bool,
+    /// What usage counted for against its usual rate, in a week or a part of
+    /// one inside an offer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<f64>,
+    /// When the whole week opened, for a part of one cut where an offer began
+    /// or ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub week_opened_at: Option<i64>,
+    /// The part ends at such a cut, not at a reset.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub continues: bool,
+    /// An offer began or ended in the week, and no reading says at what level,
+    /// so it has no rate.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unsplit: bool,
     /// Changes in Claude's shared allowance matched to hourly model spend.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub intervals: Vec<Interval>,
@@ -115,6 +159,11 @@ struct Span {
     samples: Samples,
     seen: Option<i64>,
     carry: bool,
+    /// Where the meter stood at `opened`, for a part an offer's end cut off.
+    level: Option<u64>,
+    week: Option<i64>,
+    continues: bool,
+    unsplit: bool,
 }
 
 fn ms(v: Option<&Value>) -> Option<i64> {
@@ -174,6 +223,10 @@ fn spans(history: &History, now: i64) -> Vec<Span> {
             seen: ms(c.get("seenAt")).or_else(|| samples.last().map(|s| s.0)),
             samples,
             carry: false,
+            level: None,
+            week: None,
+            continues: false,
+            unsplit: false,
         });
     }
     for t in list("trails") {
@@ -206,6 +259,10 @@ fn spans(history: &History, now: i64) -> Vec<Span> {
             seen: samples.last().map(|s| s.0),
             samples,
             carry: false,
+            level: None,
+            week: None,
+            continues: false,
+            unsplit: false,
         });
     }
     out
@@ -410,6 +467,7 @@ impl Span {
             samples,
             opened: at,
             carry,
+            level: None,
             ..self.clone()
         };
         self.open = false;
@@ -538,6 +596,80 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
     }
 }
 
+/// Where the meter stood at `at`, and whether that is a reading rather than an
+/// estimate from the ones either side. `None` when they are missing or too far
+/// apart to say.
+fn level_at(s: &Span, at: i64, offer: &Offer) -> Option<(u64, bool)> {
+    let origin = (s.opened, s.level.unwrap_or(0));
+    let known = (!s.carry || s.level.is_some()).then_some(origin);
+    let (t0, u0) = s
+        .samples
+        .iter()
+        .copied()
+        .take_while(|(t, _)| *t <= at)
+        .last()
+        .or(known)?;
+    if t0 == at {
+        return Some((u0, true));
+    }
+    let &(t1, u1) = s.samples.iter().find(|(t, _)| *t > at)?;
+    let rise = u1.checked_sub(u0).filter(|n| *n <= CUT_POINTS)?;
+    let (before, after) = ((at - t0) as f64, (t1 - at) as f64);
+    let (before, after) = if at == offer.from {
+        (before, after * offer.rate)
+    } else {
+        (before * offer.rate, after)
+    };
+    let level = u0 + (rise as f64 * before / (before + after)).round() as u64;
+    Some((level, rise == 0))
+}
+
+/// Cuts Claude's weeks where an offer began or ended.
+fn apply_offers(spans: &mut Vec<Span>, now: i64) {
+    for offer in &OFFERS {
+        for at in [offer.from, offer.until] {
+            let mut i = 0;
+            while i < spans.len() {
+                let s = &spans[i];
+                let end = spans
+                    .get(i + 1)
+                    .filter(|n| s.same_meter(n))
+                    .map_or(s.resets, |n| n.opened.min(s.resets))
+                    .min(now);
+                if s.provider == "claude" && s.opened < at && at < end {
+                    if let Some((level, read)) = level_at(s, at, offer).filter(|_| !s.unsplit) {
+                        let mut new = spans[i].split_at(at, Some(level), false);
+                        new.level = Some(level);
+                        // The plan runs on across the cut too, and it is
+                        // recorded where it was seen, not in every part.
+                        if new.plans.first().is_none_or(|p| p.at > at)
+                            && let Some(plan) = spans[i].plans.last()
+                        {
+                            new.plans.insert(0, Plan { at, ..plan.clone() });
+                        }
+                        // The hours either side of the cut both end on a
+                        // reading there, and only on a reading.
+                        if read {
+                            spans[i].samples.push((at, level));
+                            if new.samples.first().is_none_or(|(t, _)| *t > at) {
+                                new.samples.insert(0, (at, level));
+                            }
+                        }
+                        let week = spans[i].week.unwrap_or(spans[i].opened);
+                        (spans[i].week, new.week) = (Some(week), Some(week));
+                        spans[i].continues = true;
+                        spans.insert(i + 1, new);
+                        i += 1;
+                    } else {
+                        spans[i].unsplit = true;
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+}
+
 /// The weeks of every login, newest first. A week's login is the one `known`
 /// maps the account digest TokenGauge recorded with it to, else the one
 /// `digests` gives its provider and name: a name the store reused for another
@@ -587,6 +719,7 @@ pub fn weeks(
     });
     reconcile_windows(&mut spans);
     apply_resets(&mut spans, events, now);
+    apply_offers(&mut spans, now);
     let day_ms = |date: &str| -> Option<(i64, i64)> {
         let day = date.parse::<Date>().ok()?;
         let start = day.to_zoned(tz.clone()).ok()?;
@@ -634,7 +767,10 @@ pub fn weeks(
         let fable = s.window == FABLE;
         // A Fable grant refunds only Fable's share of the weekly meter.
         // Match both dollars and points from the first known weekly level.
-        let baseline = s.carry.then(|| s.samples.first().copied()).flatten();
+        let baseline = match s.level {
+            Some(level) => Some((s.opened, level)),
+            None => s.carry.then(|| s.samples.first().copied()).flatten(),
+        };
         let (start_at, used) = match baseline {
             Some((at, n)) if n > 0 => (at.max(s.opened), s.used.saturating_sub(n)),
             None if s.carry => (s.opened, 0),
@@ -714,11 +850,19 @@ pub fn weeks(
             used,
             meter: baseline.map(|_| s.used),
             usd,
-            usd_per_percent: (!mixed && used > 0 && digest.is_some()).then(|| usd / used as f64),
+            usd_per_percent: (!mixed && !s.unsplit && used > 0 && digest.is_some())
+                .then(|| usd / used as f64),
             unattributed_usd: unattributed,
             partial: covers_from.is_none_or(|from| from > s.opened),
             unpriced,
             unattributed_unpriced: nobody_unpriced,
+            offer: OFFERS
+                .iter()
+                .find(|o| s.provider == "claude" && o.from <= s.opened && ends <= o.until)
+                .map(|o| o.rate),
+            week_opened_at: s.week,
+            continues: s.continues,
+            unsplit: s.unsplit,
         });
     }
     out.sort_by_key(|w| std::cmp::Reverse(w.opened_at));
@@ -1413,6 +1557,193 @@ mod tests {
             &TimeZone::UTC,
             MON + 2 * DAY,
         )
+    }
+
+    /// The weeks of one Claude login open across `at`, two days into a week
+    /// with a dollar an hour from a day before `at` to a day after it.
+    fn across(provider: &str, at: i64, samples: &[(i64, u64)], open: bool) -> Vec<Week> {
+        let opened = at - 2 * DAY;
+        let samples: Vec<_> = samples.iter().map(|(h, n)| (at + h * HOUR, *n)).collect();
+        let used = samples.last().map_or(40, |s| s.1);
+        let window = json!({"provider": provider, "credential": "work", "window": "secondary",
+            "accountDigest": "d-work",
+            "windowMinutes": WEEK_MINUTES, "openedAt": iso(opened), "resetsAt": iso(opened + 7 * DAY),
+            "seenAt": iso(at + DAY), "used": used, "samples": samples});
+        let history = json!({if open { "trails" } else { "closed" }: [window]});
+        let spent: Vec<_> = (-24..24)
+            .map(|h| (at + h * HOUR, Some("d-work"), 1.0))
+            .collect();
+        let mut rows = hourly(&spent);
+        for row in &mut rows.rows {
+            row.provider = provider.into();
+        }
+        let now = if open { at + DAY } else { opened + 8 * DAY };
+        let digests = HashMap::from([((provider.into(), "work".into()), "d-work".into())]);
+        let mut weeks = weeks(
+            &history,
+            &[],
+            &rows,
+            &digests,
+            &known(),
+            &TimeZone::UTC,
+            now,
+        );
+        weeks.reverse();
+        weeks
+    }
+
+    #[test]
+    fn a_week_is_cut_where_an_offer_begins_and_where_it_ends() {
+        let [offer] = &OFFERS;
+        for open in [false, true] {
+            for (at, rates) in [
+                (offer.from, [None, Some(offer.rate)]),
+                (offer.until, [Some(offer.rate), None]),
+            ] {
+                let weeks = across("claude", at, &[(-24, 0), (-1, 24), (1, 24), (24, 36)], open);
+                let [before, after] = weeks.as_slice() else {
+                    panic!("{weeks:?}")
+                };
+                assert_eq!((before.ends_at, after.opened_at), (at, at));
+                assert_eq!((before.used, after.used), (24, 12));
+                assert_eq!((after.baseline, after.meter), (Some(24), Some(36)));
+                assert_eq!([before.offer, after.offer], rates);
+                assert_eq!([before.open, after.open], [false, open]);
+                assert_eq!(
+                    [before.week_opened_at, after.week_opened_at],
+                    [Some(at - 2 * DAY); 2]
+                );
+                assert!(before.continues && !after.continues);
+                assert!(!before.unsplit && !after.unsplit);
+                assert!(close(before.usd_per_percent.unwrap(), 1.0));
+                assert!(close(after.usd_per_percent.unwrap(), 2.0));
+                assert!(close(after.excluded_usd, 0.0));
+            }
+        }
+    }
+
+    #[test]
+    fn the_plan_runs_on_across_a_cut() {
+        let [offer] = &OFFERS;
+        let plan = |hours: i64, name: &str| json!({"at": offer.from + hours * HOUR, "name": name});
+        let names = |plans: Value| {
+            let mut history = json!({"closed": [], "trails": [{"provider": "claude",
+                "credential": "work", "accountDigest": "d-work", "window": "secondary",
+                "windowMinutes": WEEK_MINUTES, "openedAt": iso(offer.from - 2 * DAY),
+                "resetsAt": iso(offer.from + 5 * DAY),
+                "samples": [[offer.from - HOUR, 24], [offer.from + HOUR, 24]]}]});
+            history["trails"][0]["plans"] = plans;
+            let history = History {
+                data: history,
+                written_at: Some(offer.from + DAY),
+            };
+            let mut spans = spans(&history, offer.from + DAY);
+            apply_offers(&mut spans, offer.from + DAY);
+            spans
+                .iter()
+                .map(|s| s.plans.iter().map(|p| p.name.clone()).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(json!([plan(-30, "Max")])), [["Max"], ["Max"]]);
+        assert_eq!(names(json!([plan(3, "Max")])), [vec![], vec!["Max"]]);
+        assert_eq!(
+            names(json!([plan(-30, "Pro"), plan(3, "Max")])),
+            [vec!["Pro"], vec!["Pro", "Max"]]
+        );
+        assert_eq!(names(json!([])), [Vec::<String>::new(), vec![]]);
+    }
+
+    #[test]
+    fn a_small_rise_across_a_cut_falls_by_the_rate_on_each_side() {
+        let [offer] = &OFFERS;
+        // Two hours before at the usual rate, two after at half of it.
+        let weeks = across("claude", offer.from, &[(-2, 10), (2, 12), (24, 20)], true);
+        assert_eq!((weeks[0].used, weeks[1].used), (11, 9));
+    }
+
+    #[test]
+    fn a_first_reading_after_a_cut_is_read_against_the_empty_meter_the_week_opened_with() {
+        let [offer] = &OFFERS;
+        let weeks = across("claude", offer.from, &[(1, 2), (24, 10)], true);
+        assert_eq!((weeks[0].used, weeks[1].used), (2, 8));
+        let [week] = &across("claude", offer.from, &[(1, 3), (24, 10)], true)[..] else {
+            panic!()
+        };
+        assert!(week.unsplit && week.usd_per_percent.is_none());
+    }
+
+    #[test]
+    fn a_cut_no_reading_places_leaves_the_week_whole_and_without_a_rate() {
+        let [offer] = &OFFERS;
+        for samples in [&[(-10, 10), (10, 20)][..], &[], &[(-10, 10)]] {
+            let weeks = across("claude", offer.from, samples, false);
+            let [week] = weeks.as_slice() else {
+                panic!("{weeks:?}")
+            };
+            assert!(week.unsplit && week.week_opened_at.is_none() && week.offer.is_none());
+            assert_eq!(week.usd_per_percent, None);
+            assert!(close(week.usd, 48.0));
+        }
+    }
+
+    #[test]
+    fn a_reading_at_the_cut_needs_none_near_it() {
+        let [offer] = &OFFERS;
+        for (samples, used) in [(&[(0, 24), (1, 30)][..], (24, 6)), (&[(0, 24)], (24, 0))] {
+            let weeks = across("claude", offer.from, samples, true);
+            assert_eq!((weeks[0].used, weeks[1].used), used);
+        }
+    }
+
+    #[test]
+    fn the_hours_beside_a_cut_keep_their_intervals_when_the_level_was_read() {
+        let [offer] = &OFFERS;
+        let hours = |samples: &[(i64, u64)]| {
+            across("claude", offer.from, samples, true)
+                .iter()
+                .map(|w| {
+                    w.intervals
+                        .iter()
+                        .map(|i| {
+                            (
+                                (i.from - offer.from) / HOUR,
+                                (i.until - offer.from) / HOUR,
+                                i.used,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            hours(&[(-1, 20), (0, 24), (1, 25)]),
+            [vec![(-1, 0, 4)], vec![(0, 1, 1)]]
+        );
+        assert_eq!(
+            hours(&[(-1, 24), (1, 24)]),
+            [vec![(-1, 0, 0)], vec![(0, 1, 0)]]
+        );
+        // An estimated level bounds no interval.
+        assert_eq!(hours(&[(-1, 24), (1, 26)]), [vec![], vec![]]);
+    }
+
+    #[test]
+    fn another_provider_s_week_is_not_cut() {
+        let [offer] = &OFFERS;
+        let weeks = across("codex", offer.from, &[(-1, 24), (1, 24)], false);
+        assert_eq!(weeks.len(), 1);
+        assert!(!weeks[0].unsplit && weeks[0].offer.is_none());
+    }
+
+    #[test]
+    fn a_week_whole_inside_an_offer_is_marked_and_not_a_part() {
+        let [offer] = &OFFERS;
+        let weeks = across("claude", offer.from + 3 * DAY, &[(-1, 24), (1, 24)], false);
+        assert_eq!(weeks.len(), 1);
+        assert_eq!(
+            (weeks[0].offer, weeks[0].week_opened_at),
+            (Some(offer.rate), None)
+        );
     }
 
     #[test]

@@ -308,6 +308,17 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   it separately as `excludedUsd` (listed from a cent). Its Used is that
   change, with the meter's own last reading (`meter`) under it. Without a retained reading
   it shows no weekly rate. The history files themselves stay unchanged.
+  A Claude week is also cut where a usage offer began or ended (`OFFERS`,
+  `apply_offers`), since 1% buys more on one side than on the other. The meter
+  and the plan run on across the cut, so the later part counts from the level it stood at,
+  with the spend from the cut on. `offer` is the rate in force. Both parts carry
+  `weekOpenedAt`, the whole week's opening, and `continues` marks one that ends
+  at a cut and not at a reset. The 0% a week opens at counts as a reading.
+  When the readings either side are missing or more than two points apart, the week stays whole, is marked `unsplit` and has no rate. TokenGauge
+  drops a closed week's samples after eight weeks, so its parts become one
+  `unsplit` week then. Weeks and parts inside an offer, and `unsplit` weeks, set no
+  comparison, plan weight or model rate. Nothing is rescaled, so an account the
+  offer left out still shows its true figures.
   Spend no record attributes is shown beside the week, a week
   with unpriced use of its login or from before the usage record starts is
   marked, and a week of a login neither the store nor the attribution ledger
@@ -431,6 +442,17 @@ it gives back and whose it is, and the burn.
   daylight saving changes of an hour or half of one. Each login's own usual burn comes from every hour that login was on
   record, which can reach further back than the pool's, the ones it sat full
   left out. A window with no trail adds no hours, whatever its opening.
+- **A usage offer** (`OFFERS` in `src/value.rs`) changes how much percent the
+  same work costs. The server sends each provider's offers (`shown.offers`).
+  The usual week is learnt at the usual rate, a rise during an offer counting
+  for what it would have cost outside it, and every hour ahead spends at the
+  rate in force then (`rateAt`, `steady`). The Usual week figure is at the usual
+  rate, and says "outside the offer" while one runs. Every Claude login is taken
+  to have the offer: nothing reports it, so one left out is learnt at twice its
+  use for those days. A Last 1h, 3h or 6h burn
+  is read the same way, so one measured across an end of the offer is at the rate
+  in force after it. A projection changes rate at the offer's own minute, not at
+  the next hour.
 - **Pace** picks what the projection spends: Usual week (the default) spends
   each coming hour what that hour of a usual week does, flat through the
   nights and days off; Last 1h, 3h or 6h spend that burn around the clock.

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HOUR, MIN } from './format';
-import { burn, capacity, hourAfter, knownFrom, logins, pick, project, rateAt, recorded, remaining, shares, usual, type Login, type Point } from './quota';
+import { burn, capacity, hourAfter, knownFrom, logins, pick, project, rateAt, recorded, remaining, shares, steady, usual, weekly, type Login, type Point } from './quota';
 import type { Combined, Window } from './types';
 
 const NOW = Date.UTC(2026, 10, 4, 12);
@@ -153,7 +153,7 @@ describe('shares', () => {
 describe('project', () => {
   it('drains the login that resets soonest, then refills it at its reset', () => {
     const ls = [login('late', 0, 10 * HOUR), login('soon', 50, 4 * HOUR)];
-    const p = project(ls, NOW, 10, NOW + 6 * HOUR);
+    const p = project(ls, NOW, steady(10, NOW, []), NOW + 6 * HOUR);
     expect(p.points).toEqual([
       [NOW, 150],
       [NOW + 4 * HOUR, 110],
@@ -167,7 +167,7 @@ describe('project', () => {
 
   it('moves on to the next login when one runs dry and says when the pool empties', () => {
     const ls = [login('a', 80, 10 * HOUR), login('b', 90, 20 * HOUR)];
-    const p = project(ls, NOW, 10, NOW + 12 * HOUR);
+    const p = project(ls, NOW, steady(10, NOW, []), NOW + 12 * HOUR);
     expect(p.firstEmpty).toEqual({ at: NOW + 2 * HOUR, name: 'a' });
     expect(p.poolEmpty).toBe(NOW + 3 * HOUR);
     expect(p.points).toContainEqual([NOW + 3 * HOUR, 0]);
@@ -176,29 +176,29 @@ describe('project', () => {
   });
 
   it('spends a lighter plan faster in its own percent', () => {
-    const p = project([login('pro', 0, 100 * HOUR, [], 0.1)], NOW, 1, NOW + 20 * HOUR);
+    const p = project([login('pro', 0, 100 * HOUR, [], 0.1)], NOW, steady(1, NOW, []), NOW + 20 * HOUR);
     expect(p.firstEmpty?.at).toBe(NOW + 10 * HOUR);
   });
 
   it('opens an unopened window at its first spend', () => {
-    const p = project([login('idle', 0, null)], NOW, 10, NOW + WEEK + HOUR);
+    const p = project([login('idle', 0, null)], NOW, steady(10, NOW, []), NOW + WEEK + HOUR);
     expect(p.firstEmpty).toEqual({ at: NOW + 10 * HOUR, name: 'idle' });
     expect(p.refills).toEqual([{ at: NOW + WEEK, gain: 100, name: 'idle' }]);
   });
 
   it('refills a reset already past at once, never stepping back', () => {
-    const p = project([login('a', 70, -HOUR)], NOW, 0, NOW + HOUR);
+    const p = project([login('a', 70, -HOUR)], NOW, steady(0, NOW, []), NOW + HOUR);
     expect(p.refills).toEqual([{ at: NOW, gain: 70, name: 'a' }]);
     expect(p.points.every(([t], i) => !i || t >= p.points[i - 1][0])).toBe(true);
     expect(p.points.at(-1)).toEqual([NOW + HOUR, 100]);
   });
 
   it('says an empty pool is empty now', () => {
-    expect(project([login('a', 100, HOUR)], NOW, 10, NOW + 2 * HOUR).poolEmpty).toBe(NOW);
+    expect(project([login('a', 100, HOUR)], NOW, steady(10, NOW, []), NOW + 2 * HOUR).poolEmpty).toBe(NOW);
   });
 
   it('only refills at no burn, and a window starts again after its reset', () => {
-    const p = project([login('a', 40, HOUR)], NOW, 0, NOW + WEEK + 2 * HOUR);
+    const p = project([login('a', 40, HOUR)], NOW, steady(0, NOW, []), NOW + WEEK + 2 * HOUR);
     expect(p.refills.map((r) => r.at)).toEqual([NOW + HOUR]);
     expect(p.points.at(-1)).toEqual([NOW + WEEK + 2 * HOUR, 100]);
   });
@@ -238,6 +238,66 @@ describe('usual', () => {
     expect(rateAt(u.slots)(at(1, 10))).toBeCloseTo(3);
     expect(rateAt(u.slots)(at(1, 15))).toBeCloseTo(0);
     expect(rateAt(u.slots)(at(1, 3))).toBeCloseTo(0);
+  });
+
+  it('learns the same week when an offer halved what part of it cost', () => {
+    const offer = { from: at(-4, 0), until: at(7, 0), rate: 0.5 };
+    let paid = 0;
+    let was = 0;
+    const halved = mornings(-7, 0).map(([t, used]): Point => {
+      paid += (used - was) * (t > offer.from ? 0.5 : 1);
+      was = used;
+      return [t, paid];
+    });
+    const usualWeek = usual([week('max', 0, mornings(-7, 0))], MID)!;
+    const u = usual([week('max', 0, halved)], MID, [offer])!;
+    u.slots.forEach((v, i) => expect(v).toBeCloseTo(usualWeek.slots[i]));
+    expect(usual([week('max', 0, halved)], MID)!.week).toBeLessThan(u.week);
+    expect(rateAt(u.slots, [offer])(at(1, 10))).toBeCloseTo(1.5);
+    expect(rateAt(u.slots, [offer])(at(8, 10))).toBeCloseTo(3);
+  });
+
+  it('spends a kept up burn at the full rate once an offer ends', () => {
+    const offer = { from: NOW - 24 * HOUR, until: NOW + 10 * HOUR, rate: 0.5 };
+    const ls = [login('max', 70, 3 * 24 * HOUR, [[NOW - HOUR, 69]])];
+    expect(project(ls, NOW, steady(1, NOW, [offer]), NOW + 48 * HOUR).poolEmpty).toBeCloseTo(NOW + 20 * HOUR);
+    expect(shares(ls, NOW, 1, null, [offer])[0].empty).toBeCloseTo(NOW + 20 * HOUR);
+    const over = steady(1, NOW, [{ ...offer, until: NOW }]);
+    expect([over.at(NOW), over.until(NOW)]).toEqual([1, Infinity]);
+  });
+
+  it('reads one workload the same whichever side of an offer it was measured on', () => {
+    const offer = { from: NOW - HOUR, until: NOW + 100 * HOUR, rate: 0.5 };
+    const ls = [login('max', 25, null, [[NOW - 3 * HOUR, 10], [NOW - 2 * HOUR, 16], [NOW - HOUR, 22]])];
+    expect(burn(ls, NOW, 3, [offer])).toBeCloseTo(3);
+    expect(shares(ls, NOW, 3, null, [offer])[0].own).toBeCloseTo(3);
+    expect(burn(ls, NOW, 3)).toBeCloseTo(5);
+  });
+
+  it('reads each rise at its own rate, one the lookback or an offer cuts included', () => {
+    const ended = { from: NOW - WEEK, until: NOW - HOUR, rate: 0.5 };
+    const uneven = [login('max', 16, null, [[NOW - 3 * HOUR, 10], [NOW - 2 * HOUR, 13], [NOW - HOUR, 16]])];
+    expect(burn(uneven, NOW, 3, [ended])).toBeCloseTo(4);
+    const began = { from: NOW - HOUR, until: NOW + WEEK, rate: 0.5 };
+    const sparse = [login('max', 9, null, [[NOW - 2 * HOUR, 0]])];
+    expect(burn(sparse, NOW, 1, [began])).toBeCloseTo(3);
+    expect(shares(sparse, NOW, 1, null, [began])[0].own).toBeCloseTo(3);
+  });
+
+  it('changes rate at the minute an offer ends, inside an hour', () => {
+    const offer = { from: NOW - WEEK, until: NOW + 30 * MIN, rate: 0.5 };
+    const ls = [login('max', 96, WEEK, [[NOW - HOUR, 92]])];
+    const dry = NOW + 45 * MIN;
+    expect(project(ls, NOW, steady(4, NOW, [offer]), NOW + 5 * HOUR).poolEmpty).toBeCloseTo(dry);
+    expect(project(ls, NOW, weekly(Array(168).fill(8), [offer]), NOW + 5 * HOUR).poolEmpty).toBeCloseTo(dry);
+    expect(shares(ls, NOW, 1, null, [offer])[0].empty).toBeCloseTo(dry);
+  });
+
+  it('says when a kept up burn empties a login however far off that is', () => {
+    const offer = { from: NOW + 20 * 24 * HOUR, until: NOW + 34 * 24 * HOUR, rate: 0.5 };
+    const ls = [login('max', 10, null, [[NOW - 4 * HOUR, 9]])];
+    expect(shares(ls, NOW, 4, null, [offer])[0].empty).toBeCloseTo(NOW + 15 * 24 * HOUR);
+    expect(shares([{ ...ls[0], samples: [[NOW - 4 * HOUR, 10], [NOW, 10]] }], NOW, 4, null, [offer])[0].empty).toBeNull();
   });
 
   it('weighs each login and counts only the hours every login is on record', () => {
@@ -356,7 +416,7 @@ describe('the hour after, through daylight saving changes', () => {
 describe('project at an hourly pace', () => {
   it('holds the pool through hours that usually spend nothing', () => {
     const ls = [week('max', 0, [])];
-    const pace = (t: number) => (new Date(t).getHours() >= 9 && new Date(t).getHours() < 12 ? 3 : 0);
+    const pace = weekly(Array.from({ length: 168 }, (_, i) => (i % 24 >= 9 && i % 24 < 12 ? 3 : 0)), []);
     const { points } = project(ls, MID, pace, at(1, 0));
     const value = (t: number) => points.find(([p]) => p === t)?.[1];
     expect(value(at(0, 9))).toBeCloseTo(100);

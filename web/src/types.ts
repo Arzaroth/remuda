@@ -90,12 +90,16 @@ export type Combined = {
   leftOut: string[];
 };
 
+// While it runs, the same work moves the percent `rate` times as fast.
+export type Offer = { from: number; until: number; rate: number };
+
 export type ProviderShown = {
   usage: Shown | null;
   accounts: Record<string, Shown>;
   weighable: boolean;
   weighted: Combined[];
   absolute: Combined[];
+  offers?: Offer[];
 };
 
 export type AutoSeen = {

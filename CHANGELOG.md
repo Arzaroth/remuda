@@ -6,6 +6,18 @@
 
 - Usage → Value separates consecutive weeks by recorded plan. A week with
   a plan change shows spend and usage without a misleading rate.
+- Value splits a Claude week where the holiday offer began or ended
+  (December 21, 19:00 UTC to January 4, 00:00 UTC), since 1% buys about twice
+  as much during it. Each part has its own rate. The offer's parts are left out
+  of the comparison with the weeks before, the measured plan weight and the
+  model rates.
+
+### Fixed
+
+- Quota's forecast allows for Claude's holiday offer. The usual week is learnt
+  as if use had counted at its usual rate, and the hours ahead spend at the
+  rate in force, so January is no longer projected from halved use. The Last
+  1h, 3h and 6h paces also speed up when the offer ends.
 
 ### Fixed
 

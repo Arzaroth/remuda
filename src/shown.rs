@@ -39,6 +39,7 @@ pub fn shown(state: &Value) -> Value {
                 "weighable": weighable(&creds, usage.as_ref()),
                 "weighted": combine(&creds, usage.as_ref(), true),
                 "absolute": combine(&creds, usage.as_ref(), false),
+                "offers": crate::value::offers(id),
             }),
         );
     }
@@ -242,6 +243,15 @@ mod tests {
     fn of(creds: &[Value], usage: Value, weighted: bool) -> Vec<Value> {
         let refs: Vec<&Value> = creds.iter().collect();
         combine(&refs, Some(&usage), weighted)
+    }
+
+    #[test]
+    fn the_offers_go_with_the_provider_they_change() {
+        let shown = shown(&json!({"providers": [{"id": "claude"}, {"id": "codex"}]}));
+        let offer = &shown["claude"]["offers"][0];
+        assert_eq!(offer["rate"], 0.5);
+        assert!(offer["from"].as_i64() < offer["until"].as_i64());
+        assert_eq!(shown["codex"]["offers"], json!([]));
     }
 
     #[test]
