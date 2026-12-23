@@ -789,8 +789,8 @@ pub mod testing {
     /// A loopback port nothing listens on: bound for the whole run without
     /// listening, so connecting is refused at once and no other test's server
     /// can be given it. macOS drops a connection to such a port instead, and
-    /// the client waits out its timeout, so there it is port 1: never handed
-    /// out by the system, and only root can bind it.
+    /// the client waits out its timeout, so there it is port 1, below any
+    /// the system hands out.
     pub static OFFLINE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         use socket2::{Domain, Socket, Type};
         if cfg!(target_os = "macos") {
@@ -896,8 +896,12 @@ mod tests {
 
     #[test]
     fn offline_keeps_its_port_for_the_whole_run() {
-        let addr = OFFLINE.trim_start_matches("http://");
-        assert!(std::net::TcpListener::bind(addr).is_err());
+        let addr: std::net::SocketAddr = OFFLINE.trim_start_matches("http://").parse().unwrap();
+        if cfg!(target_os = "macos") {
+            assert!(addr.port() < 1024, "the system may hand out {addr}");
+        } else {
+            assert!(std::net::TcpListener::bind(addr).is_err());
+        }
     }
 
     #[test]
