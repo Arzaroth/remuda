@@ -13,6 +13,8 @@ import {
   drift,
   FILTERS,
   metered,
+  mixed,
+  planLabel,
   modelRates,
   plans,
   waiting,
@@ -37,6 +39,7 @@ const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 
 function flags(w: Week): string {
   const out: string[] = [];
   if (w.open) out.push('so far');
+  if (mixed(w)) out.push('plan changed during this week · no comparable rate');
   if (w.missingBaseline) out.push('weekly baseline unavailable after Fable reset');
   if (typeof w.baseline === 'number' && w.baseline > 0) out.push(`counted from ${w.baseline}%, where the meter stood after the reset`);
   if (w.excludedUsd && w.excludedUsd >= 0.01) out.push(`${money(w.excludedUsd)} before that reading excluded`);
@@ -69,7 +72,7 @@ const ORDERS: [Order, string][] = [
   ['name', 'By name'],
 ];
 const weeksText = (n: number) => `${n} week${n === 1 ? '' : 's'}`;
-const names = (ps: Plan[]) => ps.map((p) => p.login).join(', ');
+const names = (ps: Plan[]) => ps.map((p) => `${p.login} (${planLabel(p)})`).join(', ');
 
 const share = (points: number, digits = 3) => `${points.toLocaleString(undefined, { maximumSignificantDigits: digits })}%`;
 
@@ -293,6 +296,7 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                 <h3 class="u-plan">
                   <ProviderIcon provider={p.provider} size={20} />
                   <span>{p.login}</span>
+                  <small class="u-sub">{planLabel(p)}</small>
                   <Show when={ratio() != null}>
                     <small class="u-sub">Last week: {changeText(ratio()!)}</small>
                   </Show>
@@ -300,14 +304,14 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                     {(w) => (
                       <small
                         class="u-sub"
-                        title="The plan weight TokenGauge gives this login, and the one its dollars per percent over its last four whole weeks say, against the largest plan's"
+                        title="The plan weight TokenGauge gives this login, and the one its dollars per percent over its last four whole weeks on this plan say, against the largest plan's"
                       >
                         Weight {factor(w().advertised)} advertised, {factor(w().measured)} measured
                       </small>
                     )}
                   </Show>
                 </h3>
-                <Show when={p.provider === 'claude' && !scoped()}>
+                <Show when={p.provider === 'claude' && !scoped() && !mixed(p.weeks[0])}>
                   <ModelValue weeks={weeks} until={props.answer.matchedUntil} />
                 </Show>
                 <Show when={charted().length > 1}>

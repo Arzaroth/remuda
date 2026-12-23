@@ -18,7 +18,8 @@
     "src/proxy/*.rs"
   ],
   "brain/architecture/web.md": [
-    "web/src/api.ts"
+    "web/src/api.ts",
+    "src/value.rs"
   ],
   "brain/architecture/distribution.md": [
     "src/project.rs"
@@ -27,5 +28,11 @@
     ".github/workflows/ci.yml",
     ".repo/coverage",
     ".repo/test"
+  ],
+  "brain/features/web-page.md": [
+    "src/value.rs",
+    "web/src/value.ts",
+    "web/src/value.test.ts",
+    "web/src/components/Value.tsx"
   ]
 }

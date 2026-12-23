@@ -112,6 +112,9 @@ The [coverage job](../../.github/workflows/ci.yml) reuses Cargo registry and Git
 downloads for the same OS, architecture and lockfile. It rebuilds the instrumented binaries.
 
 The gate fails if the branch has no commits beyond the comparison base.
+It also fails if the branch exceeds a file limit in
+[reviewers.json](../../.repo/reviewers.json). See
+[DEC-20261222-c34426](../decisions/DEC-20261222-c34426-reviewer-file-limits.md).
 On a fork, fetch the upstream target and set `BASE_REF` to that ref.
 For a full scan without a branch diff, use `mise run audit`.
 

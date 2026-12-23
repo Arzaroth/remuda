@@ -35,9 +35,31 @@ const WEEK_MINUTES: u64 = 10_080;
 const FABLE: &str = "claude-weekly-scoped-fable";
 const FIXED: [&str; 3] = ["primary", "secondary", "tertiary"];
 
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct Plan {
+    at: i64,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weight: Option<f64>,
+}
+
+fn plans(window: &Value) -> Vec<Plan> {
+    let mut plans: Vec<Plan> = window["plans"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| serde_json::from_value::<Plan>(p.clone()).ok())
+        .filter(|p| !p.name.trim().is_empty())
+        .collect();
+    plans.sort_by_key(|p| p.at);
+    plans
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Week {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plans: Vec<Plan>,
     pub provider: String,
     pub login: Option<String>,
     /// The account digest the week's spend was matched by.
@@ -80,6 +102,7 @@ pub struct Week {
 /// One weekly window instance as the history file has it.
 #[derive(Clone)]
 struct Span {
+    plans: Vec<Plan>,
     recorded: Option<String>,
     provider: String,
     login: Option<String>,
@@ -138,6 +161,7 @@ fn spans(history: &History, now: i64) -> Vec<Span> {
         };
         let samples = samples(c).unwrap_or_default();
         out.push(Span {
+            plans: plans(c),
             recorded: c["accountDigest"].as_str().map(str::to_owned),
             provider,
             login: text(c, "credential"),
@@ -169,6 +193,7 @@ fn spans(history: &History, now: i64) -> Vec<Span> {
         }
         let due = resets - WEEK_MINUTES as i64 * 60_000;
         out.push(Span {
+            plans: plans(t),
             recorded: t["accountDigest"].as_str().map(str::to_owned),
             provider,
             login: text(t, "credential"),
@@ -372,6 +397,9 @@ impl Span {
             .filter(|(seen, _)| *seen < at)
             .or_else(|| self.samples.last().copied());
         let new = Self {
+            plans: self
+                .plans
+                .split_off(self.plans.partition_point(|p| p.at < at)),
             used: after.map_or(0, |s| s.1),
             seen: after.map(|s| s.0),
             samples,
@@ -477,12 +505,17 @@ fn apply_resets(spans: &mut Vec<Span>, events: &[Event], now: i64) {
                 .windows(2)
                 .position(|p| matches(&p[0]) && p[0].refilled_at(&p[1], e.at, before))
             {
+                let (prior, following) = spans.split_at_mut(i + 1);
+                let (old, new) = (&mut prior[i], &mut following[0]);
+                let cut = new.plans.partition_point(|p| p.at < e.at);
+                old.plans.extend(new.plans.drain(..cut));
+                old.plans.sort_by_key(|p| p.at);
                 if let Some(used) = before {
-                    spans[i].used = used;
+                    old.used = used;
                 }
-                spans[i].resets = e.at;
-                spans[i + 1].opened = e.at;
-                spans[i + 1].carry = carry;
+                old.resets = e.at;
+                new.opened = e.at;
+                new.carry = carry;
                 continue;
             }
             if legacy {
@@ -654,7 +687,14 @@ pub fn weeks(
             }
         }
         matched.retain(|i| !i.incomplete && !i.usd.is_empty());
+        let mut plans = s.plans.clone();
+        plans.dedup_by(|a, b| a.name == b.name && a.weight == b.weight);
+        let mixed = plans.len() > 1;
+        if mixed {
+            matched.clear();
+        }
         out.push(Week {
+            plans,
             intervals: matched,
             provider: s.provider.clone(),
             login: s.login.clone(),
@@ -669,7 +709,7 @@ pub fn weeks(
             used,
             meter: baseline.map(|_| s.used),
             usd,
-            usd_per_percent: (used > 0 && digest.is_some()).then(|| usd / used as f64),
+            usd_per_percent: (!mixed && used > 0 && digest.is_some()).then(|| usd / used as f64),
             unattributed_usd: unattributed,
             partial: covers_from.is_none_or(|from| from > s.opened),
             unpriced,
@@ -1133,6 +1173,51 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_change_keeps_spend_but_has_no_weekly_rate() {
+        let mut old = closed("work", "secondary", WEEK_MINUTES, MON, 40);
+        old["plans"] = json!([
+            {"at": MON + HOUR, "name":"Plus", "weight":1},
+            {"at": MON + 2 * HOUR, "name":"Plus", "weight":1},
+            {"at": MON + 3 * HOUR, "name":"Pro", "weight":20}
+        ]);
+        let mut current = closed("work", "secondary", WEEK_MINUTES, MON + 7 * DAY, 10);
+        current["samples"] = json!([[MON + 8 * DAY, 10]]);
+        current["plans"] = json!([{}, {"at": MON + 8 * DAY, "name":"Pro", "weight":20}]);
+        let history = json!({"closed":[old], "trails":[current]});
+        let rows = export(
+            &[
+                ("2026-10-05", Some("d-work"), 50.),
+                ("2026-10-12", Some("d-work"), 30.),
+            ],
+            Some("2026-09-01"),
+        );
+        let got = weeks(
+            &history,
+            &[],
+            &rows,
+            &digests(),
+            &known(),
+            &TimeZone::UTC,
+            MON + 9 * DAY,
+        );
+        assert_eq!(got[0].plans[0].name, "Pro");
+        assert_eq!(got[0].usd_per_percent, Some(3.));
+        assert_eq!(got[1].plans.len(), 2);
+        assert_eq!(
+            (got[1].usd, got[1].used, got[1].usd_per_percent),
+            (50., 40, None)
+        );
+        let history = History {
+            data: history,
+            written_at: Some(MON + 9 * DAY),
+        };
+        let mut span = spans(&history, MON + 9 * DAY).remove(0);
+        let after = span.split_at(MON + 3 * HOUR, None, false);
+        assert_eq!(after.plans[0].name, "Pro");
+        assert!(span.plans.iter().all(|p| p.name == "Plus"));
+    }
+
+    #[test]
     fn a_week_counts_its_logins_days_and_a_day_it_covers_in_part_in_proportion() {
         let opened = MON + DAY / 2;
         let history = json!({"closed": [closed("work", "primary", WEEK_MINUTES, opened, 40)]});
@@ -1530,6 +1615,54 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmed_refill_reassigns_backfilled_plans_at_the_reset_time() {
+        let at = MON + DAY;
+        let seen = at - 120_000;
+        let history = json!({
+            "closed": [{"provider":"claude","credential":"work","accountDigest":"d-work",
+                "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+                "resetsAt":iso(MON+7*DAY),"seenAt":iso(seen),"used":52}],
+            "trails": [{"provider":"claude","credential":"work","accountDigest":"d-work",
+                "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(seen),
+                "resetsAt":iso(MON+7*DAY),"samples":[[at+60_000,0],[at+HOUR,10]],
+                "plans":[{"at":at-1,"name":"Pro"},{"at":at,"name":"Max"}]}]
+        });
+        let mut rows = hourly(&[(at, Some("d-work"), 30.)]);
+        rows.rows[0].provider = "claude".into();
+        let got = claude_weeks(&history, &[reset_event(at, "weekly")], &rows);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].usd_per_percent, Some(3.));
+        assert_eq!(got[0].plans[0].name, "Max");
+        assert_eq!(got[1].plans[0].name, "Pro");
+        assert_eq!(got[1].ends_at, at);
+    }
+
+    #[test]
+    fn a_refill_merges_overlapping_fleet_plans_in_timestamp_order() {
+        let at = MON + DAY;
+        let seen = at - 120_000;
+        let history = json!({"closed": [
+            {"provider":"claude","credential":"work","accountDigest":"d-work",
+             "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+             "resetsAt":iso(MON+7*DAY),"seenAt":iso(seen),"used":52,
+             "plans":[{"at":seen-100_000,"name":"Pro"},{"at":seen,"name":"Max"}]},
+            {"provider":"claude","credential":"work","accountDigest":"d-work",
+             "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(seen),
+             "resetsAt":iso(MON+7*DAY),"seenAt":iso(at+60_000),"used":1,
+             "plans":[{"at":seen-30_000,"name":"Pro"},{"at":at+60_000,"name":"Max"}]}
+        ]});
+        let got = claude_weeks(&history, &[reset_event(at, "weekly")], &hourly(&[]));
+        let names = |week: &Week| {
+            week.plans
+                .iter()
+                .map(|p| p.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&got[1]), ["Pro", "Max"]);
+        assert_eq!(names(&got[0]), ["Max"]);
+    }
+
+    #[test]
     fn a_fable_refill_uses_the_log_time_and_counts_only_new_weekly_points() {
         let at = MON + DAY;
         let seen = at - 2 * 60_000;
@@ -1607,6 +1740,7 @@ mod tests {
             "samples":[[at-HOUR,1]]})
         };
         let mut history = json!({"trails":[trail("secondary"),trail("Fable only")]});
+        history["trails"][0]["plans"] = json!([{"at":at-HOUR,"name":"Pro"}]);
         let rows = hourly(&[]);
         let mut e = reset_event(at, "fable");
         let got = claude_weeks(&history, &[e.clone()], &rows);
@@ -1617,6 +1751,11 @@ mod tests {
                 .all(|w| w.opened_at == at && w.used == 0 && w.usd_per_percent.is_none())
         );
         assert!(got.iter().any(|w| w.missing_baseline && !w.fable));
+        assert!(got.iter().filter(|w| w.open).all(|w| w.plans.is_empty()));
+        assert!(
+            got.iter()
+                .any(|w| !w.open && !w.fable && w.plans[0].name == "Pro")
+        );
         assert!(
             got.iter()
                 .filter(|w| !w.open)

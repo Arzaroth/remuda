@@ -272,6 +272,20 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   rules](../decisions/DEC-20261222-bb6772-value-early-closure.md).
   Where one machine missed an in-place refill, readings from the next
   period cannot set the previous period's final percentage.
+  Each card covers one consecutive run of the same observed plan name
+  and weight. TokenGauge supplies dated `plans` on closed windows and
+  trails. Older windows without those observations stay together under
+  **Plan unrecorded**. A change within one week leaves spend and usage
+  visible but gives no rate or model estimate. A reset can separate the
+  periods. Filtering out a change never joins the two sides. Historical
+  cards compare their own weeks. Only the newest period can supply
+  measured weight. A recorded weight must agree with the current one
+  when available. Without a recorded weight the comparison uses the
+  current advertised weight.
+  When a confirmed reset moves the opening of a week, backfilled plan
+  observations before the reset belong to the previous week. Without
+  a plan reading after a reset, the new week has no recorded plan.
+  See [the decision](../decisions/DEC-20261220-536c78-value-plan-periods.md).
   For a confirmed reset from the page, Value uses the time in the local
   [reset history](log.md#reset-history) and any readings taken just before
   redemption. It adjusts
@@ -297,7 +311,7 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   names has no figure. An unreadable window history says so rather than
   showing no weeks. A CLI with two logins or more priced this way also gets
   each one's plan weight measured beside the advertised one (`weights`): its
-  dollars per percent over its last four whole closed weeks with use, under
+  dollars per percent over its last four whole closed weeks with use in that period, under
   1% of spend no login claims and none of it unpriced, against the largest
   plan's, in units of the largest plan as the Quota card counts them. With the
   largest plan unmeasured, or a login with no spend on record, nothing is
@@ -313,7 +327,7 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   week, weeks marked incomplete, weeks with no spend and weeks a reset cut
   short, plus the cards' order (latest week, best dollars per percent over
   the shown weeks, name). They change the tables and charts only: the
-  comparison with the weeks before and the measured weight read every week.
+  comparison with the weeks before and the measured weight read every week in their period.
   A card says how many of its weeks are hidden, and a login left with none
   is named under the cards.
 - **Claude model value** appears under **All models**. It estimates, for each exact model name, the
@@ -508,7 +522,7 @@ refused.
 - [src/runs.rs](../../src/runs.rs)
 - [src/versions.rs](../../src/versions.rs), [web/src/components/Versions.tsx](../../web/src/components/Versions.tsx),
   [web/src/notes.ts](../../web/src/notes.ts)
-- [src/value.rs](../../src/value.rs), [web/src/components/Value.tsx](../../web/src/components/Value.tsx), [web/src/value.ts](../../web/src/value.ts)
+- [src/value.rs](../../src/value.rs), [web/src/components/Value.tsx](../../web/src/components/Value.tsx), [web/src/value.ts](../../web/src/value.ts), [Value tests](../../web/src/value.test.ts)
 - [src/usage.rs](../../src/usage.rs), [web/src/components/Usage.tsx](../../web/src/components/Usage.tsx),
   [Charts.tsx](../../web/src/components/Charts.tsx), [spend.ts](../../web/src/spend.ts),
   [requests.ts](../../web/src/requests.ts)
