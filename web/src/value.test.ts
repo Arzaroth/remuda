@@ -278,6 +278,15 @@ describe('value', () => {
     expect(weights([scoped, ...plans(rows)], { claude: { work: 2, other: 1 } }).has(scoped)).toBe(false);
   });
 
+  it('shows expired trails without using them as completed weeks or weight references', () => {
+    const stale = week(2, { missingFinal: true, usdPerPercent: null, usd: 900 });
+    expect(change([week(0), week(1), stale])).toBeNull();
+    expect(rate([week(0), stale])).toBe(1);
+    expect(weights(plans([stale, week(2, { login: 'pro' })]), { codex: { work: 20, pro: 2 } }).size).toBe(0);
+    expect(kept(stale, FILTERS, 22 * DAY)).toBe(true);
+    expect(kept(stale, { ...FILTERS, incomplete: true }, 22 * DAY)).toBe(false);
+  });
+
   it('compares the last closed week with up to four before it', () => {
     const weeks = [0.5, 1, 1, 1, 1, 2].map((v, n) => week(n, { usdPerPercent: v }));
     expect(change([...weeks, week(6, { open: true, usdPerPercent: 9 })])).toBe(2);

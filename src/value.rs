@@ -2350,7 +2350,7 @@ mod tests {
     fn a_missed_reset_still_splits_spend_when_the_samples_expire() {
         let at = MON + DAY;
         let archived = |window: &str, used| {
-            json!({"provider":"claude","credential":"work",
+            json!({"provider":"claude","credential":"work","accountDigest":"d-work",
             "window":window,"windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
             "resetsAt":iso(MON+7*DAY),"seenAt":iso(at+HOUR),"used":used})
         };
@@ -2364,6 +2364,9 @@ mod tests {
             r.model = "claude-fable-5-2".into();
         }
         let got = claude_weeks(&history, &[reset_event(at, "fable")], &rows);
+        let duplicate = json!({"closed":[archived("secondary",60),archived("secondary",60),archived(FABLE,98)]});
+        let merged = claude_weeks(&duplicate, &[reset_event(at, "fable")], &rows);
+        assert_eq!(merged, got);
         assert_eq!(got.len(), 4);
         let weekly = got.iter().find(|w| !w.fable && w.opened_at == at).unwrap();
         assert!(weekly.missing_baseline && weekly.usd_per_percent.is_none());
@@ -2554,6 +2557,48 @@ mod tests {
         let got = at(&rows);
         assert!(got[0].unattributed_unpriced);
         assert!(!got[0].unpriced);
+    }
+
+    #[test]
+    fn an_expired_trail_is_not_a_completed_measurement() {
+        let due = MON + 7 * DAY;
+        let mut week = closed("work", "secondary", WEEK_MINUTES, MON, 60);
+        week["provider"] = json!("claude");
+        week["accountDigest"] = json!("d-work");
+        week["samples"] = json!([[MON + DAY, 60]]);
+        let mut rows = hourly(&[(MON + 2 * DAY, Some("d-work"), 120.)]);
+        rows.rows[0].provider = "claude".into();
+        let read = |key: &str, written, now| {
+            let history = History {
+                data: json!({key:[week]}),
+                written_at: Some(written),
+            };
+            let got = super::weeks(
+                &history,
+                &[],
+                &rows,
+                &HashMap::new(),
+                &known(),
+                &TimeZone::UTC,
+                now,
+            );
+            assert_eq!(got.len(), 1);
+            serde_json::to_value(&got[0]).unwrap()
+        };
+        let open = read("trails", due - DAY, due - 1);
+        assert_eq!(open["usdPerPercent"], 2.);
+        assert!(open["missingFinal"].is_null());
+        for now in [due, due + DAY] {
+            let expired = read("trails", due - DAY, now);
+            assert_eq!(expired["open"], false);
+            assert_eq!(expired["used"], 60);
+            assert_eq!(expired["usd"], 120.);
+            assert!(expired["usdPerPercent"].is_null());
+            assert_eq!(expired["missingFinal"], true);
+        }
+        let closed = read("closed", due, due + DAY);
+        assert_eq!(closed["usdPerPercent"], 2.);
+        assert!(closed["missingFinal"].is_null());
     }
 
     #[test]
