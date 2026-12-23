@@ -1906,6 +1906,58 @@ mod tests {
     }
 
     #[test]
+    fn fleet_keeps_a_closed_reading_without_samples_when_trimming_a_peer() {
+        let at = MON + DAY;
+        let mut rows = hourly(&[(at - HOUR, Some("d-work"), 18.)]);
+        rows.rows[0].provider = "claude".into();
+        for skew in [-125, 125] {
+            let history = json!({
+                "closed":[{"provider":"claude","credential":"work","accountDigest":"d-work",
+                    "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+                    "resetsAt":iso(MON+7*DAY),"seenAt":iso(at),"used":60,"samples":[]}],
+                "trails":[{"provider":"claude","credential":"work","accountDigest":"d-work",
+                    "window":"secondary","windowMinutes":WEEK_MINUTES,
+                    "resetsAt":iso(MON+7*DAY+skew),"samples":[[at+HOUR,65]]},
+                    {"provider":"claude","credential":"work","accountDigest":"d-work",
+                    "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(at),
+                    "resetsAt":iso(MON+7*DAY),"samples":[[at+HOUR/2,5]]}]
+            });
+            let got = claude_weeks(&history, &[], &rows);
+            assert_eq!(got.len(), 2);
+            assert_eq!(
+                (got[1].used, got[1].usd, got[1].usd_per_percent),
+                (60, 18., Some(0.3))
+            );
+            assert_eq!(got[0].used, 5);
+        }
+    }
+
+    #[test]
+    fn fleet_moves_a_plan_seen_between_the_refill_and_its_first_sample() {
+        let at = MON + DAY;
+        let history = json!({
+            "closed":[{"provider":"claude","credential":"work","accountDigest":"d-work",
+                "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+                "resetsAt":iso(MON+7*DAY),"seenAt":iso(at+1000),"used":52,
+                "plans":[{"at":at,"name":"Pro"},{"at":at+1000,"name":"Max"}]}],
+            "trails":[{"provider":"claude","credential":"work","accountDigest":"d-work",
+                "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(at),
+                "resetsAt":iso(MON+7*DAY),"samples":[[at+HOUR,5]]}]
+        });
+        let mut rows = hourly(&[(at - HOUR, Some("d-work"), 52.)]);
+        rows.rows[0].provider = "claude".into();
+        let got = claude_weeks(&history, &[], &rows);
+        assert_eq!(got[1].usd_per_percent, Some(1.));
+        assert_eq!(got[1].plans[0].name, "Pro");
+        assert_eq!(got[0].plans[0].name, "Max");
+        let later = reset_event(at + 2000, "weekly");
+        let got = claude_weeks(&history, &[later], &rows);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[1].plans.len(), 2);
+        assert!(got[0].plans.is_empty());
+    }
+
+    #[test]
     fn fleet_readings_after_a_refill_do_not_replace_the_pre_reset_meter() {
         let at = MON + DAY;
         let seen = at - 120_000;
