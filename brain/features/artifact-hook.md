@@ -37,6 +37,8 @@ same `file_path`, so the session's file paths are kept too.
 Owners are learnt after a successful call (`PostToolUse`), under the account
 the call ran on: a publish's `url`, `artifact_id` and `path`, and every row of a
 `list` of the account's own artifacts (no `scope`, or `mine`, and no `type`).
+A publish by `url` never replaces a recorded owner, since an account the
+artifact is shared with can make one.
 A `shared` or `all` listing and a `read` teach nothing, since those can be
 another account's. An artifact published before the hook was installed is
 learnt the first time its account lists it.
@@ -51,13 +53,14 @@ nothing either. Otherwise the stored login of that account (verified, matched by
 were keyed on their organization, matches each login of that account,
 `owner_logins`) is the one the call needs.
 
-By default the login stays where it is (`left_alone`). Claude Code 2.1.356 ties
+By default the login stays where it is (`answer`). Claude Code 2.1.356 ties
 a session to its account, and one that sends while another account is signed in
 stops with "This session belongs to another account, so nothing was sent". The
 hook names the publishing login as `additionalContext` and lets the call go on,
 since the artifact may be shared with the current one. A publish that names its
 file but no `url` (`republishes`) is denied, because it could make a second
-artifact under the current login.
+artifact under the current login. That holds in every session, also when the
+owner is not stored or matches several logins.
 
 With `REMUDA_ARTIFACT_SWITCH=1` in the session's environment
 (`artifacts::SWITCH_VAR`), that login is switched to through `ops::switch_when`, by `By::Hook`, which the

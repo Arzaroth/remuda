@@ -12,9 +12,9 @@
 
 **Why** Claude Code 2.1.356 ties a session to its account. A session that sends while another account is signed in stops with "This session belongs to another account, so nothing was sent". A switch for one session's artifact therefore interrupts every other one.
 
-**Where** `src/artifacts.rs#left_alone` `src/artifacts.rs#republishes` `src/artifacts.rs#SWITCH_VAR` `src/artifacts.rs#before` `src/artifacts.rs#after` `src/artifacts.rs#restore_stale` `src/main.rs#hook` `src/doctor.rs#artifact_hook` `src/skill.md`
+**Where** `src/artifacts.rs#answer` `src/artifacts.rs#republishes` `src/artifacts.rs#SWITCH_VAR` `src/artifacts.rs#before` `src/artifacts.rs#after` `src/artifacts.rs#restore_stale` `src/main.rs#hook` `src/doctor.rs#artifact_hook` `src/skill.md`
 
-**Tests** `src/artifacts.rs#a_session_that_did_not_ask_leaves_the_login_alone` `src/artifacts.rs#a_session_that_did_not_ask_still_uses_its_own_artifacts` `src/artifacts.rs#a_call_on_an_artifact_another_login_published_switches_to_it_and_back` `tests/cli.rs#the_artifact_hook_moves_the_login_only_for_a_session_that_asked`
+**Tests** `src/artifacts.rs#a_session_that_did_not_ask_leaves_the_login_alone` `src/artifacts.rs#a_republish_is_denied_whoever_else_the_owner_may_be` `src/artifacts.rs#an_update_through_a_shared_link_keeps_the_owner` `src/artifacts.rs#a_session_that_did_not_ask_still_uses_its_own_artifacts` `src/artifacts.rs#a_call_on_an_artifact_another_login_published_switches_to_it_and_back` `tests/cli.rs#the_artifact_hook_moves_the_login_only_for_a_session_that_asked`
 
 **Evidence** On 2026-12-23 remuda's log held 88 Claude switches by `cli` and 8 by `hook`. A loop of `claude-artifact read --account perso` calls made them in pairs about two seconds apart, and another session stopped at that time. The message is in the 2.1.356 binary.
 
