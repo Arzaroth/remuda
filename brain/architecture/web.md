@@ -158,6 +158,16 @@ access to anything, and it ends when they stop.
 | `POST /api/usage/value` | Returns `{weeks, logins, matchedUntil}` with weekly windows newest first. Each week has `{provider, login, account, openedAt, endsAt, open, fable?, plans?, baseline, missingBaseline, excludedUsd, used, meter, usd, usdPerPercent, unattributedUsd, partial, unpriced, unattributedUnpriced, intervals?}`. Times are in ms. Each `plans` entry records `{at, name, weight?}`. A mixed week has a null rate and no model intervals. Only shared Claude weeks include intervals of `{from, until, used, usd}` with the change in weekly percentage points and API dollars by model. Spend covers up to 400 days by hour, or by day without `--by-hour`. A silent machine can limit the intervals to `matchedUntil`, otherwise null. Returns `{unavailable}` when TokenGauge cannot export or its history cannot be read ([Value](../features/web-page.md#usage)). |
 | `POST /api/usage/requests` `{days}` | `{since, rows}`: the proxy's request log over the range, summed per quarter hour (every time zone splits its days on one), provider, model, login, key name and outcome |
 
+For `/api/usage/value`, `value::history` reads the modification time and
+contents from the same file handle. If that file already shows a Claude
+week closed before its deadline and no successor, `value::weeks` uses
+the last reading for `endsAt` even after the deadline passes. A rewrite
+can erase that evidence. See [the closure test](../decisions/DEC-20261222-bb6772-value-early-closure.md).
+`Span::merge_week` combines dated plans from duplicate weeks before
+`apply_resets` assigns them to periods. The [fleet tests](../decisions/DEC-20261223-c0c773-value-fleet-plans.md)
+cover both device orders and a missed refill. The server leaves the
+history files untouched.
+
 Pending sign-ins live in memory, one per provider; starting another cancels the
 previous one. `finish` stores its login only if it is the one that takes the
 sign-in out of that map, so a cancel that lands during it wins. `App::api` takes the store lock once for every route except the
