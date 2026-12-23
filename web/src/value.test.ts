@@ -27,6 +27,7 @@ describe('weeks an offer touched', () => {
     expect(rate([week(0, { unsplit: true })])).toBeNull();
     expect(change([week(0), week(1, { usdPerPercent: 2 }), week(2, offer)])).toBeNull();
     expect(change([week(0), week(1, offer), week(2, { usdPerPercent: 1.5 })])).toBe(1.5);
+    expect(change([week(0), week(1, { usdPerPercent: 2 }), week(2, { unsplit: true, usdPerPercent: null })])).toBeNull();
   });
 
   it('rates no model from them', () => {

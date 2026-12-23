@@ -1509,6 +1509,17 @@ mod tests {
     }
 
     #[test]
+    fn a_first_reading_after_a_cut_is_read_against_the_empty_meter_the_week_opened_with() {
+        let [offer] = &OFFERS;
+        let weeks = across("claude", offer.from, &[(1, 2), (24, 10)], true);
+        assert_eq!((weeks[0].used, weeks[1].used), (2, 8));
+        let [week] = &across("claude", offer.from, &[(1, 3), (24, 10)], true)[..] else {
+            panic!()
+        };
+        assert!(week.unsplit && week.usd_per_percent.is_none());
+    }
+
+    #[test]
     fn a_cut_no_reading_places_leaves_the_week_whole_and_without_a_rate() {
         let [offer] = &OFFERS;
         for samples in [&[(-10, 10), (10, 20)][..], &[], &[(-10, 10)]] {

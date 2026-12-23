@@ -8,7 +8,7 @@
 
 **When** 2026-12-22
 
-**What** Value cuts a Claude week at each end of a dated offer and counts the later part from the level the meter stood at. A rise of up to two points across the cut is shared by the rate on each side. Past that, or with no reading on one side, the week stays whole without a rate. Offer parts and unsplit weeks set no comparison, plan weight or model rate.
+**What** Value cuts a Claude week at each end of a dated offer and counts the later part from the level the meter stood at. A rise of up to two points across the cut is shared by the rate on each side. A week opens at 0%, which counts as a reading. Past that, or with nothing known on one side, the week stays whole without a rate. Offer parts and unsplit weeks set no comparison, plan weight or model rate.
 
 **Why** One percent buys about twice as much during the offer, so one rate for the week describes neither side. Splitting measures both without rescaling, so an account that was not eligible is still right. A guessed level would skew both parts.
 
