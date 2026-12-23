@@ -155,7 +155,7 @@ access to anything, and it ends when they stop.
 | `GET /api/versions` | `{tools, checkedAt}`: for remuda and TokenGauge, `installed`, `current` (null for a TokenGauge that does not answer `--version`), `latest`, `available`, `held` (why the page cannot update it), `url`, `releases` (`{version, published, url, notes}`) and `error` when GitHub could not be asked; the answer is kept 15 minutes ([../features/web-page.md](../features/web-page.md)) |
 | `POST /api/versions` `{force?}` | The same, asking GitHub again when `force` |
 | `POST /api/versions/update` `{tool}` | `{message, restarting}`: update `remuda` or `tokengauge` |
-| `POST /api/usage/value` | Returns `{weeks, logins, matchedUntil}` with weekly windows newest first. Each week has `{provider, login, account, openedAt, endsAt, open, fable?, plans?, baseline, missingBaseline, excludedUsd, used, meter, usd, usdPerPercent, unattributedUsd, partial, unpriced, unattributedUnpriced, offer?, weekOpenedAt?, continues?, unsplit?, intervals?}`. Times are in ms. Each `plans` entry records `{at, name, weight?}`. A mixed week has a null rate and no model intervals. A Claude week cut where a usage offer began or ended comes as two parts: `offer` is the rate in force, `weekOpenedAt` when the whole week opened, and `continues` marks a part that ends at the cut. `unsplit` marks a week with no reading to cut it at, whose rate is null. Only shared Claude weeks include intervals of `{from, until, used, usd}` with the change in weekly percentage points and API dollars by model. Spend covers up to 400 days by hour, or by day without `--by-hour`. A silent machine can limit the intervals to `matchedUntil`, otherwise null. Returns `{unavailable}` when TokenGauge cannot export or its history cannot be read ([Value](../features/web-page.md#usage)). |
+| `POST /api/usage/value` | Returns `{weeks, logins, matchedUntil}` with weekly windows newest first. Each week has `{provider, login, account, openedAt, endsAt, open, missingFinal?, fable?, plans?, baseline, missingBaseline, excludedUsd, used, meter, usd, usdPerPercent, unattributedUsd, partial, unpriced, unattributedUnpriced, offer?, weekOpenedAt?, continues?, unsplit?, intervals?}`. Times are in ms. Each `plans` entry records `{at, name, weight?}`. A mixed week has a null rate and no model intervals. A Claude week cut where a usage offer began or ended comes as two parts: `offer` is the rate in force, `weekOpenedAt` when the whole week opened, and `continues` marks a part that ends at the cut. `unsplit` marks a week with no reading to cut it at, whose rate is null. Only shared Claude weeks include intervals of `{from, until, used, usd}` with the change in weekly percentage points and API dollars by model. Spend covers up to 400 days by hour, or by day without `--by-hour`. A silent machine can limit the intervals to `matchedUntil`, otherwise null. Returns `{unavailable}` when TokenGauge cannot export or its history cannot be read ([Value](../features/web-page.md#usage)). |
 | `POST /api/usage/requests` `{days}` | `{since, rows}`: the proxy's request log over the range, summed per quarter hour (every time zone splits its days on one), provider, model, login, key name and outcome |
 
 For `/api/usage/value`, `value::history` reads the modification time and
@@ -163,8 +163,12 @@ contents from the same file handle. If that file already shows a Claude
 week closed before its deadline and no successor, `value::weeks` uses
 the last reading for `endsAt` even after the deadline passes. A rewrite
 can erase that evidence. See [the closure test](../decisions/DEC-20261222-bb6772-value-early-closure.md).
-When `Span::merge_week` combines duplicate weeks, it keeps each closed
-record's final `seenAt` and `used` as a sample before trimming overlaps.
+When `Span::merge_week` combines duplicate weeks, it retains earlier
+closed readings separately for overlap trimming. Only retained samples
+can supply a post-reset baseline. If a Claude trail reaches its deadline
+without closure evidence, `value::weeks` returns `open: false` and
+`missingFinal: true`, with a null rate and no model intervals.
+See [incomplete week tests](../decisions/DEC-20261223-8281ea-value-incomplete-weeks.md).
 `Span::trim_overlap` assigns plans by opening time even between polls.
 `apply_resets` then adjusts the split for confirmed resets. The [fleet tests](../decisions/DEC-20261223-c0c773-value-fleet-plans.md)
 cover both device orders and a missed refill. The server leaves the

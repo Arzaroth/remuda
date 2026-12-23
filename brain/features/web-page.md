@@ -272,6 +272,10 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   rules](../decisions/DEC-20261222-bb6772-value-early-closure.md).
   Offer cuts use that same end, so an offer starting after the week
   closed cannot remove its rate.
+  If only an expired trail remains, Value labels the usage as the last
+  observation and shows spend through the deadline. The week has no
+  rate or model intervals. It cannot set plan weights or the Last week
+  comparison. Hiding incomplete weeks also hides this row.
   Where one machine missed an in-place refill, readings from the next
   period cannot set the previous period's final percentage. The last
   recorded percentage survives even when detailed samples have expired.
@@ -312,7 +316,10 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   counts the change from that reading and reports the prorated spend before
   it separately as `excludedUsd` (listed from a cent). Its Used is that
   change, with the meter's own last reading (`meter`) under it. Without a retained reading
-  it shows no weekly rate. The history files themselves stay unchanged.
+  it shows no weekly rate. A closed record's final percentage can restore
+  the pre-refill reading but cannot serve as the first post-refill sample.
+  See [incomplete weeks](../decisions/DEC-20261223-8281ea-value-incomplete-weeks.md).
+  The history files themselves stay unchanged.
   A Claude week is also cut where a usage offer began or ended (`OFFERS`,
   `apply_offers`), since 1% buys more on one side than on the other. The meter
   and the plan run on across the cut, so the later part counts from the level it stood at,
