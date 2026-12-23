@@ -271,7 +271,10 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   loses that timing evidence, the scheduled end stands. See the [closure
   rules](../decisions/DEC-20261222-bb6772-value-early-closure.md).
   Where one machine missed an in-place refill, readings from the next
-  period cannot set the previous period's final percentage.
+  period cannot set the previous period's final percentage. Value keeps
+  plan observations from both devices in time order and moves later
+  observations from a device that missed the refill to the new period.
+  See [plan history across devices](../decisions/DEC-20261223-c0c773-value-fleet-plans.md).
   Each card covers one consecutive run of the same observed plan name
   and weight. TokenGauge supplies dated `plans` on closed windows and
   trails. Older windows without those observations stay together under

@@ -15,7 +15,8 @@
   The weekly total and model intervals now agree on simultaneous readings,
   and an older reading can no longer reopen a closed week. Passing the
   scheduled deadline no longer adds spend to a week the same history
-  file had already recorded as closed.
+  file had already recorded as closed. Plan changes seen on only one
+  device are preserved when combining weeks and splitting refills.
 
 ## [0.50.2] - 2026-12-20
 
