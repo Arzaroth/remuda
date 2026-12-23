@@ -270,6 +270,8 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   first. Without evidence of early closure, including when a later rewrite
   loses that timing evidence, the scheduled end stands. See the [closure
   rules](../decisions/DEC-20261222-bb6772-value-early-closure.md).
+  Offer cuts use that same end, so an offer starting after the week
+  closed cannot remove its rate.
   Where one machine missed an in-place refill, readings from the next
   period cannot set the previous period's final percentage. Value keeps
   plan observations from both devices in time order and moves later
