@@ -2357,6 +2357,53 @@ mod tests {
     }
 
     #[test]
+    fn archived_readings_belong_only_to_their_reset_period() {
+        let at = MON + DAY;
+        let archived = |seen, used| {
+            json!({"provider":"claude","credential":"work","accountDigest":"d-work",
+            "window":"secondary","windowMinutes":WEEK_MINUTES,"openedAt":iso(MON),
+            "resetsAt":iso(MON+7*DAY),"seenAt":iso(seen),"used":used})
+        };
+        let mut rows = hourly(&[
+            (at - HOUR, Some("d-work"), 104.0),
+            (at, Some("d-work"), 196.0),
+        ]);
+        for r in &mut rows.rows {
+            r.provider = "claude".into();
+        }
+        let reset = |time| {
+            let mut e = reset_event(time, "fable");
+            e.reset.as_mut().unwrap().weekly = None;
+            e
+        };
+        let prior = archived(at - HOUR, 52);
+        let later = archived(at + 2 * HOUR, 60);
+        for records in [json!([prior, later]), json!([later, prior])] {
+            let history = json!({"closed":records});
+            let got = claude_weeks(&history, &[reset(at)], &rows);
+            assert_eq!(got.len(), 2);
+            assert_eq!((got[1].used, got[1].usd_per_percent), (52, Some(2.)));
+            assert!(got[0].missing_baseline);
+            assert_eq!(got[0].usd, 196.);
+            let twice = claude_weeks(
+                &history,
+                &[reset_event(at, "weekly"), reset(at + HOUR)],
+                &rows,
+            );
+            assert_eq!(twice.len(), 3);
+            assert_eq!(twice[1].used, 0);
+            assert_eq!(twice[1].usd, 196.);
+        }
+        let history = json!({"closed":[prior, archived(at, 10), later]});
+        let got = claude_weeks(
+            &history,
+            &[reset_event(at, "weekly"), reset(at + HOUR)],
+            &rows,
+        );
+        assert_eq!((got[2].used, got[1].used), (52, 10));
+    }
+
+    #[test]
     fn a_missed_reset_still_splits_spend_when_the_samples_expire() {
         let at = MON + DAY;
         let archived = |window: &str, used| {
@@ -2567,6 +2614,38 @@ mod tests {
         let got = at(&rows);
         assert!(got[0].unattributed_unpriced);
         assert!(!got[0].unpriced);
+    }
+
+    #[test]
+    fn both_parts_of_an_expired_trail_lack_a_final_reading() {
+        let at = OFFERS[0].from;
+        let mut week = closed("work", "secondary", WEEK_MINUTES, at - DAY, 26);
+        week["provider"] = json!("claude");
+        week["accountDigest"] = json!("d-work");
+        week["samples"] = json!([[at - 2 * HOUR, 20], [at - HOUR, 24], [at + HOUR, 26]]);
+        let history = History {
+            data: json!({"trails":[week]}),
+            written_at: Some(at + HOUR),
+        };
+        let mut rows = hourly(&[(at - HOUR, Some("d-work"), 24.), (at, Some("d-work"), 12.)]);
+        for r in &mut rows.rows {
+            r.provider = "claude".into();
+        }
+        let got = super::weeks(
+            &history,
+            &[],
+            &rows,
+            &HashMap::new(),
+            &known(),
+            &TimeZone::UTC,
+            at + 7 * DAY,
+        );
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[1].usd, got[0].usd), (24., 12.));
+        for w in got {
+            assert_eq!(w.usd_per_percent, None);
+            assert!(!w.open && w.missing_final && w.intervals.is_empty());
+        }
     }
 
     #[test]
