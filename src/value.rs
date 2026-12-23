@@ -338,6 +338,8 @@ impl Span {
             self.used = self.used.max(next.used);
             self.open &= next.open;
         }
+        self.plans.append(&mut next.plans);
+        self.plans.sort_by_key(|p| p.at);
         self.samples.append(&mut next.samples);
         self.samples
             .sort_unstable_by_key(|&(at, used)| (at, std::cmp::Reverse(used)));
@@ -345,7 +347,7 @@ impl Span {
         true
     }
 
-    fn trim_overlap(&mut self, next: &Self) {
+    fn trim_overlap(&mut self, next: &mut Self) {
         if self.provider != "claude" || !self.same_meter(next) || self.opened >= next.opened {
             return;
         }
@@ -361,6 +363,9 @@ impl Span {
         if self.seen.is_some_and(|last| last <= cutoff) {
             return;
         }
+        let cut = self.plans.partition_point(|p| p.at <= next.opened);
+        next.plans.extend(self.plans.drain(cut..));
+        next.plans.sort_by_key(|p| p.at);
         self.samples.retain(|s| s.0 <= next.opened);
         self.seen = self.samples.last().map(|s| s.0);
         self.used = self.samples.last().map_or(0, |s| s.1);
@@ -419,7 +424,7 @@ fn reconcile_windows(spans: &mut Vec<Span>) {
     spans.dedup_by(|next, prior| prior.merge_week(next));
     for i in 1..spans.len() {
         let (prior, following) = spans.split_at_mut(i);
-        prior[i - 1].trim_overlap(&following[0]);
+        prior[i - 1].trim_overlap(&mut following[0]);
     }
 
     let mut cleared = std::collections::HashSet::new();
