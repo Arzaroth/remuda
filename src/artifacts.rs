@@ -262,10 +262,6 @@ fn before(
                 )));
             }
         };
-        if !matches!(seat, Seat::Live { switch: true }) {
-            save(store, &ledger);
-            return Ok(Some(left_alone(input, &to, &current.name)));
-        }
         let busy = ledger.sessions.iter().any(|(id, s)| {
             *id != input.session_id && s.restore.as_ref().is_some_and(|r| r.on == current.name)
         });
@@ -273,6 +269,10 @@ fn before(
             drop(lock);
             pause();
             continue;
+        }
+        if !matches!(seat, Seat::Live { switch: true }) {
+            save(store, &ledger);
+            return Ok(Some(left_alone(input, &to, &current.name)));
         }
         let why = "for an artifact it published";
         if let Err(e) = ops::switch_when(store, p, &to, false, By::Hook, Some(why), &|| Ok(())) {
@@ -834,6 +834,42 @@ mod tests {
             &|| {},
         )
         .unwrap();
+        assert_eq!(waits.get(), 1);
+        assert_eq!(active(&e), "work");
+    }
+
+    #[test]
+    fn a_session_that_did_not_ask_waits_out_another_s_switch_before_it_is_denied() {
+        let e = two();
+        run(
+            &e,
+            &event("PostToolUse", "a", json!({}), published("P", "/p.html")),
+        );
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        run(
+            &e,
+            &event("PostToolUse", "b", json!({}), published("W", "/w.html")),
+        );
+        let read_p = json!({"action": "read", "url": "https://claude.ai/artifact/P"});
+        run(&e, &event("PreToolUse", "a", read_p.clone(), Value::Null));
+        assert_eq!(active(&e), "perso");
+
+        let waits = Cell::new(0);
+        let pause = || {
+            waits.set(waits.get() + 1);
+            run(&e, &event("PostToolUse", "a", read_p.clone(), Value::Null));
+        };
+        let republish = json!({"file_path": "/w.html"});
+        let said = hook(
+            &e.store,
+            &e.claude,
+            Seat::Live { switch: false },
+            &event("PreToolUse", "b", republish, Value::Null),
+            &pause,
+            &|| {},
+        )
+        .unwrap();
+        assert!(said.is_none(), "{said:?}");
         assert_eq!(waits.get(), 1);
         assert_eq!(active(&e), "work");
     }
