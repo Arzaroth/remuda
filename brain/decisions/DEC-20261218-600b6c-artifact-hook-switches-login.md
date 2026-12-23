@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer committed it on branch feature/artifact-hook with a Claude co-author (99f97a6, cf6e4f2). The commits do not say who first proposed it.
 

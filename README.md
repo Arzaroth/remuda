@@ -283,10 +283,16 @@ did not write, one that came with a clone say, is ignored until `remuda pin
 
 A switch moves every open Claude Code session to the other account, and an
 artifact belongs to the account that published it: after a switch, a session
-can no longer update its own page. remuda's artifact hook fixes that. It notes
-which login publishes or lists each artifact, and for a call on one that
-another login published, it switches Claude Code to that login, then back once
-the call returns. Every open session is on that login while the call runs.
+can no longer update its own page. remuda's artifact hook notes which login
+publishes or lists each artifact. On a call for one that another login
+published, it tells the session whose it is, and it blocks a republish that
+would make a second artifact under the wrong account. It leaves the login alone:
+Claude Code ties a session to its account and stops any session that sends while
+another account is signed in.
+
+To let one session's artifact calls move the login and back, start it with
+`REMUDA_ARTIFACT_SWITCH=1 claude`. Leave the other Claude Code sessions idle
+meanwhile.
 
 ```bash
 mkdir -p ~/.claude/skills/remuda   # or wherever your skills live

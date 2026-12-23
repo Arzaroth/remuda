@@ -8,7 +8,9 @@ description: remuda switches which login Claude Code, Codex and other CLIs are s
 remuda keeps several logins per CLI and switches the one each CLI uses. A
 switch rewrites Claude Code's credential file, and Claude Code reads that file
 before every request, so **every open session moves to the new account at
-once**: model calls, and the Artifact tools too. Auto mode (`remuda serve`)
+once**: model calls, and the Artifact tools too. Recent Claude Code versions
+also tie a session to its account. One that sends after a switch can stop with
+"This session belongs to another account, so nothing was sent". Auto mode (`remuda serve`)
 switches on its own when a login fills up or a schedule says so.
 
 ## Artifacts
@@ -18,11 +20,19 @@ switch, a call on an artifact this session published earlier runs as the other
 account: it is refused (not found, no write access), and a republish without a
 `url` would make a new artifact under the wrong account.
 
-remuda's artifact hook handles this on its own. It notes which account
-publishes or lists each artifact, and before a call on one that another stored
-login published, it switches Claude Code to that login, then back once the
-call returns. Its notes come back to you as additional context, starting with
-`remuda`. The other open sessions are on that login for the length of the call.
+remuda's artifact hook notes which account publishes or lists each artifact.
+Before a call on one that another stored login published, it tells you whose it
+is, as additional context starting with `remuda`. It denies a republish without
+a `url`, which would make a second artifact. It does not switch the login,
+because that would stop the user's other open sessions.
+
+To act as the login that published it, use a session of its own:
+`remuda run claude/<that login>`. A login on the Free plan cannot use artifacts
+that way (Claude Code answers HTTP 403), so send the user to claude.ai.
+
+**Never run `remuda use` around an artifact call on your own.** Ask the user
+first, and never do it in a loop. A user who wants a session's artifact calls to
+move the login and back starts that session with `REMUDA_ARTIFACT_SWITCH=1`.
 
 Check that the hook is installed: `remuda doctor` says so under "Claude Code
 artifact hook". When it is not, install it (below) or, before each artifact
@@ -32,8 +42,8 @@ call:
 2. When you publish, say in your reply which login (name and email) published
    the artifact, beside its link.
 3. Before a later call on that artifact, check the active login again. If it
-   changed, run `remuda use claude/<the publishing login>`, make the call, then
-   `remuda use claude/<the login that was active>`, and tell the user you did.
+   changed, tell the user which login published it and let them choose how to
+   go on.
 4. An artifact you cannot place (made in an earlier conversation) that comes
    back not found or without write access was most likely published by the
    other login: say so instead of publishing a copy.

@@ -1,12 +1,13 @@
 # The artifact hook and the skill
 
 A switch reaches every open Claude Code session, the Artifact tools included
-([decision](../decisions/DEC-20261218-600b6c-artifact-hook-switches-login.md)).
+([decision](../decisions/DEC-20261223-f84d6b-artifact-calls-keep-the-login.md)).
 An artifact belongs to the claude.ai account that published it, so after a
 switch a session's own artifacts are refused, or republished under the other
 account. `remuda hook artifact`, run by Claude Code's hooks on its artifact
-tools, switches to the login that published the artifact for the length of
-the call, then back.
+tools, tells the session which login published the artifact and blocks a
+republish that would duplicate it. It moves the login for the call only in a
+session started with `REMUDA_ARTIFACT_SWITCH=1`.
 
 ## What it reads
 
@@ -48,14 +49,25 @@ its `file_path`. With no owner on record, or a login the owner may be live
 nothing either. Otherwise the stored login of that account (verified, matched by
 `accountId`; an owner recorded under a bare `accountUuid`, before logins
 were keyed on their organization, matches each login of that account,
-`owner_logins`) is switched to through `ops::switch_when`, by `By::Hook`, which the
+`owner_logins`) is the one the call needs.
+
+By default the login stays where it is (`left_alone`). Claude Code 2.1.356 ties
+a session to its account, and one that sends while another account is signed in
+stops with "This session belongs to another account, so nothing was sent". The
+hook names the publishing login as `additionalContext` and lets the call go on,
+since the artifact may be shared with the current one. A publish that names its
+file but no `url` (`republishes`) is denied, because it could make a second
+artifact under the current login.
+
+With `REMUDA_ARTIFACT_SWITCH=1` in the session's environment
+(`artifacts::SWITCH_VAR`), that login is switched to through `ops::switch_when`, by `By::Hook`, which the
 log shows as `[artifact hook]`, and the restore is noted. Consecutive calls
 keep the first `back`, so a run of calls returns to the login before the
 first; a restore whose `on` is no longer live was left by a call that never
 returned, and the live login becomes `back` instead. An owner several logins
 may be is never switched to: the hook names them. The hook says what it did as `additionalContext`, so the session knows.
 
-When another session's call is on the login this one must leave (its restore
+When another such session's call is on the login this one must leave (its restore
 has `on` equal to the live login), the hook waits, unlocked, for up to 30
 seconds, then switches anyway.
 
@@ -73,8 +85,8 @@ hook of another session once it is 10 minutes old.
 Each switch is an ordinary one and starts auto mode's dwell. The switch to the
 publishing login also waits for TokenGauge's next fetch, which keeps auto mode
 from moving the CLI under the call; the switch back nudges TokenGauge to fetch
-(`gauge::nudge`), as `remuda use` does, since the call is over. The other open
-sessions run on the publishing login for the call's length.
+(`gauge::nudge`), as `remuda use` does, since the call is over. Any other open
+session that sends during the call can be stopped by Claude Code.
 
 ## Run sessions
 
@@ -91,8 +103,8 @@ Code sessions: what a switch does to them, what the hook does, the hook lines
 for `~/.claude/settings.json` (`PreToolUse`, `PostToolUse` and
 `PostToolUseFailure`, matcher `^Artifact`), what to do by hand without it, and
 the commands. Its description asks to be loaded before any artifact call. A
-skill is loaded at the model's discretion, so the hook is what makes the
-switch happen every time; the skill is how a session knows.
+skill is loaded at the model's discretion, so the hook is what names the owner
+every time; the skill is how a session knows what to do about it.
 
 `remuda doctor` checks the hook once two Claude logins are stored
 ([doctor.md](doctor.md)).
