@@ -371,6 +371,23 @@ impl Span {
             && self.window == other.window
     }
 
+    fn ends_at(&self, following: Option<&Self>, written_at: Option<i64>, now: i64) -> i64 {
+        let next = following.filter(|n| self.same_meter(n)).map(|n| n.opened);
+        if self.open {
+            now.min(self.resets)
+        } else if self.provider == "claude"
+            && next.is_none()
+            && let Some((last, written)) = self.seen.zip(written_at)
+            && self.opened <= last
+            && last <= written
+            && written < self.resets
+        {
+            last
+        } else {
+            next.map_or(self.resets, |n| n.min(self.resets))
+        }
+    }
+
     fn same_deadline(&self, next: &Self) -> bool {
         self.resets.abs_diff(next.resets) <= CLOCK_SKEW_MS
     }
@@ -746,23 +763,7 @@ pub fn weeks(
     let whole = matched_until(export, now).unwrap_or(seen);
     let mut out = Vec::new();
     for (i, s) in spans.iter().enumerate() {
-        let next = spans
-            .get(i + 1)
-            .filter(|n| s.same_meter(n))
-            .map(|n| n.opened);
-        let ends = if s.open {
-            now.min(s.resets)
-        } else if s.provider == "claude"
-            && next.is_none()
-            && let Some((last, written)) = s.seen.zip(history.written_at)
-            && s.opened <= last
-            && last <= written
-            && written < s.resets
-        {
-            last
-        } else {
-            next.map_or(s.resets, |n| n.min(s.resets))
-        };
+        let ends = s.ends_at(spans.get(i + 1), history.written_at, now);
         let digest = s.digest.as_ref();
         let fable = s.window == FABLE;
         // A Fable grant refunds only Fable's share of the weekly meter.
