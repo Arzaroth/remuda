@@ -642,17 +642,13 @@ fn level_at(s: &Span, at: i64, offer: &Offer) -> Option<(u64, bool)> {
 }
 
 /// Cuts Claude's weeks where an offer began or ended.
-fn apply_offers(spans: &mut Vec<Span>, now: i64) {
+fn apply_offers(spans: &mut Vec<Span>, written_at: Option<i64>, now: i64) {
     for offer in &OFFERS {
         for at in [offer.from, offer.until] {
             let mut i = 0;
             while i < spans.len() {
                 let s = &spans[i];
-                let end = spans
-                    .get(i + 1)
-                    .filter(|n| s.same_meter(n))
-                    .map_or(s.resets, |n| n.opened.min(s.resets))
-                    .min(now);
+                let end = s.ends_at(spans.get(i + 1), written_at, now).min(now);
                 if s.provider == "claude" && s.opened < at && at < end {
                     if let Some((level, read)) = level_at(s, at, offer).filter(|_| !s.unsplit) {
                         let mut new = spans[i].split_at(at, Some(level), false);
@@ -736,7 +732,7 @@ pub fn weeks(
     });
     reconcile_windows(&mut spans);
     apply_resets(&mut spans, events, now);
-    apply_offers(&mut spans, now);
+    apply_offers(&mut spans, history.written_at, now);
     let day_ms = |date: &str| -> Option<(i64, i64)> {
         let day = date.parse::<Date>().ok()?;
         let start = day.to_zoned(tz.clone()).ok()?;
@@ -1639,7 +1635,7 @@ mod tests {
                 written_at: Some(offer.from + DAY),
             };
             let mut spans = spans(&history, offer.from + DAY);
-            apply_offers(&mut spans, offer.from + DAY);
+            apply_offers(&mut spans, history.written_at, offer.from + DAY);
             spans
                 .iter()
                 .map(|s| s.plans.iter().map(|p| p.name.clone()).collect::<Vec<_>>())
