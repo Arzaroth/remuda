@@ -157,6 +157,7 @@ struct Span {
     used: u64,
     open: bool,
     samples: Samples,
+    closed_readings: Vec<(i64, u64)>,
     seen: Option<i64>,
     carry: bool,
     /// Where the meter stood at `opened`, for a part an offer's end cut off.
@@ -222,6 +223,7 @@ fn spans(history: &History, now: i64) -> Vec<Span> {
             open: false,
             seen: ms(c.get("seenAt")).or_else(|| samples.last().map(|s| s.0)),
             samples,
+            closed_readings: Vec::new(),
             carry: false,
             level: None,
             week: None,
@@ -258,6 +260,7 @@ fn spans(history: &History, now: i64) -> Vec<Span> {
             open: true,
             seen: samples.last().map(|s| s.0),
             samples,
+            closed_readings: Vec::new(),
             carry: false,
             level: None,
             week: None,
@@ -404,12 +407,15 @@ impl Span {
         {
             return false;
         }
-        for span in [&mut *self, &mut *next] {
-            if !span.open
-                && let Some(at) = span.seen
-            {
-                span.samples.push((at, span.used));
-            }
+        let earlier = if next.seen > self.seen {
+            &*self
+        } else {
+            &*next
+        };
+        if !earlier.open
+            && let Some(at) = earlier.seen
+        {
+            self.closed_readings.push((at, earlier.used));
         }
         if next.seen > self.seen {
             self.seen = next.seen;
@@ -451,8 +457,15 @@ impl Span {
             return;
         }
         self.samples.retain(|s| s.0 <= next.opened);
-        self.seen = self.samples.last().map(|s| s.0);
-        self.used = self.samples.last().map_or(0, |s| s.1);
+        let last = self.samples.last().copied().max(
+            self.closed_readings
+                .iter()
+                .copied()
+                .filter(|&(at, _)| at <= next.opened)
+                .max(),
+        );
+        self.seen = last.map(|s| s.0);
+        self.used = last.map_or(0, |s| s.1);
     }
 
     fn refilled_at(&self, next: &Self, at: i64, before: Option<u64>) -> bool {
