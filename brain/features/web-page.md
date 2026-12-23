@@ -273,9 +273,12 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   Offer cuts use that same end, so an offer starting after the week
   closed cannot remove its rate.
   Where one machine missed an in-place refill, readings from the next
-  period cannot set the previous period's final percentage. Value keeps
-  plan observations from both devices in time order and moves later
-  observations from a device that missed the refill to the new period.
+  period cannot set the previous period's final percentage. The last
+  recorded percentage survives even when detailed samples have expired.
+  Value keeps plan observations from both devices in time order. For an
+  in-place refill it moves observations after the recorded opening to the
+  new period, including those before the first new sample. A later reset
+  confirmation can move intervening observations back.
   See [plan history across devices](../decisions/DEC-20261223-c0c773-value-fleet-plans.md).
   Each card covers one consecutive run of the same observed plan name
   and weight. TokenGauge supplies dated `plans` on closed windows and

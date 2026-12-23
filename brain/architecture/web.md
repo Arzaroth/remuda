@@ -163,8 +163,10 @@ contents from the same file handle. If that file already shows a Claude
 week closed before its deadline and no successor, `value::weeks` uses
 the last reading for `endsAt` even after the deadline passes. A rewrite
 can erase that evidence. See [the closure test](../decisions/DEC-20261222-bb6772-value-early-closure.md).
-`Span::merge_week` combines dated plans from duplicate weeks before
-`apply_resets` assigns them to periods. The [fleet tests](../decisions/DEC-20261223-c0c773-value-fleet-plans.md)
+When `Span::merge_week` combines duplicate weeks, it keeps each closed
+record's final `seenAt` and `used` as a sample before trimming overlaps.
+`Span::trim_overlap` assigns plans by opening time even between polls.
+`apply_resets` then adjusts the split for confirmed resets. The [fleet tests](../decisions/DEC-20261223-c0c773-value-fleet-plans.md)
 cover both device orders and a missed refill. The server leaves the
 history files untouched.
 

@@ -14,7 +14,7 @@
 
 **Where** `src/value.rs#reconcile_windows` `src/value.rs#merge_week` `src/value.rs#trim_overlap` `src/value.rs#refilled_at` `src/value.rs#weeks`
 
-**Tests** `src/value.rs#fleet_aliases_share_one_week_even_when_their_timestamps_differ` `src/value.rs#fleet_readings_after_a_refill_do_not_replace_the_pre_reset_meter` `src/value.rs#fleet_drop_and_confirmation_are_one_refill_despite_polling_skew` `src/value.rs#fleet_paired_drops_keep_the_weekly_remainder_without_a_local_log`
+**Tests** `src/value.rs#fleet_keeps_a_closed_reading_without_samples_when_trimming_a_peer` `src/value.rs#fleet_aliases_share_one_week_even_when_their_timestamps_differ` `src/value.rs#fleet_readings_after_a_refill_do_not_replace_the_pre_reset_meter` `src/value.rs#fleet_drop_and_confirmation_are_one_refill_despite_polling_skew` `src/value.rs#fleet_paired_drops_keep_the_weekly_remainder_without_a_local_log`
 
 **Evidence** Maintainer report on 2026-12-21 and synthetic reproductions of overlapping weekly histories and the confirmed reset timeline.
 

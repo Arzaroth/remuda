@@ -18,17 +18,17 @@
   as if use had counted at its usual rate, and the hours ahead spend at the
   rate in force, so January is no longer projected from halved use. The Last
   1h, 3h and 6h paces also speed up when the offer ends.
-
-### Fixed
-
 - Value reconciles Claude usage recorded on multiple machines. Duplicate
   weeks and delayed reset confirmations no longer create extra same-day
   rows, and readings after a refill no longer inflate the previous period.
   The weekly total and model intervals now agree on simultaneous readings,
-  and an older reading can no longer reopen a closed week. Passing the
-  scheduled deadline no longer adds spend to a week the same history
-  file had already recorded as closed. Plan changes seen on only one
-  device are preserved when combining weeks and splitting refills.
+  and an older reading can no longer reopen a closed week. Value keeps
+  the final percentage even after detailed samples expire and assigns
+  plan changes to the correct side of a refill.
+- For a closed Claude week without a recorded reset or successor, Value
+  counts spend through the last reading when the history file's modification
+  time shows it closed early. A rewrite after the deadline can erase that
+  evidence and cause later spend to count through the scheduled end.
 
 ## [0.50.2] - 2026-12-20
 
