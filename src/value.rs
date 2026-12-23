@@ -404,6 +404,13 @@ impl Span {
         {
             return false;
         }
+        for span in [&mut *self, &mut *next] {
+            if !span.open
+                && let Some(at) = span.seen
+            {
+                span.samples.push((at, span.used));
+            }
+        }
         if next.seen > self.seen {
             self.seen = next.seen;
             self.used = next.used;
@@ -426,20 +433,23 @@ impl Span {
             return;
         }
         self.open = false;
-        if !self.same_deadline(next) || self.seen.is_none_or(|last| last <= next.opened) {
-            return;
-        }
-        // A peer may have kept polling the original week through a refill.
-        let cutoff = next
-            .samples
-            .first()
-            .map_or(next.opened, |s| s.0.saturating_sub(1));
-        if self.seen.is_some_and(|last| last <= cutoff) {
+        if !self.same_deadline(next) {
             return;
         }
         let cut = self.plans.partition_point(|p| p.at <= next.opened);
         next.plans.extend(self.plans.drain(cut..));
         next.plans.sort_by_key(|p| p.at);
+        // A peer may have kept polling the original week through a refill.
+        let cutoff = next
+            .samples
+            .first()
+            .map_or(next.opened, |s| s.0.saturating_sub(1));
+        if self
+            .seen
+            .is_none_or(|last| last <= next.opened || last <= cutoff)
+        {
+            return;
+        }
         self.samples.retain(|s| s.0 <= next.opened);
         self.seen = self.samples.last().map(|s| s.0);
         self.used = self.samples.last().map_or(0, |s| s.1);
