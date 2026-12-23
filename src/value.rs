@@ -1590,6 +1590,29 @@ mod tests {
     }
 
     #[test]
+    fn an_offer_cannot_change_the_rate_of_a_week_already_closed() {
+        let at = OFFERS[0].from;
+        let mut week = closed("work", "secondary", WEEK_MINUTES, at - 2 * DAY, 25);
+        week["provider"] = json!("claude");
+        week["accountDigest"] = json!("d-work");
+        let mut rows = hourly(&[(at - 2 * DAY, Some("d-work"), 50.)]);
+        rows.rows[0].provider = "claude".into();
+        let got = weeks(
+            &json!({"closed":[week]}),
+            &[],
+            &rows,
+            &HashMap::new(),
+            &known(),
+            &TimeZone::UTC,
+            at + HOUR,
+        );
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].ends_at, at - DAY);
+        assert_eq!(got[0].usd_per_percent, Some(2.));
+        assert!(!got[0].unsplit);
+    }
+
+    #[test]
     fn a_week_is_cut_where_an_offer_begins_and_where_it_ends() {
         let [offer] = &OFFERS;
         for open in [false, true] {
