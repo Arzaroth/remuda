@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.51.1] - 2026-12-24
+
 ### Fixed
 
 - Spending a banked reset works while Claude's usage endpoint answers 429. The
