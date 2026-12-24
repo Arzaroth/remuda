@@ -1,12 +1,11 @@
 import { createSignal } from 'solid-js';
+import { LOOKS, type Look } from '../looks';
 import { Choice } from './Choice';
 
-type Skin = 'sage' | 'instrument';
-
-const [skin, setSkin] = createSignal<Skin>((document.documentElement.dataset.skin as Skin) || 'sage');
+const [skin, setSkin] = createSignal<Look>((document.documentElement.dataset.skin as Look) || 'sage');
 
 export function SkinSwitch() {
-  const pick = (k: Skin) => {
+  const pick = (k: Look) => {
     document.documentElement.dataset.skin = k;
     try {
       localStorage.setItem('remuda-skin', k);
@@ -18,10 +17,7 @@ export function SkinSwitch() {
       label="Look"
       value={skin()}
       onPick={pick}
-      options={[
-        ['sage', 'Sage'],
-        ['instrument', 'Instrument'],
-      ]}
+      options={LOOKS.map(([look, name]) => [look, name])}
     />
   );
 }

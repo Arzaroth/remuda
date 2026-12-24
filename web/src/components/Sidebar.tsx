@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { act, leave, store } from '../state';
 import { href, route, type Route } from '../route';
 import type { Provider } from '../types';
@@ -63,6 +63,29 @@ const PLACES: Record<Exclude<Route['page'], 'cli'>, string> = {
   versions: 'Versions',
 };
 
+function PlaceLink(props: { to: Exclude<Route, { page: 'cli' }>; icon: string; children?: JSX.Element }) {
+  return (
+    <a class="nav-item" href={href(props.to)} aria-current={here(props.to) ? 'page' : undefined}>
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d={props.icon} />
+      </svg>
+      {PLACES[props.to.page]}
+      {props.children}
+    </a>
+  );
+}
+
+function NavGroup(props: { id: string; title: string; children: JSX.Element }) {
+  return (
+    <div class={`nav-group nav-${props.id}`} role="group" aria-labelledby={`nav-${props.id}`}>
+      <h2 class="nav-title" id={`nav-${props.id}`}>
+        {props.title}
+      </h2>
+      {props.children}
+    </div>
+  );
+}
+
 export function Sidebar(props: { onAdd: () => void }) {
   const s = () => store.s!;
   const tone = () => healthTone(s());
@@ -119,79 +142,44 @@ export function Sidebar(props: { onAdd: () => void }) {
         <div class="menu-scrim" />
       </Show>
       <div class="side-menu" id="side-menu">
-        <div class="nav-group">
-          <a class="nav-item" href={href({ page: 'overview' })} aria-current={here({ page: 'overview' }) ? 'page' : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z" />
-            </svg>
-            Overview
-          </a>
+        <div class="nav-group nav-top">
+          <PlaceLink to={{ page: 'overview' }} icon="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z" />
         </div>
-        <div class="nav-group nav-clis">
-          <For each={inUse(s())}>{(p) => <CliLink p={p} />}</For>
-        </div>
-        <div class="nav-group">
-          <a class="nav-item" href={href({ page: 'usage', tab: 'spend' })} aria-current={here({ page: 'usage', tab: 'spend' }) ? 'page' : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M3 17V9M8 17V4M13 17v-6M18 17V7" />
-            </svg>
-            Usage
-          </a>
-          <a class="nav-item" href={href({ page: 'quota', id: null })} aria-current={here({ page: 'quota', id: null }) ? 'page' : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M3 4v13h14M5 13l4-4 3 3 5-6" />
-            </svg>
-            Quota
-          </a>
-          <a class="nav-item" href={href({ page: 'routing' })} aria-current={here({ page: 'routing' }) ? 'page' : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M3 10h4c4 0 2-6 6-6h4m-3-3 3 3-3 3M7 10c4 0 2 6 6 6h4m-3-3 3 3-3 3" />
-            </svg>
-            Routing
-          </a>
+        <Show when={inUse(s()).length}>
+          <NavGroup id="clis" title="CLIs">
+            <For each={inUse(s())}>{(p) => <CliLink p={p} />}</For>
+          </NavGroup>
+        </Show>
+        <NavGroup id="figures" title="Figures">
+          <PlaceLink to={{ page: 'usage', tab: 'spend' }} icon="M3 17V9M8 17V4M13 17v-6M18 17V7" />
+          <PlaceLink to={{ page: 'quota', id: null }} icon="M3 4v13h14M5 13l4-4 3 3 5-6" />
+        </NavGroup>
+        <NavGroup id="access" title="Access">
+          <PlaceLink to={{ page: 'routing' }} icon="M3 10h4c4 0 2-6 6-6h4m-3-3 3 3-3 3M7 10c4 0 2 6 6 6h4m-3-3 3 3-3 3" />
           <Show when={s().proxy}>
-            <a class="nav-item" href={href({ page: 'proxy' })} aria-current={here({ page: 'proxy' }) ? 'page' : undefined}>
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M3 7h12l-3-3M17 13H5l3 3" />
-              </svg>
-              API proxy
+            <PlaceLink to={{ page: 'proxy' }} icon="M3 7h12l-3-3M17 13H5l3 3">
               <span class="nav-dot" classList={{ good: !!s().proxy?.enabled }} />
               <span class="sr">{s().proxy?.enabled ? 'on' : 'off'}</span>
-            </a>
+            </PlaceLink>
           </Show>
-          <a class="nav-item" href={href({ page: 'remote' })} aria-current={here({ page: 'remote' }) ? 'page' : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M3 4h14v9H3zM7 17h6M10 13v4" />
-            </svg>
-            Remote access
+          <PlaceLink to={{ page: 'remote' }} icon="M3 4h14v9H3zM7 17h6M10 13v4">
             <span class="nav-dot" classList={{ good: s().remote.on }} />
             <span class="sr">{s().remote.on ? 'on' : 'off'}</span>
-          </a>
-          <a class="nav-item" href={href({ page: 'log' })} aria-current={here({ page: 'log' }) ? 'page' : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M4 5h12M4 10h12M4 15h8" />
-            </svg>
-            Log
-          </a>
-          <a class="nav-item" href={href({ page: 'status' })} aria-current={here({ page: 'status' }) ? 'page' : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M2 10h4l2-5 4 10 2-5h4" />
-            </svg>
-            Status
+          </PlaceLink>
+        </NavGroup>
+        <NavGroup id="system" title="System">
+          <PlaceLink to={{ page: 'log' }} icon="M4 5h12M4 10h12M4 15h8" />
+          <PlaceLink to={{ page: 'status' }} icon="M2 10h4l2-5 4 10 2-5h4">
             <span class={`nav-dot ${tone() || 'good'}`} />
             <span class="sr">{{ '': 'all good', warn: 'needs a look', bad: 'has problems' }[tone()]}</span>
-          </a>
-          <a class="nav-item" href={href({ page: 'versions' })} aria-current={here({ page: 'versions' }) ? 'page' : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M10 15V5M6 9l4-4 4 4M4 17h12" />
-            </svg>
-            Versions
+          </PlaceLink>
+          <PlaceLink to={{ page: 'versions' }} icon="M10 15V5M6 9l4-4 4 4M4 17h12">
             <Show when={updates().length}>
               <span class="nav-dot new" />
               <span class="sr">{updates().join(' and ')} can be updated</span>
             </Show>
-          </a>
-        </div>
+          </PlaceLink>
+        </NavGroup>
         <div class="side-foot">
           <button
             class="btn go wide"

@@ -37,6 +37,7 @@
     "web/src/value.test.ts",
     "web/src/components/Value.tsx",
     "web/src/remote.ts",
-    "web/src/components/Remote.tsx"
+    "web/src/components/Remote.tsx",
+    "web/src/looks.ts"
   ]
 }
