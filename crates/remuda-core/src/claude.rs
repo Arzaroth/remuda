@@ -353,6 +353,17 @@ fn redeem_reset(
         }
         bail!("no {what} reset can be used right now");
     };
+    let id = grant["id"].as_str().context("the reset has no id")?;
+    let result = spend(api, access_token, organization, id)?;
+    let details = confirmed(&result).then(|| reset_details(account, &usage, grant));
+    Ok((result, details))
+}
+
+fn confirmed(result: &str) -> bool {
+    matches!(result, "reset" | "applied")
+}
+
+fn spend(api: &Api, access_token: &str, organization: &str, grant_id: &str) -> Result<String> {
     let resp = api
         .client
         .post(format!(
@@ -362,7 +373,7 @@ fn redeem_reset(
         .bearer_auth(access_token)
         .header("anthropic-beta", "oauth-2025-04-20")
         .header("User-Agent", CLI_USER_AGENT)
-        .json(&json!({"program": "cedar_ember", "grant_id": grant["id"], "request_id": pkce::uuid()?}))
+        .json(&json!({"program": "cedar_ember", "grant_id": grant_id, "request_id": pkce::uuid()?}))
         .send()
         .context("reset request failed, and it may have gone through: check the card once TokenGauge updates before trying again")?;
     let status = resp.status();
@@ -375,9 +386,7 @@ fn redeem_reset(
     }
     let answer: Value = resp.json().unwrap_or(Value::Null);
     let result = answer["result"].as_str().unwrap_or("unknown");
-    let details =
-        matches!(result, "reset" | "applied").then(|| reset_details(account, &usage, grant));
-    Ok((result.to_owned(), details))
+    Ok(result.to_owned())
 }
 
 fn subscription_type(org_type: Option<&str>) -> Value {
@@ -524,6 +533,26 @@ pub struct Claude {
 }
 
 impl Claude {
+    /// The token and organization a reset of this login's is spent with.
+    fn spender<'a>(&self, entry: &'a Entry) -> Result<(&'a str, &'a str)> {
+        if self
+            .expires_at(&entry.creds)
+            .is_some_and(|at| at <= now_ms())
+        {
+            bail!(
+                "{}'s access token has expired: refresh it, or run claude if it is the login in use, then try again",
+                entry.qualified()
+            );
+        }
+        let access = self
+            .access_token(&entry.creds)
+            .context("stored credential has no access token")?;
+        let organization = account_field(entry, "organizationUuid")
+            .filter(|o| !o.is_empty() && o.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            .context("stored credential names no organization")?;
+        Ok((access, organization))
+    }
+
     pub fn api_base(&self) -> &str {
         &self.api.api_url
     }
@@ -818,21 +847,7 @@ impl Provider for Claude {
         entry: &Entry,
         kind: Option<&str>,
     ) -> Result<(String, Option<Reset>)> {
-        if self
-            .expires_at(&entry.creds)
-            .is_some_and(|at| at <= now_ms())
-        {
-            bail!(
-                "{}'s access token has expired: refresh it, or run claude if it is the login in use, then try again",
-                entry.qualified()
-            );
-        }
-        let access = self
-            .access_token(&entry.creds)
-            .context("stored credential has no access token")?;
-        let organization = account_field(entry, "organizationUuid")
-            .filter(|o| !o.is_empty() && o.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-            .context("stored credential names no organization")?;
+        let (access, organization) = self.spender(entry)?;
         let (result, details) = redeem_reset(
             &self.api,
             access,
