@@ -1,6 +1,6 @@
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { api } from '../api';
-import { GLANCES, REACH, asked, changeText, periods, requestFigure, spendFigures, type Figure } from '../compare';
+import { GLANCES, REACH, asked, changeText, emptyNote, periods, requestFigure, spendFigures, type Figure } from '../compare';
 import type { Measure } from '../insight';
 import type { RequestsAnswer } from '../requests';
 import { href, type Route } from '../route';
@@ -101,9 +101,10 @@ export function Glance() {
     return e ? spendFigures(e.rows, e.coversFrom, p()) : null;
   });
   const none = () => !!spent() && spent()!.tokens.value === 0 && spent()!.spend.value === 0;
-  const missing = () => (asking() ? 'asking TokenGauge' : !spent() ? 'no answer from TokenGauge' : none() ? `no use in ${within()}` : undefined);
-  const said = (text: () => string) => (none() ? 'None' : missing() ? '-' : text());
-  const figure = (k: 'spend' | 'tokens' | 'cache') => (missing() ? undefined : spent()![k]);
+  const missing = () => (asking() ? 'asking TokenGauge' : !spent() ? 'no answer from TokenGauge' : undefined);
+  const noteOf = (k: 'spend' | 'tokens' | 'cache') => missing() ?? (none() ? emptyNote(spent()![k], `no use in ${within()}`) : undefined);
+  const said = (text: () => string) => (missing() ? '-' : none() ? 'None' : text());
+  const figure = (k: 'spend' | 'tokens' | 'cache') => (noteOf(k) ? undefined : spent()![k]);
 
   const asks = createMemo(() => (requests() ? requestFigure(requests()!.rows, p()) : null));
   const never = () => requests()?.rows.length === 0;
@@ -111,7 +112,7 @@ export function Glance() {
     if (failed()) return 'no answer';
     if (!requests()) return 'reading the log';
     if (never()) return store.s?.proxy?.enabled ? 'nothing has asked it yet' : 'the proxy is not in use';
-    return asks()!.value === 0 ? `none in ${within()}` : undefined;
+    return emptyNote(asks()!, `none in ${within()}`);
   };
   const compared = () => {
     const f = [figure('spend'), figure('tokens'), figure('cache'), proxyNote() ? undefined : asks()];
@@ -127,16 +128,16 @@ export function Glance() {
             const s = spent()!.sum;
             return s.unpriced && s.usd === 0 ? 'Unpriced' : money(s.usd) + (s.unpriced ? '+' : '');
           })}
-          note={missing()}
+          note={noteOf('spend')}
           to={{ page: 'usage', tab: 'spend' }}
           measure="spend"
         />
-        <Tell label="Tokens" figure={figure('tokens')} value={said(() => compact(spent()!.tokens.value!))} note={missing()} to={{ page: 'usage', tab: 'spend' }} measure="tokens" />
+        <Tell label="Tokens" figure={figure('tokens')} value={said(() => compact(spent()!.tokens.value!))} note={noteOf('tokens')} to={{ page: 'usage', tab: 'spend' }} measure="tokens" />
         <Tell
           label="Input from cache"
           figure={figure('cache')}
           value={said(() => (spent()!.cache.value === null ? '-' : percent(spent()!.cache.value!)))}
-          note={missing()}
+          note={noteOf('cache')}
           span={0.2}
           to={{ page: 'usage', tab: 'spend' }}
           measure="tokens"

@@ -79,6 +79,9 @@ export function requestFigure(rows: RequestRow[], p: Periods): Figure {
   };
 }
 
+/** Why a figure is empty, unless its fall to nothing can be told as a change. */
+export const emptyNote = (f: Figure, note: string) => (f.value || 'by' in f.change ? undefined : note);
+
 export function changeText(c: Change): string {
   if ('why' in c) return { unrecorded: 'earlier days not on record', nothing: 'nothing in the earlier days', unpriced: 'some use has no price' }[c.why];
   const sign = c.by < 0 ? '−' : '+';

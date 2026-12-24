@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GLANCES, REACH, asked, changeText, periods, requestFigure, spendFigures } from './compare';
+import { GLANCES, REACH, asked, changeText, emptyNote, periods, requestFigure, spendFigures } from './compare';
 import type { RequestRow } from './requests';
 import type { SpendRow } from './spend';
 
@@ -92,6 +92,14 @@ describe('the spend figures', () => {
   it('claim none against an earlier period without use', () => {
     const f = spendFigures(rows.slice(0, 2), '2026-01-01', p);
     expect([f.spend.change, f.tokens.change, f.cache.change]).toEqual(Array(3).fill({ why: 'nothing' }));
+  });
+
+  it('tell a fall to nothing as a change, and say why only without one', () => {
+    const p7 = periods(7, new Date('2026-12-24T12:00:00'));
+    const fell = spendFigures([row('2026-12-12', 4)], '2026-01-01', p7);
+    expect([fell.spend.value, fell.spend.change]).toEqual([0, { by: -1, unit: 'ratio' }]);
+    expect([emptyNote(fell.spend, 'no use'), emptyNote(fell.cache, 'no use')]).toEqual([undefined, 'no use']);
+    expect(emptyNote(spendFigures([], '2026-01-01', p7).spend, 'no use')).toBe('no use');
   });
 
   it('claim none on the cost when either side has a row without a price', () => {
