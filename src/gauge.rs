@@ -11,6 +11,10 @@ use inferfolio::snapshot::{Key, Samples, Snapshot, key, samples};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
+use crate::logbook::{self, Kind, Reset};
+use crate::provider::KnownGrant;
+use crate::store::{Entry, Store};
+
 pub(crate) const LIMIT: u64 = 4 << 20;
 
 fn load(snapshot: &Path) -> Option<Value> {
@@ -140,6 +144,90 @@ pub fn confirmed_codex_usage(data: &Value, name: &str, now: i64) -> Option<i64> 
         (None, &[])
     });
     (!figures["windows"].as_array()?.is_empty()).then_some(asked)
+}
+
+/// How old figures can be and still name the reset to spend.
+const GRANT_AGE_MS: i64 = 90 * 60_000;
+
+/// The reset of `kind` TokenGauge last saw this login holding, so spending it
+/// needs no usage request. `None` whenever the figures could be wrong about
+/// it: too old, another account's, from before a reset already spent, or from
+/// before one of the login's windows started over.
+pub fn known_grant(
+    snapshot: &Path,
+    store: &Store,
+    entry: &Entry,
+    kind: &str,
+) -> Option<KnownGrant> {
+    let now = Timestamp::now();
+    let data = load(snapshot)?;
+    let view = Snapshot::read(&data)?;
+    let digest = inferfolio::usage::account_digest(&entry.meta.account_id);
+    let mut logins = view.payloads.iter().filter(|p| {
+        p["provider"] == entry.provider.as_str() && p["credential"] == entry.name.as_str()
+    });
+    let login = logins.next().filter(|p| p["accountDigest"] == digest)?;
+    if logins.next().is_some() {
+        return None;
+    }
+    let usage = &login["usage"];
+    let at = |v: &Value| v.as_str()?.parse::<Timestamp>().ok();
+    let asked = at(&usage["updatedAt"])?.as_millisecond();
+    if !(0..=GRANT_AGE_MS).contains(&now.as_millisecond().saturating_sub(asked)) {
+        return None;
+    }
+    let extra = || {
+        usage["extraRateWindows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|w| w["placeholder"] != true)
+    };
+    let started_over = ["primary", "secondary", "tertiary"]
+        .iter()
+        .map(|k| &usage[*k])
+        .chain(extra().map(|w| &w["window"]))
+        .filter_map(|w| at(&w["resetsAt"]))
+        .any(|resets| resets <= now);
+    let spent_since = logbook::read(store).iter().any(|e| {
+        e.kind == Kind::Reset
+            && e.ok
+            && e.at >= asked
+            && (e.reset.as_ref().is_some_and(|r| r.account == digest)
+                || e.subject() == entry.qualified())
+    });
+    if started_over || spent_since {
+        return None;
+    }
+    let banked = usage["bankedResets"]["kinds"]
+        .as_array()?
+        .iter()
+        .find(|k| k["kind"] == kind)?;
+    if banked["idle"] == true || at(&banked["expiresAt"]).is_some_and(|ends| ends <= now) {
+        return None;
+    }
+    let used = |w: &Value| w["usedPercent"].as_u64().filter(|used| *used <= 100);
+    Some(KnownGrant {
+        id: banked["grantId"]
+            .as_str()
+            .filter(|id| !id.is_empty())?
+            .to_owned(),
+        reset: Reset {
+            account: digest,
+            kind: kind.to_owned(),
+            clears: banked["clears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            weekly: used(&usage["secondary"]),
+            fable: extra()
+                .find(|w| w["title"] == "Fable only")
+                .and_then(|w| used(&w["window"])),
+        },
+    })
 }
 
 pub fn read(snapshot: &Path) -> Option<Value> {

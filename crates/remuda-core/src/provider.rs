@@ -86,6 +86,13 @@ pub trait PendingLogin: Send {
     }
 }
 
+/// A banked reset already read from somewhere, and what spending it records.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnownGrant {
+    pub id: String,
+    pub reset: crate::logbook::Reset,
+}
+
 /// One coding CLI whose login remuda keeps copies of. `creds` is always the
 /// store's shape for that CLI: the part of its credential file that belongs to
 /// the login.
@@ -220,6 +227,14 @@ pub trait Provider: Send + Sync {
     ) -> Result<(String, Option<crate::logbook::Reset>)> {
         self.redeem_reset(entry, kind)
             .map(|message| (message, None))
+    }
+    /// Spends the reset `grant` names, without asking which ones there are.
+    fn redeem_grant(
+        &self,
+        _entry: &Entry,
+        _grant: &KnownGrant,
+    ) -> Result<(String, Option<crate::logbook::Reset>)> {
+        bail!("{} has no banked resets", self.name())
     }
     /// `paste` asks for a sign-in the browser can finish from anywhere rather
     /// than through a callback to this machine, where the CLI offers one: a

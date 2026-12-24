@@ -14,7 +14,7 @@ use crate::logbook::Reset;
 use crate::oauth;
 use crate::paths;
 use crate::pkce;
-use crate::provider::{Copied, Identity, Login, PendingLogin, Provider, RunSpec};
+use crate::provider::{Copied, Identity, KnownGrant, Login, PendingLogin, Provider, RunSpec};
 use crate::securestorage::SecureStorage;
 use crate::store::Entry;
 
@@ -901,6 +901,15 @@ impl Provider for Claude {
         Ok((
             format!("{}: banked reset {result}", entry.qualified()),
             details,
+        ))
+    }
+
+    fn redeem_grant(&self, entry: &Entry, grant: &KnownGrant) -> Result<(String, Option<Reset>)> {
+        let (access, organization) = self.spender(entry)?;
+        let result = spend(&self.api, access, organization, &grant.id)?;
+        Ok((
+            format!("{}: banked reset {result}", entry.qualified()),
+            confirmed(&result).then(|| grant.reset.clone()),
         ))
     }
 

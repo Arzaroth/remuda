@@ -1152,15 +1152,20 @@ impl App {
                     }
                     Some(other) => bail!("unknown reset kind {other}"),
                 };
-                let (message, reset) =
-                    p.redeem_reset_with_details(&entry, kind).inspect_err(|e| {
-                        logbook::note(
-                            store,
-                            Event::new(Kind::Reset, false, format!("{e:#}"))
-                                .about(p.id(), Some(&name))
-                                .by(By::Page),
-                        );
-                    })?;
+                let known =
+                    kind.and_then(|k| gauge::known_grant(&self.places.snapshot, store, &entry, k));
+                let spent = match &known {
+                    Some(grant) => p.redeem_grant(&entry, grant),
+                    None => p.redeem_reset_with_details(&entry, kind),
+                };
+                let (message, reset) = spent.inspect_err(|e| {
+                    logbook::note(
+                        store,
+                        Event::new(Kind::Reset, false, format!("{e:#}"))
+                            .about(p.id(), Some(&name))
+                            .by(By::Page),
+                    );
+                })?;
                 let mut event = Event::new(Kind::Reset, true, &message)
                     .about(p.id(), Some(&name))
                     .by(By::Page);
@@ -3674,6 +3679,153 @@ mod tests {
         assert_ne!(status, 200);
         assert!(r.to_string().contains("no 5-hour reset can be used"), "{r}");
         spent.assert();
+    }
+
+    /// TokenGauge's figures for `work`, read `age_ms` ago, naming a Fable reset.
+    fn gauge_naming(e: &Env, grant: Value, age_ms: i64, resets_in_ms: i64) {
+        let at = |ms: i64| {
+            jiff::Timestamp::from_millisecond(crate::fsx::now_ms() + ms)
+                .unwrap()
+                .to_string()
+        };
+        let digest = inferfolio::usage::account_digest(&crate::ops::testing::id("u-work"));
+        let mut kind = json!({"kind": "fable", "count": 1,
+            "clears": ["five_hour", "seven_day_overage_included"]});
+        kind.as_object_mut()
+            .unwrap()
+            .extend(grant.as_object().unwrap().clone());
+        let week = json!({"usedPercent": 52, "windowMinutes": 10080, "resetsAt": at(resets_in_ms)});
+        let fable =
+            json!({"usedPercent": 96, "windowMinutes": 10080, "resetsAt": at(resets_in_ms)});
+        std::fs::write(
+            e.tmp.path().join("tokengauge-usage.json"),
+            json!({"payloads": [{
+                "provider": "claude", "credential": "work", "active": true,
+                "accountDigest": digest,
+                "usage": {
+                    "updatedAt": at(-age_ms),
+                    "secondary": week,
+                    "extraRateWindows": [{"id": "fable", "title": "Fable only", "window": fable}],
+                    "bankedResets": {"available": 1, "kinds": [kind]},
+                },
+            }]})
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    const MINUTE: i64 = 60_000;
+
+    fn reset_fable(app: &App) -> (u16, Value) {
+        call(
+            app,
+            "POST",
+            "/api/reset",
+            json!({"name": "work", "kind": "fable"}),
+        )
+    }
+
+    #[test]
+    fn a_reset_tokengauge_named_is_spent_while_the_usage_endpoint_answers_429() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        stored_in_org(&e, "work");
+        gauge_naming(&e, json!({"grantId": "launch"}), 40 * MINUTE, HOUR);
+        let usage = server
+            .mock("GET", "/api/oauth/usage")
+            .match_query(mockito::Matcher::Any)
+            .with_status(429)
+            .expect(1)
+            .create();
+        let spent = server
+            .mock("POST", "/api/organizations/o-work/reset_rate_limits")
+            .match_header("authorization", "Bearer a-work")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({"program": "cedar_ember", "grant_id": "launch"}),
+            ))
+            .with_body(r#"{"result":"reset"}"#)
+            .expect(1)
+            .create();
+        let app = app(&e, &server.url());
+
+        let (status, r) = reset_fable(&app);
+        assert_eq!(status, 200, "{r}");
+        assert_eq!(r["message"], "claude/work: banked reset reset");
+        let events = logbook::read(&e.store);
+        let reset = events[0].reset.as_ref().unwrap();
+        assert_eq!(reset.kind, "fable");
+        assert_eq!(reset.clears, ["five_hour", "seven_day_overage_included"]);
+        assert_eq!((reset.weekly, reset.fable), (Some(52), Some(96)));
+
+        // The same figures are from before that reset, so they name no other.
+        let (status, r) = reset_fable(&app);
+        assert_ne!(status, 200);
+        assert!(r.to_string().contains("usage endpoint answered 429"), "{r}");
+        usage.assert();
+        spent.assert();
+    }
+
+    #[test]
+    fn figures_that_could_be_wrong_name_no_reset() {
+        let named = json!({"grantId": "launch"});
+        for (case, grant, age, resets_in) in [
+            ("no id", json!({}), MINUTE, HOUR),
+            (
+                "nothing to clear",
+                json!({"grantId": "launch", "idle": true}),
+                MINUTE,
+                HOUR,
+            ),
+            (
+                "expired",
+                json!({"grantId": "launch", "expiresAt": "2026-01-01T00:00:00Z"}),
+                MINUTE,
+                HOUR,
+            ),
+            ("too old", named.clone(), 91 * MINUTE, HOUR),
+            ("a window started over", named, 5 * MINUTE, -MINUTE),
+        ] {
+            let mut server = mockito::Server::new();
+            let e = env(&server.url());
+            stored_in_org(&e, "work");
+            gauge_naming(&e, grant, age, resets_in);
+            let usage = server
+                .mock("GET", "/api/oauth/usage")
+                .match_query(mockito::Matcher::Any)
+                .with_status(429)
+                .expect(1)
+                .create();
+            let spent = server
+                .mock("POST", mockito::Matcher::Any)
+                .expect(0)
+                .create();
+            let (status, r) = reset_fable(&app(&e, &server.url()));
+            assert_ne!(status, 200, "{case}: {r}");
+            usage.assert();
+            spent.assert();
+        }
+    }
+
+    #[test]
+    fn another_accounts_figures_name_no_reset() {
+        let e = env("http://127.0.0.1:1");
+        stored_in_org(&e, "work");
+        let snapshot = e.tmp.path().join("tokengauge-usage.json");
+        gauge_naming(&e, json!({"grantId": "launch"}), MINUTE, HOUR);
+        let entry = e.store.get("claude", "work").unwrap().unwrap();
+        let known = |kind: &str| crate::gauge::known_grant(&snapshot, &e.store, &entry, kind);
+        assert_eq!(known("fable").unwrap().id, "launch");
+        assert_eq!(known("weekly"), None);
+
+        let mut data: Value = serde_json::from_slice(&std::fs::read(&snapshot).unwrap()).unwrap();
+        let twin = data["payloads"][0].clone();
+        data["payloads"].as_array_mut().unwrap().push(twin);
+        std::fs::write(&snapshot, data.to_string()).unwrap();
+        assert_eq!(known("fable"), None, "two payloads under one name");
+        data["payloads"].as_array_mut().unwrap().pop();
+        data["payloads"][0]["accountDigest"] = json!("someone-else");
+        std::fs::write(&snapshot, data.to_string()).unwrap();
+        assert_eq!(known("fable"), None);
     }
 
     #[test]
