@@ -21,7 +21,7 @@ export const KEPT = 512;
 /** Requests drawn at once. */
 export const LIGHTS = 6;
 /** Tries drawn of one request. */
-export const LEGS = 4;
+export const LEGS = 2;
 /** The server looks for changes every two seconds. Past this, a try is old news. */
 const FRESH = 6000;
 
@@ -34,9 +34,11 @@ export function merged(held: Try[], tries: Try[], sameRun: boolean): Try[] {
   return joined.slice(-KEPT);
 }
 
+export const stale = (t: Try, now: number) => now - t.at > FRESH;
+
 /** The tries to draw out of an answer: none for a page that was not watching, nor any that ended a while ago. */
 export const fresh = (tries: Try[], after: number, now: number, watching: boolean) =>
-  watching ? tries.filter((t) => t.n > after && now - t.at <= FRESH) : [];
+  watching ? tries.filter((t) => t.n > after && !stale(t, now)) : [];
 
 export type Ask = { call: number; key: string | null; tries: Try[]; last: Try };
 

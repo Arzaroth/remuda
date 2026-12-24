@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEPT, LEGS, LIGHTS, asks, cast, flights, fresh, line, merged, nextTurn, plan, reach, restFor, roomFor, since, tally, took, way, type Rest, type Try } from './traffic';
+import { KEPT, LEGS, LIGHTS, asks, cast, flights, fresh, line, merged, nextTurn, plan, reach, restFor, roomFor, since, stale, tally, took, way, type Rest, type Try } from './traffic';
 
 const NOW = 1_000_000_000;
 const one = (n: number, call: number, more: Partial<Try> = {}): Try => ({
@@ -42,6 +42,9 @@ describe('what is drawn', () => {
     expect(fresh(tries, 1, NOW, true).map((t) => t.n)).toEqual([3]);
     expect(fresh(tries, 0, NOW, false)).toEqual([]);
   });
+  it('lets a try wait six seconds and no more', () => {
+    expect([5999, 6000, 6001].map((ms) => stale(one(1, 1), NOW + ms))).toEqual([false, false, true]);
+  });
   it('keeps to its limit in a burst, with the newest', () => {
     const out = flights(many(500), new Set());
     expect(out.map((f) => f.call)).toEqual([495, 496, 497, 498, 499, 500]);
@@ -55,8 +58,8 @@ describe('what is drawn', () => {
   });
   it('draws the last tries of a long fallback', () => {
     const tries = Array.from({ length: 10 }, (_, i) => refused(i + 1, 1));
-    expect(flights(tries, new Set())[0].tries.map((t) => t.n)).toEqual([7, 8, 9, 10]);
-    expect(LEGS).toBe(4);
+    expect(flights(tries, new Set())[0].tries.map((t) => t.n)).toEqual([9, 10]);
+    expect(LEGS).toBe(2);
   });
 });
 

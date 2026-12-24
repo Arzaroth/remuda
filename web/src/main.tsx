@@ -8,15 +8,15 @@ import './styles.css';
 render(() => <App />, document.getElementById('root')!);
 
 const changes = new BroadcastChannel('remuda-changes');
-const refresh = () => {
-  pulse();
+const refresh = (missed: boolean) => {
+  pulse(missed);
   reload();
   loadConfig();
 };
-changes.onmessage = refresh;
-const changed = () => {
-  changes.postMessage(null);
-  refresh();
+changes.onmessage = (e) => refresh(e.data === true);
+const changed = (missed: boolean) => {
+  changes.postMessage(missed);
+  refresh(missed);
 };
 
 load();

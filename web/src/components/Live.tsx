@@ -1,9 +1,10 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { api } from '../api';
 import { href } from '../route';
-import { changes, now, store } from '../state';
+import { changes, gaps, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import {
+  LEGS,
   RECENT,
   WORDS,
   asks,
@@ -19,6 +20,7 @@ import {
   restFor,
   roomFor,
   since,
+  stale,
   tally,
   took,
   way,
@@ -179,6 +181,7 @@ export function Live() {
       for (let delay = wait; (current = queue.shift()); delay = 0) {
         const c = people();
         if (!c || over) break;
+        if (stale(current, Date.now() + ahead() + delay)) continue;
         const h = c.at(current);
         light.className = 'live-light';
         light.replaceChildren();
@@ -197,7 +200,7 @@ export function Live() {
       light.remove();
       air.delete(call);
     };
-    air.set(call, { stop, next: (more) => void queue.push(...more), place });
+    air.set(call, { stop, next: (more) => void queue.splice(0, queue.length, ...[...queue, ...more].slice(-LEGS)), place });
     run().catch(() => {});
   }
 
@@ -213,10 +216,15 @@ export function Live() {
   let watching = false;
   let asking = false;
   let again = false;
+  let gap = gaps();
   async function look() {
     if (document.hidden || !running()) return;
     if (asking) return void (again = true);
     asking = true;
+    if (gap !== gaps()) {
+      gap = gaps();
+      watching = false;
+    }
     try {
       const held = tries();
       const last = held.length ? held[held.length - 1].n : 0;
