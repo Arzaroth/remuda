@@ -40,6 +40,7 @@ describe('a small line', () => {
 
   it('keeps a share that barely moves from looking like a swing', () => {
     expect(sparkline([0.9, 0.91], 104, 24, 0.2).today).toBe('M2.0 3.0L102.0 2.0');
+    expect(sparkline([0, 0.01], 104, 24, 0.2).today).toBe('M2.0 22.0L102.0 21.0');
   });
 
   it('draws nothing out of nothing, and a flat line out of zeros', () => {

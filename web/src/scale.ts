@@ -19,7 +19,7 @@ export function sparkline(values: (number | null)[], w: number, h: number, span?
   const known = values.filter((v) => v !== null);
   const top = Math.max(...known);
   const low = span === undefined ? 0 : Math.max(0, Math.min(Math.min(...known), top - span));
-  const size = top - low || 1;
+  const size = Math.max(top - low, span ?? 0) || 1;
   const at = (v: number, i: number) => {
     const x = 2 + (values.length <= 1 ? 0.5 : i / (values.length - 1)) * (w - 4);
     return `${x.toFixed(1)} ${(h - 2 - ((v - low) / size) * (h - 4)).toFixed(1)}`;
