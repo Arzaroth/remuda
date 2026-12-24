@@ -45,17 +45,20 @@ pub struct Api {
     client: reqwest::blocking::Client,
     token_url: String,
     api_url: String,
-    unanswered: Arc<Mutex<HashMap<(String, String), Claim>>>,
+    claims: Arc<Mutex<HashMap<(String, String), Claim>>>,
 }
 
-/// A reset asked for whose answer never came. The endpoint spends one request
-/// id once, so asking again under it cannot spend a second reset.
+/// A reset asked for and not settled, by account and grant. The endpoint spends
+/// one request id once, so asking again under it cannot spend a second reset.
 struct Claim {
     request_id: String,
     asked: Instant,
+    /// The endpoint never said what came of it, so it may have been spent.
+    unanswered: bool,
+    reset: Reset,
 }
 
-/// How long an unanswered claim is taken up again rather than started over.
+/// How long a claim is taken up again rather than started over.
 const CLAIM_KEPT: Duration = Duration::from_secs(3600);
 
 impl Api {
@@ -73,7 +76,7 @@ impl Api {
             client: oauth::client()?,
             token_url: token_url.to_owned(),
             api_url: api_url.to_owned(),
-            unanswered: Arc::default(),
+            claims: Arc::default(),
         })
     }
 
@@ -344,6 +347,9 @@ fn redeem_reset(
     account: &str,
     kind: Option<&str>,
 ) -> Result<(String, Option<Reset>)> {
+    if let Some(grant) = unanswered(api, account, kind) {
+        return spend(api, access_token, organization, &grant);
+    }
     let usage = api
         .client
         .get(format!("{}/api/oauth/usage?cedar_ember=1", api.api_url))
@@ -368,36 +374,59 @@ fn redeem_reset(
         }
         bail!("no {what} reset can be used right now");
     };
-    let id = grant["id"].as_str().context("the reset has no id")?;
-    let result = spend(api, access_token, organization, id)?;
-    let details = confirmed(&result).then(|| reset_details(account, &usage, grant));
-    Ok((result, details))
-}
-
-fn confirmed(result: &str) -> bool {
-    matches!(result, "reset" | "applied")
-}
-
-fn spend(api: &Api, access_token: &str, organization: &str, grant_id: &str) -> Result<String> {
-    let key = (organization.to_owned(), grant_id.to_owned());
-    let claims = || {
-        api.unanswered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    let grant = KnownGrant {
+        id: grant["id"]
+            .as_str()
+            .context("the reset has no id")?
+            .to_owned(),
+        reset: reset_details(account, &usage, grant),
     };
-    let request_id = {
+    spend(api, access_token, organization, &grant)
+}
+
+/// The reset of `kind` this account asked for and never heard back about.
+/// Until it answers, another one could be a second reset for one click.
+fn unanswered(api: &Api, account: &str, kind: Option<&str>) -> Option<KnownGrant> {
+    let digest = inferfolio::usage::account_digest(account);
+    let claims = api.claims.lock().unwrap_or_else(PoisonError::into_inner);
+    claims
+        .iter()
+        .filter(|(_, claim)| {
+            claim.unanswered
+                && claim.asked.elapsed() < CLAIM_KEPT
+                && claim.reset.account == digest
+                && kind.is_none_or(|k| claim.reset.kind == k)
+        })
+        .min_by_key(|(_, claim)| claim.asked)
+        .map(|((_, id), claim)| KnownGrant {
+            id: id.clone(),
+            reset: claim.reset.clone(),
+        })
+}
+
+fn spend(
+    api: &Api,
+    access_token: &str,
+    organization: &str,
+    grant: &KnownGrant,
+) -> Result<(String, Option<Reset>)> {
+    let key = (grant.reset.account.clone(), grant.id.clone());
+    let claims = || api.claims.lock().unwrap_or_else(PoisonError::into_inner);
+    let (request_id, first) = {
         let mut claims = claims();
         claims.retain(|_, claim| claim.asked.elapsed() < CLAIM_KEPT);
         match claims.get(&key) {
-            Some(claim) => claim.request_id.clone(),
+            Some(claim) => (claim.request_id.clone(), false),
             None => {
                 let request_id = pkce::uuid()?;
                 let claim = Claim {
                     request_id: request_id.clone(),
                     asked: Instant::now(),
+                    unanswered: true,
+                    reset: grant.reset.clone(),
                 };
                 claims.insert(key.clone(), claim);
-                request_id
+                (request_id, true)
             }
         }
     };
@@ -410,12 +439,13 @@ fn spend(api: &Api, access_token: &str, organization: &str, grant_id: &str) -> R
         .bearer_auth(access_token)
         .header("anthropic-beta", "oauth-2025-04-20")
         .header("User-Agent", CLI_USER_AGENT)
-        .json(&json!({"program": "cedar_ember", "grant_id": grant_id, "request_id": request_id}))
+        .json(&json!({"program": "cedar_ember", "grant_id": grant.id, "request_id": request_id}))
         .send()
         .context("reset request failed, and it may have gone through: check the card once TokenGauge updates before trying again")?;
     let status = resp.status();
     if !status.is_success() {
-        if status.is_client_error() && status != reqwest::StatusCode::REQUEST_TIMEOUT {
+        // A refusal is about this attempt and says nothing of an earlier one.
+        if first && status.is_client_error() && status != reqwest::StatusCode::REQUEST_TIMEOUT {
             claims().remove(&key);
         }
         let body = resp.text().unwrap_or_default();
@@ -426,10 +456,19 @@ fn spend(api: &Api, access_token: &str, organization: &str, grant_id: &str) -> R
     }
     let answer: Value = resp.json().unwrap_or(Value::Null);
     let result = answer["result"].as_str().unwrap_or("unknown");
-    if !matches!(result, "unavailable" | "unknown") {
-        claims().remove(&key);
+    match result {
+        "unknown" => {}
+        "unavailable" => {
+            if let Some(claim) = claims().get_mut(&key) {
+                claim.unanswered = false;
+            }
+        }
+        _ => {
+            claims().remove(&key);
+        }
     }
-    Ok(result.to_owned())
+    let confirmed = matches!(result, "reset" | "applied");
+    Ok((result.to_owned(), confirmed.then(|| grant.reset.clone())))
 }
 
 fn subscription_type(org_type: Option<&str>) -> Value {
@@ -906,10 +945,10 @@ impl Provider for Claude {
 
     fn redeem_grant(&self, entry: &Entry, grant: &KnownGrant) -> Result<(String, Option<Reset>)> {
         let (access, organization) = self.spender(entry)?;
-        let result = spend(&self.api, access, organization, &grant.id)?;
+        let (result, details) = spend(&self.api, access, organization, grant)?;
         Ok((
             format!("{}: banked reset {result}", entry.qualified()),
-            confirmed(&result).then(|| grant.reset.clone()),
+            details,
         ))
     }
 
@@ -1224,6 +1263,19 @@ mod tests {
         json!({"id": id, "resets_left": 1, "paused": false, "usable_now": true, "use_requires_limit": false})
     }
 
+    fn known(id: &str, kind: &str) -> KnownGrant {
+        KnownGrant {
+            id: id.into(),
+            reset: Reset {
+                account: inferfolio::usage::account_digest("u"),
+                kind: kind.into(),
+                clears: Vec::new(),
+                weekly: None,
+                fable: None,
+            },
+        }
+    }
+
     fn request_ids(answers: &[(usize, &str)]) -> Vec<String> {
         let mut server = mockito::Server::new();
         let api = Api::local(&server.url());
@@ -1245,7 +1297,7 @@ mod tests {
                 .with_status(*status)
                 .with_body(*body)
                 .create();
-            let _ = spend(&api, "a", "o", "launch");
+            let _ = spend(&api, "a", "o", &known("launch", "fable"));
         }
         ids.lock().unwrap().clone()
     }
@@ -1268,6 +1320,39 @@ mod tests {
             (403, ""),
         ] {
             assert_eq!(request_ids(&[answered, reset]).len(), 2, "{answered:?}");
+        }
+        for refused in [(429, ""), (401, ""), (403, "")] {
+            assert_eq!(
+                request_ids(&[(500, ""), refused, reset]).len(),
+                1,
+                "{refused:?} says nothing of the attempt before it"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_reset_nobody_answered_for_is_taken_up_first() {
+        for (status, body, pending) in [
+            (500, "", true),
+            (200, "not json", true),
+            (200, r#"{"result":"unavailable"}"#, false),
+            (200, r#"{"result":"reset"}"#, false),
+            (409, "", false),
+        ] {
+            let mut server = mockito::Server::new();
+            let api = Api::local(&server.url());
+            server
+                .mock("POST", "/api/organizations/o/reset_rate_limits")
+                .with_status(status)
+                .with_body(body)
+                .create();
+            let grant = known("launch", "fable");
+            let _ = spend(&api, "a", "o", &grant);
+            let expected = pending.then_some(grant);
+            assert_eq!(unanswered(&api, "u", Some("fable")), expected, "{body}");
+            assert_eq!(unanswered(&api, "u", None), expected, "{body}");
+            assert_eq!(unanswered(&api, "u", Some("weekly")), None);
+            assert_eq!(unanswered(&api, "someone-else", None), None);
         }
     }
 
