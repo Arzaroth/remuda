@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- A third look for the page, Slate: neutral greys, in light and dark, with
+  colour kept for status, quota levels, CLI logos, charts and the main button.
+  Pick it at the foot of the sidebar. Sage stays the default.
+
+### Changed
+
+- The page's sidebar groups its entries under CLIs, Figures, Access and System.
+  In the menu of a narrow screen, Overview now comes before the CLIs.
+
 ### Fixed
 
 - The proxy's `/v1/models` lists the Grok models xAI serves now: `grok-4.7`,

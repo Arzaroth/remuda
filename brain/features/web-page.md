@@ -7,21 +7,25 @@ browser's back button and a
 bookmark work. The token, which also travels in the hash, is read only from
 a hash that does not start with `#/`.
 
-The sidebar lists, top to bottom: Overview; one link per CLI in use, with
+The sidebar opens with Overview, then groups its places under headings, each
+a labelled group for a screen reader. **CLIs** has one link per CLI in use, with
 its icon, the login in use (or "signed out"), the share used of that login's
 own window closest to full (a model's own limit only when it has no other)
-over a small meter, the figure its card shows, and an "auto" tag when auto mode is on; Usage; Quota; [Routing](routing.md); the
-API proxy, with an on/off dot; Status, with a dot that turns amber when a
-vital is a warning and red when one is bad (`healthTone`,
-[doctor.md](doctor.md)); Versions, with a blue dot while remuda or TokenGauge
+over a small meter, the figure its card shows, and an "auto" tag when auto mode
+is on. **Figures** has Usage and Quota. **Access** has [Routing](routing.md) and
+the API proxy, with an on/off dot. **System** has Log; Status, with a dot that
+turns amber when a vital is a warning and red when one is bad (`healthTone`,
+[doctor.md](doctor.md)); and Versions, with a blue dot while remuda or TokenGauge
 has a newer release (`updates.ts`: the sidebar asks `/api/versions` when the
 page opens and every 30 minutes, answered from the server's 15-minute cache
 of GitHub's reply, and the Versions view sets it from every check and update
 it makes). Its foot holds Add a login, Refresh tokens,
-the theme switch and the look switch. On a narrow screen it becomes a bar
+the theme switch and the look switch. In a window up to 1040 px high the
+entries sit closer together and the two buttons share a line. On a narrow
+screen the sidebar becomes a bar
 along the top with the logo, the page's name and a menu button, which opens
-every place as a panel of tiles under it: the CLIs first, then Overview and
-the rest, with the foot below them. Picking a place, tapping outside or
+every place as a panel of tiles under it, in the same groups and order, with
+the foot below them. Picking a place, tapping outside or
 Escape closes it. Each CLI is shown by its own logo, in its own colour, both shared with
 TokenGauge through Inferfolio (`icons.ts`), in the sidebar, the page heads, the overview, the proxy and
 Add a login.
@@ -136,11 +140,19 @@ Add a login.
   `tokengauge --update`, which refreshes its own frontends.
 
 The theme follows the system until the Auto / Light / Dark switch overrides
-it. The page has two looks, picked under the theme switch: Sage, green on a
-pale ground with condensed Archivo figures, and Instrument, a navy sidebar
-beside white panels with blue meters, amber buttons and Schibsted Grotesk.
+it. The page has three looks (`looks.ts`), picked beside the theme switch: Sage,
+the default, green on a pale ground with condensed Archivo figures; Instrument,
+a navy sidebar beside white panels with blue meters, amber buttons and
+Schibsted Grotesk; and Slate, untinted greys with the page on one rounded panel
+beside the sidebar, cards marked off by hairlines, and Archivo at its normal
+width with figures that line up. Slate keeps colour for status, quota levels,
+provider marks, chart series, the focus ring and the primary action. A look
+changes tokens and surfaces in `styles.css`, never what a screen contains or
+how its charts are drawn
+([DEC-20261224-97caf4](../decisions/DEC-20261224-97caf4-three-looks.md)).
 Both choices are kept in `localStorage` (`remuda-theme`, `remuda-skin`) and
-applied in `<head>`, before the page draws.
+applied in `<head>`, before the page draws. A stored look the page does not
+know falls back to Sage.
 
 When a CLI's live login is not stored, an Import box sits above its logins.
 Enter in any of the page's inputs confirms it: the Import name, the pasted
@@ -557,6 +569,7 @@ refused.
   the settings in [AutoMode.tsx](../../web/src/components/AutoMode.tsx) and
   [config.ts](../../web/src/config.ts)
 - [src/serve.rs](../../src/serve.rs)
+- [web/src/components/Sidebar.tsx](../../web/src/components/Sidebar.tsx), [web/src/looks.ts](../../web/src/looks.ts), [web/src/styles.css](../../web/src/styles.css), [web/serve.html](../../web/serve.html)
 - [web/src/components/AddAccount.tsx](../../web/src/components/AddAccount.tsx), [web/src/signin.ts](../../web/src/signin.ts)
 - [src/gauge.rs](../../src/gauge.rs)
 - [web/src/quota.ts](../../web/src/quota.ts), [web/src/components/Quota.tsx](../../web/src/components/Quota.tsx)

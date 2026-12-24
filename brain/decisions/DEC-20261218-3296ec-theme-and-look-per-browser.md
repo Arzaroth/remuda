@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer committed the theme switch on branch feature/page-redesign (97135e6) and the second look there too (c1adb3c, 69bb39c). The commits do not say who asked for either.
 
