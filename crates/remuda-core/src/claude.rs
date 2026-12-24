@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use inferfolio::plans::{Seat, max_plan, team_seat, tier_multiplier};
@@ -42,7 +45,18 @@ pub struct Api {
     client: reqwest::blocking::Client,
     token_url: String,
     api_url: String,
+    unanswered: Arc<Mutex<HashMap<(String, String), Claim>>>,
 }
+
+/// A reset asked for whose answer never came. The endpoint spends one request
+/// id once, so asking again under it cannot spend a second reset.
+struct Claim {
+    request_id: String,
+    asked: Instant,
+}
+
+/// How long an unanswered claim is taken up again rather than started over.
+const CLAIM_KEPT: Duration = Duration::from_secs(3600);
 
 impl Api {
     pub fn claude() -> Result<Self> {
@@ -59,6 +73,7 @@ impl Api {
             client: oauth::client()?,
             token_url: token_url.to_owned(),
             api_url: api_url.to_owned(),
+            unanswered: Arc::default(),
         })
     }
 
@@ -364,6 +379,28 @@ fn confirmed(result: &str) -> bool {
 }
 
 fn spend(api: &Api, access_token: &str, organization: &str, grant_id: &str) -> Result<String> {
+    let key = (organization.to_owned(), grant_id.to_owned());
+    let claims = || {
+        api.unanswered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    };
+    let request_id = {
+        let mut claims = claims();
+        claims.retain(|_, claim| claim.asked.elapsed() < CLAIM_KEPT);
+        match claims.get(&key) {
+            Some(claim) => claim.request_id.clone(),
+            None => {
+                let request_id = pkce::uuid()?;
+                let claim = Claim {
+                    request_id: request_id.clone(),
+                    asked: Instant::now(),
+                };
+                claims.insert(key.clone(), claim);
+                request_id
+            }
+        }
+    };
     let resp = api
         .client
         .post(format!(
@@ -373,11 +410,14 @@ fn spend(api: &Api, access_token: &str, organization: &str, grant_id: &str) -> R
         .bearer_auth(access_token)
         .header("anthropic-beta", "oauth-2025-04-20")
         .header("User-Agent", CLI_USER_AGENT)
-        .json(&json!({"program": "cedar_ember", "grant_id": grant_id, "request_id": pkce::uuid()?}))
+        .json(&json!({"program": "cedar_ember", "grant_id": grant_id, "request_id": request_id}))
         .send()
         .context("reset request failed, and it may have gone through: check the card once TokenGauge updates before trying again")?;
     let status = resp.status();
     if !status.is_success() {
+        if status.is_client_error() && status != reqwest::StatusCode::REQUEST_TIMEOUT {
+            claims().remove(&key);
+        }
         let body = resp.text().unwrap_or_default();
         bail!(
             "reset endpoint answered {status}: {}",
@@ -386,6 +426,9 @@ fn spend(api: &Api, access_token: &str, organization: &str, grant_id: &str) -> R
     }
     let answer: Value = resp.json().unwrap_or(Value::Null);
     let result = answer["result"].as_str().unwrap_or("unknown");
+    if !matches!(result, "unavailable" | "unknown") {
+        claims().remove(&key);
+    }
     Ok(result.to_owned())
 }
 
@@ -1170,6 +1213,53 @@ mod tests {
 
     fn grant(id: &str) -> Value {
         json!({"id": id, "resets_left": 1, "paused": false, "usable_now": true, "use_requires_limit": false})
+    }
+
+    fn request_ids(answers: &[(usize, &str)]) -> Vec<String> {
+        let mut server = mockito::Server::new();
+        let api = Api::local(&server.url());
+        let ids = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        for (status, body) in answers {
+            server.reset();
+            let seen = ids.clone();
+            server
+                .mock("POST", "/api/organizations/o/reset_rate_limits")
+                .match_request(move |r| {
+                    let sent: Value = serde_json::from_slice(r.body().unwrap()).unwrap();
+                    let id = sent["request_id"].as_str().unwrap().to_owned();
+                    let mut seen = seen.lock().unwrap();
+                    if seen.last() != Some(&id) {
+                        seen.push(id);
+                    }
+                    true
+                })
+                .with_status(*status)
+                .with_body(*body)
+                .create();
+            let _ = spend(&api, "a", "o", "launch");
+        }
+        ids.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_reset_with_no_answer_is_asked_again_under_the_same_request() {
+        let reset = (200, r#"{"result":"reset"}"#);
+        for unanswered in [
+            (500, ""),
+            (408, ""),
+            (200, "not json"),
+            (200, r#"{"result":"unavailable"}"#),
+        ] {
+            assert_eq!(request_ids(&[unanswered, reset]).len(), 1, "{unanswered:?}");
+        }
+        for answered in [
+            reset,
+            (200, r#"{"result":"cooldown"}"#),
+            (429, ""),
+            (403, ""),
+        ] {
+            assert_eq!(request_ids(&[answered, reset]).len(), 2, "{answered:?}");
+        }
     }
 
     fn banked(grants: Vec<Value>) -> Value {
