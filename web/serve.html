@@ -10,7 +10,7 @@ document.documentElement.dataset.skin = "sage";
 try {
   const t = localStorage.getItem("remuda-theme");
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-  const looks = ["sage", "instrument"];
+  const looks = ["sage", "instrument", "slate"];
   const asked = new URLSearchParams(location.search).get("skin");
   if (looks.includes(asked)) localStorage.setItem("remuda-skin", asked);
   const k = localStorage.getItem("remuda-skin");
