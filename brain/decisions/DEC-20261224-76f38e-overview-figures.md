@@ -8,7 +8,7 @@
 
 **When** 2026-12-24
 
-**What** A row over the quota tiles shows spend, tokens, the share of input tokens read from cache and requests through the API proxy, for 7, 30 or 90 days, today included. The change leaves today out: the full days of the range against the same days one range earlier. It is a percentage, or points for the cache share. No change is shown when TokenGauge's record starts after the earlier period does, when the request log holds no entry older than that period, when the earlier days had no use, or, for spend, when a row on either side has no price. The range is kept in localStorage (remuda-overview-days). The row asks again every five minutes while the page is visible.
+**What** A row over the quota tiles shows spend, tokens, the share of input tokens read from cache and requests through the API proxy, for 7, 30 or 90 days, today included. The change leaves today out: the full days of the range against the same days one range earlier. It is a percentage, or points for the cache share. No change is shown when TokenGauge's record starts after the earlier period does, when the request log holds no entry older than that period, when the earlier days had no use, or, for spend, when a row on either side has no price. Today is the browser's, while TokenGauge dates its rows by the server's calendar: with the two in different days, one side of the change can be a day off. The range is kept in localStorage (remuda-overview-days). The row asks again every five minutes while the page is visible.
 
 **Why** Today is not over, so counting it would make every morning look like a drop. Leaving out the same day on both sides keeps the two sides equally long and, over 7 days, on the same weekdays. The server answers for 400 days at most, so 12 months has no earlier period to ask for. The request log drops its oldest entries as it grows, so an entry from before the earlier period is the only proof that the whole period is there. TokenGauge runs for each answer, and this page is often left open.
 
@@ -18,4 +18,4 @@
 
 **Evidence** brain/features/web-page.md, Overview. The 400-day limit is the clamp on `/api/usage/` in src/serve.rs, and the log's range starts in src/usage.rs.
 
-**Revisit** If the server says how far back its request log is complete, or answers for more than 400 days.
+**Revisit** If the server says which day it is, says how far back its request log is complete, or answers for more than 400 days.
