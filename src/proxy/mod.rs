@@ -775,7 +775,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             p.port,
             "/v1/responses",
             &format!("Authorization: Bearer {KEY}\r\n"),
-            &json!({"model": "grok-4", "input": "hi"}),
+            &json!({"model": "grok-4.7", "input": "hi"}),
         );
         assert_eq!(status, 200, "{body}");
         upstream.assert();

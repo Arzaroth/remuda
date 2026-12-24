@@ -16,7 +16,7 @@ pub fn models(provider: &str) -> &'static [&'static str] {
     match provider {
         "claude" => &["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"],
         "codex" => &["gpt-5-codex", "gpt-5"],
-        "grok" => &["grok-code-fast-1", "grok-4"],
+        "grok" => &["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"],
         "kimi" => &["kimi-for-coding"],
         "glm" => &["glm-4.6"],
         "opencode" => &["opencode/glm-4.6", "opencode/kimi-k2"],
@@ -35,7 +35,7 @@ pub fn cheapest(provider: &str) -> Option<&'static str> {
     match provider {
         "claude" => Some("claude-haiku-4-5"),
         "codex" => Some("gpt-5"),
-        "grok" => Some("grok-code-fast-1"),
+        "grok" => Some("grok-4.6"),
         "kimi" => Some("kimi-for-coding"),
         "glm" => Some("glm-4.6"),
         "opencode" => Some("glm-4.6"),
@@ -79,7 +79,7 @@ mod tests {
         assert_eq!(r("Claude-Opus"), Some(("claude".into(), "Claude-Opus")));
         assert_eq!(r("gpt-5-codex"), Some(("codex".into(), "gpt-5-codex")));
         assert_eq!(r("codex-mini"), Some(("codex".into(), "codex-mini")));
-        assert_eq!(r("grok-4"), Some(("grok".into(), "grok-4")));
+        assert_eq!(r("grok-4.7"), Some(("grok".into(), "grok-4.7")));
         assert_eq!(
             r("kimi-for-coding"),
             Some(("kimi".into(), "kimi-for-coding"))
@@ -109,6 +109,21 @@ mod tests {
         for p in ALL {
             for m in models(p) {
                 assert_eq!(route(m, ALL).map(|(p, _)| p).as_deref(), Some(*p), "{m}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_model_xai_retired_is_neither_listed_nor_pinged() {
+        assert!(!models("grok").contains(&"grok-code-fast-1"));
+        assert_ne!(cheapest("grok"), Some("grok-code-fast-1"));
+    }
+
+    #[test]
+    fn the_cheapest_model_is_a_listed_one() {
+        for p in ALL {
+            if let Some(m) = cheapest(p) {
+                assert!(models(p).iter().any(|l| bare(l) == m), "{p}: {m}");
             }
         }
     }
