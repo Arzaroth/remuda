@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The proxy's `/v1/models` lists the Grok models xAI serves now: `grok-4.7`,
+  `grok-4.7-build-fast`, `grok-4.6` and `grok-4.5`. It offered
+  `grok-code-fast-1`, which xAI has retired and answers with a 404.
+
 ## [0.51.1] - 2026-12-24
 
 ### Fixed

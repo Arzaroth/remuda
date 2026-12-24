@@ -171,6 +171,10 @@ that goes away ends the copy and drops the upstream connection.
 `GET /v1/models` lists `route::models` for every provider with a live login,
 to every client, since translation lets any of them reach any model. Those
 are examples; any name with the provider's prefix routes the same way.
+The Grok names are the ones `grok models` listed on 2026-12-24. The ping's
+model (`route::cheapest`) has to be one of the listed ones
+(`the_cheapest_model_is_a_listed_one`): xAI retired `grok-code-fast-1`, which
+was both, and answers it with a 404.
 
 Tests run the listener on port 0 against `mockito` upstreams, through each
 provider's `Api::local`; `ApiKey::inferring_at` does the same for GLM and
