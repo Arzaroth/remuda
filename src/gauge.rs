@@ -192,8 +192,10 @@ pub fn known_grant(
     let spent_since = logbook::read(store).iter().any(|e| {
         e.confirmed_reset()
             && e.at >= asked
-            && (e.reset.as_ref().is_some_and(|r| r.account == digest)
-                || e.subject() == entry.qualified())
+            && match &e.reset {
+                Some(reset) => reset.account == digest,
+                None => e.subject() == entry.qualified(),
+            }
     });
     if started_over || spent_since {
         return None;

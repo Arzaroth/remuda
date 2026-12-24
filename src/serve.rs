@@ -3834,7 +3834,8 @@ mod tests {
         assert_eq!(ids[0], ids[1]);
         let events = logbook::read(&e.store);
         let reset = events.iter().find_map(|e| e.reset.as_ref()).unwrap();
-        assert_eq!(reset.fable, Some(96));
+        assert_eq!(reset.kind, "fable");
+        assert_eq!(reset.fable, None, "a reading from before the first attempt");
     }
 
     #[test]
@@ -3844,6 +3845,16 @@ mod tests {
         let snapshot = e.tmp.path().join("tokengauge-usage.json");
         gauge_naming(&e, json!({"grantId": "launch"}), MINUTE, HOUR);
         let entry = e.store.get("claude", "work").unwrap().unwrap();
+        let mut others = Event::new(Kind::Reset, true, "claude/work: banked reset reset")
+            .about("claude", Some("work"));
+        others.reset = Some(logbook::Reset {
+            account: "someone-else".into(),
+            kind: "fable".into(),
+            clears: Vec::new(),
+            weekly: None,
+            fable: None,
+        });
+        logbook::note(&e.store, others);
         for (result, named) in [("unavailable", true), ("unknown", true), ("reset", false)] {
             let message = format!("claude/work: banked reset {result}");
             logbook::note(

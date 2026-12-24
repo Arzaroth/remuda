@@ -405,7 +405,12 @@ fn unanswered(api: &Api, account: &str, kind: Option<&str>) -> Option<KnownGrant
         .min_by_key(|(_, claim)| claim.asked)
         .map(|((_, id), claim)| KnownGrant {
             id: id.clone(),
-            reset: claim.reset.clone(),
+            // Its readings are the first attempt's, up to an hour old.
+            reset: Reset {
+                weekly: None,
+                fable: None,
+                ..claim.reset.clone()
+            },
         })
 }
 
