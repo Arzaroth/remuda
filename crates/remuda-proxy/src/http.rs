@@ -16,15 +16,26 @@ pub struct Response {
     pub status: u16,
     pub content_type: &'static str,
     pub body: String,
+    pub headers: Vec<(&'static str, String)>,
 }
 
 impl Response {
-    pub fn json(status: u16, body: Value) -> Self {
+    pub fn new(status: u16, content_type: &'static str, body: String) -> Self {
         Response {
             status,
-            content_type: "application/json",
-            body: body.to_string(),
+            content_type,
+            body,
+            headers: Vec::new(),
         }
+    }
+
+    pub fn json(status: u16, body: Value) -> Self {
+        Self::new(status, "application/json", body.to_string())
+    }
+
+    pub fn with(mut self, name: &'static str, value: String) -> Self {
+        self.headers.push((name, value));
+        self
     }
 }
 
@@ -52,18 +63,9 @@ pub const LINGER: Duration = Duration::from_millis(300);
 /// Answers without reading the rest of the request. Closing with that still
 /// unread resets the connection and the client never sees the answer, so
 /// whatever arrives in the next moment is read and dropped.
-pub fn close_with(stream: TcpStream, response: &Response, linger: Duration) {
-    close_with_headers(stream, response, linger, &[]);
-}
-
-pub(crate) fn close_with_headers(
-    mut stream: TcpStream,
-    response: &Response,
-    linger: Duration,
-    extra: &[(&str, String)],
-) {
+pub fn close_with(mut stream: TcpStream, response: &Response, linger: Duration) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-    let _ = write_response(&mut stream, response, extra);
+    let _ = write_response(&mut stream, response);
     let _ = stream.shutdown(std::net::Shutdown::Write);
     let until = Instant::now() + linger;
     let mut sink = [0u8; 4096];
@@ -172,12 +174,14 @@ pub fn write_head(
     )
 }
 
-fn write_response(
-    stream: &mut TcpStream,
-    r: &Response,
-    extra: &[(&str, String)],
-) -> std::io::Result<()> {
-    write_head(stream, r.status, r.content_type, Some(r.body.len()), extra)?;
+fn write_response(stream: &mut TcpStream, r: &Response) -> std::io::Result<()> {
+    write_head(
+        stream,
+        r.status,
+        r.content_type,
+        Some(r.body.len()),
+        &r.headers,
+    )?;
     stream.write_all(r.body.as_bytes())?;
     stream.flush()
 }

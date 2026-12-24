@@ -711,16 +711,8 @@ impl App {
             return refused;
         }
         match (req.method, req.path) {
-            ("GET", "/") => Response {
-                status: 200,
-                content_type: "text/html; charset=utf-8",
-                body: PAGE.to_owned(),
-            },
-            ("GET", "/favicon.svg") => Response {
-                status: 200,
-                content_type: "image/svg+xml",
-                body: ICON.to_owned(),
-            },
+            ("GET", "/") => Response::new(200, "text/html; charset=utf-8", PAGE.to_owned()),
+            ("GET", "/favicon.svg") => Response::new(200, "image/svg+xml", ICON.to_owned()),
             (_, path) if path.starts_with("/api/") => match self.api(req.method, path, req.body) {
                 Ok(v) => Response::json(200, v),
                 Err(e) => Response::json(400, json!({"error": format!("{e:#}")})),
