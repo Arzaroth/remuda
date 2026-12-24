@@ -38,6 +38,8 @@
     "web/src/components/Value.tsx",
     "web/src/remote.ts",
     "web/src/components/Remote.tsx",
-    "web/src/looks.ts"
+    "web/src/looks.ts",
+    "web/src/compare.ts",
+    "web/src/insight.ts"
   ]
 }

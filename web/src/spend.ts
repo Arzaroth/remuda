@@ -97,6 +97,12 @@ export function since(days: number, today = new Date()): string {
   return iso(d);
 }
 
+/** The dates of a range `days` long, ending on the day of `at`. */
+export function lastDays(days: number, at: number): string[] {
+  const today = new Date(at);
+  return dates(since(days, today), iso(today));
+}
+
 /** One value per date per series, for a chart over `days`. */
 export function daily(
   rows: SpendRow[],
@@ -137,6 +143,9 @@ export function money(usd: number): string {
   const digits = usd !== 0 && Math.abs(usd) < 1 ? 3 : 2;
   return usd.toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
+
+/** Dollars beside an axis, where there is no room for cents on a large one. */
+export const axisMoney = (usd: number) => (usd >= 1000 ? `$${compact(usd)}` : money(usd));
 
 export function compact(n: number): string {
   for (const [size, unit] of [

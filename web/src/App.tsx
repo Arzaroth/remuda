@@ -9,6 +9,7 @@ import { AddAccount } from './components/AddAccount';
 import { closeSheet, openSheet, sheet } from './sheet';
 import { AutoMode, dirty } from './components/AutoMode';
 import { Logins } from './components/Group';
+import { Glance, GlanceRange } from './components/Glance';
 import { Health } from './components/Health';
 import { Log } from './components/Log';
 import { Routing } from './components/Routing';
@@ -177,7 +178,9 @@ export function App() {
                         <h1>Overview</h1>
                         <p class="page-sub">What each CLI is spending, summed over every stored login</p>
                       </div>
+                      <GlanceRange />
                     </header>
+                    <Glance />
                     <Strip />
                   </div>
                 </Match>

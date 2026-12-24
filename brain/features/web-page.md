@@ -31,7 +31,20 @@ Escape closes it. Each CLI is shown by its own logo, in its own colour, both sha
 TokenGauge through Inferfolio (`icons.ts`), in the sidebar, the page heads, the overview, the proxy and
 Add a login.
 
-- **Overview** has one tile per CLI, headed by its logo, with a combined meter: one usage window
+- **Overview** opens with four figures for the last 7, 30 or 90 days, today
+  included: spend, tokens, the share of input tokens read from cache and
+  requests through the API proxy (`Glance.tsx`). Each has a small line, dashed
+  for today, and leads to the Usage tab that explains it, with the same range
+  and figure picked. Its change is over full days only: those of the range,
+  without today, against the same days one range earlier (`compare.ts`), as a
+  percentage, or in points for the cache share. The page writes both periods
+  out. It says so instead of giving a change when the earlier days are not all
+  on record, held no use or, for spend, when some use has no price. TokenGauge
+  says where its record starts. The proxy's log does not, so an entry older
+  than the earlier period has to prove it. A missing TokenGauge, an empty range
+  and a proxy that is off are named as such. The row asks again every five
+  minutes while the page is visible.
+- Under them is one tile per CLI, headed by its logo, with a combined meter: one usage window
   added up over every stored login TokenGauge has figures for, over a bar
   with a segment per login in its own tone, the soonest of their resets,
   and the login in use. A login with no figures for the window (skipped,
@@ -227,10 +240,17 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
 
 - **Spend** is TokenGauge's `tokengauge --usage-json` (TokenGauge 0.52 or
   later), which `serve` runs on demand (`usage::spend`: found on `PATH` or in
-  `~/.local/bin`, 10 seconds at most, one answer kept a minute): the total
-  and each CLI's share with its sessions, daily cost per CLI, the token
-  totals, cost and tokens by rate, spend per login and per model, and a
-  model's own view. remuda prices nothing: every dollar is TokenGauge's, at
+  `~/.local/bin`, 10 seconds at most, one answer kept a minute): spend,
+  tokens, output tokens and sessions, of which one is picked to drive the
+  daily chart and the ranked list under it. Both split by model, CLI or login,
+  and sessions by CLI only, since the export does not say how it counts one
+  that used two models or logins. The first six entries by spend have a colour
+  each, kept whatever is picked, and the rest are one series (`insight.ts`). A
+  legend entry switches its series off: it leaves the bars and the scale, still
+  counts in the figures and the list, and the page says how much is hidden
+  beside Show all. Tokens and cost by kind (new input, cache write, cache read,
+  output) have their own card, and a model its own view. The figure and the
+  split are kept in `localStorage` (`usageView.ts`). remuda prices nothing: every dollar is TokenGauge's, at
   each month's prices, so the page and the panel agree. A row TokenGauge has
   no price for counts its tokens and shows as unpriced, never as free (a total
   with some marks `+`). Logins come back as account digests and are named from
@@ -602,4 +622,6 @@ repeatable, `--loopback-only` for a front end alone), and `remuda remote off` en
 - [src/value.rs](../../src/value.rs), [web/src/components/Value.tsx](../../web/src/components/Value.tsx), [web/src/value.ts](../../web/src/value.ts), [Value tests](../../web/src/value.test.ts)
 - [src/usage.rs](../../src/usage.rs), [web/src/components/Usage.tsx](../../web/src/components/Usage.tsx),
   [Charts.tsx](../../web/src/components/Charts.tsx), [spend.ts](../../web/src/spend.ts),
-  [requests.ts](../../web/src/requests.ts)
+  [requests.ts](../../web/src/requests.ts), [insight.ts](../../web/src/insight.ts),
+  [usageView.ts](../../web/src/usageView.ts), [scale.ts](../../web/src/scale.ts), [insight tests](../../web/src/insight.test.ts)
+- [web/src/components/Glance.tsx](../../web/src/components/Glance.tsx), [compare.ts](../../web/src/compare.ts), [compare tests](../../web/src/compare.test.ts)

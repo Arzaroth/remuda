@@ -16,6 +16,15 @@
 - A third look for the page, Slate: neutral greys, in light and dark, with
   colour kept for status, quota levels, CLI logos, charts and the main button.
   Pick it at the foot of the sidebar. Sage stays the default.
+- The Overview opens with spend, tokens, the share of input read from cache
+  and proxy requests for the last 7, 30 or 90 days. Each has a small line and
+  its change from the period just before, and opens the page behind it. The
+  change counts full days only, and is left out when the earlier days are not
+  all on record.
+- On the Usage page, pick spend, tokens, output tokens or sessions to chart it
+  per day and rank what it went to, by model, CLI or login. A click in the
+  legend hides a series and rescales the chart. Tokens and cost are also shown
+  by kind: new input, cache write, cache read and output.
 
 ### Changed
 
@@ -27,6 +36,8 @@
 - The proxy's `/v1/models` lists the Grok models xAI serves now: `grok-4.7`,
   `grok-4.7-build-fast`, `grok-4.6` and `grok-4.5`. It offered
   `grok-code-fast-1`, which xAI has retired and answers with a 404.
+- The first and last bars of a daily chart no longer run into its axis labels,
+  and a chart of counts no longer marks fractions on its axis.
 
 ## [0.51.1] - 2026-12-24
 
