@@ -1,15 +1,17 @@
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
+use std::net::{IpAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
-use crate::serve::{App, Request, Response};
+use crate::serve::{App, Door, Request, Response};
 
 use remuda_proxy::http::{Head, LINGER, Slot, close_with, read_head, write_head};
 const MAX_BODY: usize = 64 * 1024;
+const POLL: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -45,25 +47,67 @@ pub fn bind(port: u16) -> Result<(TcpListener, u16)> {
     Ok((listener, port))
 }
 
-pub fn serve(app: Arc<App>, listener: TcpListener, limits: Limits) {
-    let busy = Arc::new(AtomicUsize::new(0));
-    let turning = Arc::new(AtomicUsize::new(0));
-    let streams = Arc::new(AtomicUsize::new(0));
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
-        let Some(slot) = Slot::take(&busy, limits.connections) else {
-            turn_away(stream, &turning);
-            continue;
+/// Each listener counts its own, so other machines never use up the
+/// connections kept for this one.
+#[derive(Default)]
+struct Pools {
+    busy: Arc<AtomicUsize>,
+    turning: Arc<AtomicUsize>,
+    streams: Arc<AtomicUsize>,
+}
+
+impl Pools {
+    fn take(&self, app: &Arc<App>, stream: TcpStream, door: Door, limits: Limits) {
+        let Some(slot) = Slot::take(&self.busy, limits.connections) else {
+            turn_away(stream, &self.turning);
+            return;
         };
-        let app = Arc::clone(&app);
-        let streams = Arc::clone(&streams);
+        let app = Arc::clone(app);
+        let streams = Arc::clone(&self.streams);
         // A thread that cannot be started is a refused connection, not a
         // stopped server.
         let _ = std::thread::Builder::new().spawn(move || {
             let _slot = slot;
-            answer(&app, stream, limits, &streams);
+            answer(&app, stream, door, limits, &streams);
         });
     }
+}
+
+pub fn serve(app: Arc<App>, listener: TcpListener, limits: Limits) {
+    let pools = Pools::default();
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        pools.take(&app, stream, Door::Loopback, limits);
+    }
+}
+
+/// Answers other machines until told to stop or the app is gone.
+pub fn serve_remote(
+    app: Weak<App>,
+    listener: TcpListener,
+    limits: Limits,
+    stop: Arc<AtomicBool>,
+) -> std::io::Result<JoinHandle<()>> {
+    listener.set_nonblocking(true)?;
+    std::thread::Builder::new()
+        .name("remuda-remote".into())
+        .spawn(move || {
+            let pools = Pools::default();
+            while !stop.load(Ordering::SeqCst) {
+                let stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(_) if app.strong_count() == 0 => return,
+                    Err(_) => {
+                        std::thread::sleep(POLL);
+                        continue;
+                    }
+                };
+                let Some(app) = app.upgrade() else { return };
+                if stream.set_nonblocking(false).is_ok() {
+                    pools.take(&app, stream, Door::Remote, limits);
+                }
+            }
+        })
 }
 
 /// Turned-away connections drained at once; past them only what has already
@@ -110,8 +154,13 @@ fn read_body(stream: &mut TcpStream, head: &Head, deadline: Instant) -> Result<S
     String::from_utf8(body).map_err(|_| 400)
 }
 
-fn request<'a>(head: &'a Head, body: &'a str) -> Request<'a> {
+fn request<'a>(head: &'a Head, body: &'a str, from: (Door, Option<IpAddr>)) -> Request<'a> {
     Request {
+        door: from.0,
+        peer: from.1,
+        cookie: head.header("Cookie"),
+        forwarded_for: head.header("X-Forwarded-For"),
+        forwarded_proto: head.header("X-Forwarded-Proto"),
         method: &head.method,
         path: &head.path,
         host: head.header("Host"),
@@ -121,20 +170,28 @@ fn request<'a>(head: &'a Head, body: &'a str) -> Request<'a> {
     }
 }
 
-fn answer(app: &App, mut stream: TcpStream, limits: Limits, streams: &Arc<AtomicUsize>) {
+fn answer(
+    app: &App,
+    mut stream: TcpStream,
+    door: Door,
+    limits: Limits,
+    streams: &Arc<AtomicUsize>,
+) {
+    let from = (door, stream.peer_addr().ok().map(|a| a.ip()));
     let deadline = Instant::now() + limits.read_for;
     let Some(head) = read_head(&mut stream, deadline) else {
         close_with(stream, &error(400, "bad request"), LINGER);
         return;
     };
     // Nobody may make remuda wait on a body before showing it may ask.
-    if let Some(refused) = app.check(&request(&head, "")) {
+    if let Some(refused) = app.check(&request(&head, "", from)) {
         close_with(stream, &refused, LINGER);
         return;
     }
-    if app.streams(&request(&head, "")) {
+    let asked = request(&head, "", from);
+    if app.streams(&asked) {
         match Slot::take(streams, limits.streams) {
-            Some(_slot) => follow(app, stream, limits),
+            Some(_slot) => follow(app, stream, &asked, limits),
             None => close_with(stream, &error(503, "too many pages open"), LINGER),
         }
         return;
@@ -154,13 +211,13 @@ fn answer(app: &App, mut stream: TcpStream, limits: Limits, streams: &Arc<Atomic
             return;
         }
     };
-    let response = app.handle(&request(&head, &body));
+    let response = app.handle(&request(&head, &body, from));
     close_with(stream, &response, LINGER);
 }
 
 /// The client sends nothing after its head, so anything it does send, or its
-/// closing, ends the stream.
-fn follow(app: &App, mut stream: TcpStream, limits: Limits) {
+/// closing, ends the stream. So does the end of the session it came with.
+fn follow(app: &App, mut stream: TcpStream, asked: &Request, limits: Limits) {
     let mut seen = app.fingerprint();
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
     if write_head(&mut stream, 200, "text/event-stream", None, &[])
@@ -177,6 +234,9 @@ fn follow(app: &App, mut stream: TcpStream, limits: Limits) {
         match stream.read(&mut sink) {
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
             _ => return,
+        }
+        if app.check(asked).is_some() {
+            return;
         }
         let now = app.fingerprint();
         let message: &[u8] = if now != seen {
@@ -226,6 +286,7 @@ mod tests {
                 route: e.tmp.path().join("route"),
                 lan_address: || None,
                 interfaces: Vec::new,
+                bind: |_, _| std::net::TcpListener::bind(("127.0.0.1", 0)),
             },
             providers,
             TOKEN.into(),

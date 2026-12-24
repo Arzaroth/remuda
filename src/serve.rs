@@ -26,6 +26,10 @@ use crate::shown;
 use crate::store::Store;
 use crate::warm;
 
+mod remote;
+
+use remote::Caller;
+
 const PAGE: &str = include_str!(concat!(env!("OUT_DIR"), "/serve.html"));
 const ICON: &str = include_str!("../assets/remuda.svg");
 
@@ -62,6 +66,8 @@ pub struct Places {
     pub lan_address: fn() -> Option<std::net::IpAddr>,
     /// Every address other machines could use, with its interface.
     pub interfaces: fn() -> Vec<(String, std::net::IpAddr)>,
+    /// How remote access listens on one of them.
+    pub bind: crate::remote::doors::Bind,
 }
 
 impl Places {
@@ -79,6 +85,7 @@ impl Places {
             route: PathBuf::from("/proc/net/route"),
             lan_address: proxy::lan_address,
             interfaces: interfaces::here,
+            bind: crate::remote::doors::bind,
         }
     }
 }
@@ -129,6 +136,8 @@ pub struct App {
     spent: Mutex<BTreeMap<(u32, bool), (Instant, Value)>>,
     versions: Mutex<Option<(Instant, Value)>>,
     firewall: Mutex<FirewallSeen>,
+    doors: crate::remote::doors::Doors,
+    throttle: Mutex<crate::remote::auth::Throttle>,
     me: OnceLock<Weak<App>>,
 }
 
@@ -198,12 +207,28 @@ pub fn watch(app: std::sync::Arc<App>) {
     });
 }
 
+/// The listener a request came in by.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Door {
+    /// 127.0.0.1: this machine's own programs, a front end such as
+    /// `tailscale serve` among them.
+    #[default]
+    Loopback,
+    Remote,
+}
+
+#[derive(Default)]
 pub struct Request<'a> {
     pub method: &'a str,
     pub path: &'a str,
     pub host: Option<&'a str>,
     pub origin: Option<&'a str>,
     pub token: Option<&'a str>,
+    pub cookie: Option<&'a str>,
+    pub door: Door,
+    pub peer: Option<std::net::IpAddr>,
+    pub forwarded_for: Option<&'a str>,
+    pub forwarded_proto: Option<&'a str>,
     pub body: &'a str,
 }
 
@@ -256,6 +281,8 @@ impl App {
             spent: Mutex::new(BTreeMap::new()),
             versions: Mutex::new(None),
             firewall: Mutex::default(),
+            doors: Default::default(),
+            throttle: Mutex::default(),
             me: OnceLock::new(),
         }
     }
@@ -265,11 +292,12 @@ impl App {
         self
     }
 
-    /// Starts the proxy when its settings say so. The listener holds the app
-    /// weakly, so it stops answering once the app is gone.
+    /// Starts the proxy and remote access when their settings say so. The
+    /// listeners hold the app weakly, so they stop answering once it is gone.
     pub fn start(self: &Arc<Self>) {
         let _ = self.me.set(Arc::downgrade(self));
         self.apply_proxy();
+        self.keep_remote();
     }
 
     fn apply_proxy(&self) {
@@ -682,40 +710,8 @@ impl App {
         if let Ok(firewall) = self.firewall.lock() {
             seen.push((PathBuf::from("firewall"), UNIX_EPOCH, firewall.changes));
         }
+        seen.push((PathBuf::from("doors"), UNIX_EPOCH, self.doors.changes()));
         seen
-    }
-
-    /// A page on another site can reach 127.0.0.1 through the user's browser,
-    /// and a rebound DNS name can reach it with its own Host. Only a request
-    /// that names this listener, and carries the token from the URL the user
-    /// was given, is served.
-    fn is_local(&self, host: &str) -> bool {
-        host == format!("127.0.0.1:{}", self.port) || host == format!("localhost:{}", self.port)
-    }
-
-    /// The refusal for a request that may not be served, decided from its head
-    /// alone so no body is read first.
-    pub fn check(&self, req: &Request) -> Option<Response> {
-        if !req.host.is_some_and(|h| self.is_local(h)) {
-            return Some(Response::json(403, json!({"error": "not a local request"})));
-        }
-        if let Some(origin) = req.origin
-            && !origin
-                .strip_prefix("http://")
-                .is_some_and(|h| self.is_local(h))
-        {
-            return Some(Response::json(
-                403,
-                json!({"error": "cross-origin request refused"}),
-            ));
-        }
-        if req.path.starts_with("/api/") && req.token != Some(self.token.as_str()) {
-            return Some(Response::json(
-                401,
-                json!({"error": "missing or wrong token"}),
-            ));
-        }
-        None
     }
 
     /// A stream outlives one `Response`, so the listener serves it itself.
@@ -724,16 +720,30 @@ impl App {
     }
 
     pub fn handle(&self, req: &Request) -> Response {
-        if let Some(refused) = self.check(req) {
-            return refused;
+        let caller = match self.admit(req) {
+            Ok(caller) => caller,
+            Err(refused) => return refused,
+        };
+        if let Some(answer) = self.session_route(req, &caller) {
+            return answer;
         }
         match (req.method, req.path) {
-            ("GET", "/") => Response::new(200, "text/html; charset=utf-8", PAGE.to_owned()),
+            ("GET", "/") => {
+                let page = Response::new(200, "text/html; charset=utf-8", PAGE.to_owned());
+                // Another port of this host shares the cookie, so a page there
+                // could frame this one signed in.
+                match caller.remote {
+                    true => page.with("X-Frame-Options", "DENY".to_owned()),
+                    false => page,
+                }
+            }
             ("GET", "/favicon.svg") => Response::new(200, "image/svg+xml", ICON.to_owned()),
-            (_, path) if path.starts_with("/api/") => match self.api(req.method, path, req.body) {
-                Ok(v) => Response::json(200, v),
-                Err(e) => Response::json(400, json!({"error": format!("{e:#}")})),
-            },
+            (_, path) if path.starts_with("/api/") => {
+                match self.api(req.method, path, req.body, &caller) {
+                    Ok(v) => Response::json(200, v),
+                    Err(e) => Response::json(400, json!({"error": format!("{e:#}")})),
+                }
+            }
             _ => Response::json(404, json!({"error": "not found"})),
         }
     }
@@ -890,7 +900,9 @@ impl App {
             .unwrap_or_default()
     }
 
-    fn sign_in_settings(&self) -> Result<Value> {
+    /// `opensIn` is a browser of the machine remuda runs on, which is no use
+    /// to a page opened from another.
+    fn sign_in_settings(&self, caller: &Caller) -> Result<Value> {
         let login = self.login_settings();
         let browsers: Vec<Value> = browser::installed()
             .iter()
@@ -901,8 +913,13 @@ impl App {
             "browser": login.browser,
             "window": login.window,
             "paste": login.paste,
-            "opensIn": self.open.opens_in(&login),
+            "opensIn": self.opens_in(&login, caller),
+            "remote": caller.remote,
         }))
+    }
+
+    fn opens_in(&self, login: &config::Login, caller: &Caller) -> Option<String> {
+        (!caller.remote).then(|| self.open.opens_in(login))?
     }
 
     fn config(&self) -> Result<Value> {
@@ -916,7 +933,7 @@ impl App {
         }))
     }
 
-    fn api(&self, method: &str, path: &str, body: &str) -> Result<Value> {
+    fn api(&self, method: &str, path: &str, body: &str, caller: &Caller) -> Result<Value> {
         let body: Value = if body.trim().is_empty() {
             json!({})
         } else {
@@ -979,6 +996,7 @@ impl App {
                 state["auto"] = json!(*self.auto.lock().unwrap());
                 state["warm"] = json!(*self.warm.lock().unwrap());
                 state["proxy"] = self.proxy_state();
+                state["remote"] = self.remote_state(caller);
                 Ok(state)
             }
             ("GET", "/api/routing") => crate::routing::state(store, &providers),
@@ -1050,6 +1068,7 @@ impl App {
                 config::save(&self.places.config, &config, version)?;
                 self.config()
             }
+            ("POST", "/api/remote") => self.set_remote(&body),
             ("POST", "/api/proxy/settings") => {
                 let enabled = body.get("enabled").and_then(Value::as_bool);
                 let lan = body.get("lan").and_then(Value::as_bool);
@@ -1220,7 +1239,7 @@ impl App {
                     json!({"message": if out.is_empty() { "nothing was due".to_owned() } else { out }}),
                 )
             }
-            ("GET", "/api/login/settings") => self.sign_in_settings(),
+            ("GET", "/api/login/settings") => self.sign_in_settings(caller),
             ("POST", "/api/login/settings") => {
                 let window = match text("window") {
                     Some(w) => w.parse().map_err(|e: String| anyhow!(e))?,
@@ -1237,7 +1256,7 @@ impl App {
                     bail!("remuda does not know a browser called {id}");
                 }
                 config::set_login(&self.places.config, login)?;
-                self.sign_in_settings()
+                self.sign_in_settings(caller)
             }
             ("POST", "/api/login") => {
                 let p = commands::find(
@@ -1256,7 +1275,7 @@ impl App {
                 });
                 let paste = match body.get("paste").and_then(Value::as_bool) {
                     Some(paste) => paste,
-                    None => self.login_settings().paste,
+                    None => caller.remote || self.login_settings().paste,
                 };
                 let login = commands::begin_login(store, p, name, force, paste)?;
                 let id = pkce::random()?;
@@ -1278,7 +1297,7 @@ impl App {
                     },
                 );
                 drop(pending);
-                let opens_in = self.open.opens_in(&self.login_settings());
+                let opens_in = self.opens_in(&self.login_settings(), caller);
                 Ok(
                     json!({"id": id, "url": url, "needsCode": needs_code, "asksFor": asks_for, "fields": fields, "localOnly": local_only, "userCode": user_code, "machine": hostname(), "opensIn": opens_in}),
                 )
@@ -1293,7 +1312,8 @@ impl App {
                     (pending.url.clone(), pending.provider, pending.name.clone())
                 };
                 let profile = browser::profile_dir(store.root(), provider, &name);
-                let opened = self.open.open(&url, &profile, &self.login_settings());
+                let opened =
+                    !caller.remote && self.open.open(&url, &profile, &self.login_settings());
                 Ok(json!({ "opened": opened }))
             }
             ("POST", "/api/login/finish") => {
@@ -1447,6 +1467,7 @@ mod tests {
             route: e.tmp.path().join("route"),
             lan_address: || None,
             interfaces: Vec::new,
+            bind: |_, _| std::net::TcpListener::bind(("127.0.0.1", 0)),
         }
     }
 
@@ -1522,6 +1543,7 @@ mod tests {
             origin: Some("http://127.0.0.1:7429"),
             token: Some(TOKEN),
             body: &body,
+            ..Request::default()
         });
         (
             resp.status,
@@ -2178,7 +2200,7 @@ mod tests {
                 host,
                 origin,
                 token,
-                body: "",
+                ..Request::default()
             })
             .status
         };
@@ -2225,8 +2247,7 @@ mod tests {
                 path,
                 host: Some("127.0.0.1:7429"),
                 origin: None,
-                token: None,
-                body: "",
+                ..Request::default()
             })
         };
         let resp = get("/");

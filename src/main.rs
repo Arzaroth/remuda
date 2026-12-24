@@ -15,6 +15,7 @@ mod pins;
 mod project;
 mod proxy;
 mod recovery;
+mod remote;
 mod routing;
 mod runs;
 mod seal;
