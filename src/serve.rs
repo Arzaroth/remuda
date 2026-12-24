@@ -19,7 +19,7 @@ use crate::logbook::{self, By, Event, Kind};
 use crate::ops;
 use crate::paths;
 use crate::pkce;
-use crate::provider::{PendingLogin, Provider};
+use crate::provider::{PendingLogin, Provider, UsageRateLimited};
 use crate::proxy;
 use crate::shown;
 use crate::store::Store;
@@ -1152,12 +1152,15 @@ impl App {
                     }
                     Some(other) => bail!("unknown reset kind {other}"),
                 };
-                let known =
-                    kind.and_then(|k| gauge::known_grant(&self.places.snapshot, store, &entry, k));
-                let spent = match &known {
-                    Some(grant) => p.redeem_grant(&entry, grant),
-                    None => p.redeem_reset_with_details(&entry, kind),
-                };
+                let spent = p.redeem_reset_with_details(&entry, kind).or_else(|e| {
+                    let known = kind
+                        .filter(|_| e.is::<UsageRateLimited>())
+                        .and_then(|k| gauge::known_grant(&self.places.snapshot, store, &entry, k));
+                    match known {
+                        Some(grant) => p.redeem_grant(&entry, &grant),
+                        None => Err(e),
+                    }
+                });
                 let (message, reset) = spent.inspect_err(|e| {
                     logbook::note(
                         store,
@@ -3735,7 +3738,7 @@ mod tests {
             .mock("GET", "/api/oauth/usage")
             .match_query(mockito::Matcher::Any)
             .with_status(429)
-            .expect(1)
+            .expect(2)
             .create();
         let spent = server
             .mock("POST", "/api/organizations/o-work/reset_rate_limits")
@@ -3755,7 +3758,11 @@ mod tests {
         let reset = events[0].reset.as_ref().unwrap();
         assert_eq!(reset.kind, "fable");
         assert_eq!(reset.clears, ["five_hour", "seven_day_overage_included"]);
-        assert_eq!((reset.weekly, reset.fable), (Some(52), Some(96)));
+        assert_eq!(
+            (reset.weekly, reset.fable),
+            (None, None),
+            "figures 40 minutes old are no reading of the moment it was spent"
+        );
 
         // The same figures are from before that reset, so they name no other.
         let (status, r) = reset_fable(&app);
@@ -3763,6 +3770,89 @@ mod tests {
         assert!(r.to_string().contains("usage endpoint answered 429"), "{r}");
         usage.assert();
         spent.assert();
+    }
+
+    #[test]
+    fn what_the_endpoint_says_now_wins_over_tokengauges_figures() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        stored_in_org(&e, "work");
+        gauge_naming(&e, json!({"grantId": "launch"}), 40 * MINUTE, HOUR);
+        usage_offering(
+            &mut server,
+            json!({"id": "launch", "resets_left": 1, "usable_now": true, "gives_back_weekly": true,
+                "percent_used": {"seven_day_overage_included": 0}}),
+        );
+        let spent = server
+            .mock("POST", mockito::Matcher::Any)
+            .expect(0)
+            .create();
+        let (status, r) = reset_fable(&app(&e, &server.url()));
+        assert_ne!(status, 200);
+        assert!(r.to_string().contains("nothing to clear"), "{r}");
+        spent.assert();
+    }
+
+    #[test]
+    fn a_reset_nobody_answered_for_is_finished_before_another_is_chosen() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        stored_in_org(&e, "work");
+        let offer = |id: &str| {
+            json!({"id": id, "resets_left": 1, "usable_now": true, "gives_back_weekly": true,
+                "percent_used": {"seven_day_overage_included": 96}})
+        };
+        let ids = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let answer = |server: &mut mockito::Server, status: usize| {
+            let ids = ids.clone();
+            server
+                .mock("POST", "/api/organizations/o-work/reset_rate_limits")
+                .match_body(mockito::Matcher::PartialJson(json!({"grant_id": "launch"})))
+                .with_status(status)
+                .with_body_from_request(move |r| {
+                    let sent: Value = serde_json::from_slice(r.body().unwrap()).unwrap();
+                    ids.lock().unwrap().push(sent["request_id"].clone());
+                    br#"{"result":"reset"}"#.to_vec()
+                })
+                .expect(1)
+                .create()
+        };
+        let app = app(&e, &server.url());
+        usage_offering(&mut server, offer("launch"));
+        let lost = answer(&mut server, 502);
+        assert_ne!(reset_fable(&app).0, 200);
+        lost.assert();
+
+        server.reset();
+        usage_offering(&mut server, offer("another"));
+        let retried = answer(&mut server, 200);
+        let (status, r) = reset_fable(&app);
+        assert_eq!(status, 200, "{r}");
+        retried.assert();
+        let ids = ids.lock().unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(ids[0], ids[1]);
+        let events = logbook::read(&e.store);
+        let reset = events.iter().find_map(|e| e.reset.as_ref()).unwrap();
+        assert_eq!(reset.fable, Some(96));
+    }
+
+    #[test]
+    fn only_a_confirmed_reset_makes_older_figures_wrong() {
+        let e = env("http://127.0.0.1:1");
+        stored_in_org(&e, "work");
+        let snapshot = e.tmp.path().join("tokengauge-usage.json");
+        gauge_naming(&e, json!({"grantId": "launch"}), MINUTE, HOUR);
+        let entry = e.store.get("claude", "work").unwrap().unwrap();
+        for (result, named) in [("unavailable", true), ("unknown", true), ("reset", false)] {
+            let message = format!("claude/work: banked reset {result}");
+            logbook::note(
+                &e.store,
+                Event::new(Kind::Reset, true, message).about("claude", Some("work")),
+            );
+            let known = crate::gauge::known_grant(&snapshot, &e.store, &entry, "fable");
+            assert_eq!(known.is_some(), named, "{result}");
+        }
     }
 
     #[test]

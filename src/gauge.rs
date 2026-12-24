@@ -11,7 +11,7 @@ use inferfolio::snapshot::{Key, Samples, Snapshot, key, samples};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
-use crate::logbook::{self, Kind, Reset};
+use crate::logbook::{self, Reset};
 use crate::provider::KnownGrant;
 use crate::store::{Entry, Store};
 
@@ -149,8 +149,8 @@ pub fn confirmed_codex_usage(data: &Value, name: &str, now: i64) -> Option<i64> 
 /// How old figures can be and still name the reset to spend.
 const GRANT_AGE_MS: i64 = 90 * 60_000;
 
-/// The reset of `kind` TokenGauge last saw this login holding, so spending it
-/// needs no usage request. `None` whenever the figures could be wrong about
+/// The reset of `kind` TokenGauge last saw this login holding, for when the
+/// usage endpoint will not say. `None` whenever the figures could be wrong about
 /// it: too old, another account's, from before a reset already spent, or from
 /// before one of the login's windows started over.
 pub fn known_grant(
@@ -190,8 +190,7 @@ pub fn known_grant(
         .filter_map(|w| at(&w["resetsAt"]))
         .any(|resets| resets <= now);
     let spent_since = logbook::read(store).iter().any(|e| {
-        e.kind == Kind::Reset
-            && e.ok
+        e.confirmed_reset()
             && e.at >= asked
             && (e.reset.as_ref().is_some_and(|r| r.account == digest)
                 || e.subject() == entry.qualified())
@@ -206,7 +205,6 @@ pub fn known_grant(
     if banked["idle"] == true || at(&banked["expiresAt"]).is_some_and(|ends| ends <= now) {
         return None;
     }
-    let used = |w: &Value| w["usedPercent"].as_u64().filter(|used| *used <= 100);
     Some(KnownGrant {
         id: banked["grantId"]
             .as_str()
@@ -222,10 +220,9 @@ pub fn known_grant(
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect(),
-            weekly: used(&usage["secondary"]),
-            fable: extra()
-                .find(|w| w["title"] == "Fable only")
-                .and_then(|w| used(&w["window"])),
+            // History takes these for readings made as the reset was spent.
+            weekly: None,
+            fable: None,
         },
     })
 }

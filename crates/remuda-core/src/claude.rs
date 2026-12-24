@@ -14,7 +14,9 @@ use crate::logbook::Reset;
 use crate::oauth;
 use crate::paths;
 use crate::pkce;
-use crate::provider::{Copied, Identity, KnownGrant, Login, PendingLogin, Provider, RunSpec};
+use crate::provider::{
+    Copied, Identity, KnownGrant, Login, PendingLogin, Provider, RunSpec, UsageRateLimited,
+};
 use crate::securestorage::SecureStorage;
 use crate::store::Entry;
 
@@ -359,6 +361,9 @@ fn redeem_reset(
         .send()
         .context("usage request failed")?;
     let status = usage.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(UsageRateLimited.into());
+    }
     if !status.is_success() {
         bail!("usage endpoint answered {status}");
     }

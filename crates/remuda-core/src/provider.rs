@@ -86,6 +86,18 @@ pub trait PendingLogin: Send {
     }
 }
 
+/// The usage endpoint answered 429, so which resets there are is unknown.
+#[derive(Debug)]
+pub struct UsageRateLimited;
+
+impl std::fmt::Display for UsageRateLimited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("usage endpoint answered 429 Too Many Requests")
+    }
+}
+
+impl std::error::Error for UsageRateLimited {}
+
 /// A banked reset already read from somewhere, and what spending it records.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KnownGrant {
@@ -219,7 +231,9 @@ pub trait Provider: Send + Sync {
     fn redeem_reset(&self, _entry: &Entry, _kind: Option<&str>) -> Result<String> {
         bail!("{} has no banked resets", self.name())
     }
-    /// As above, including the grant and readings when the provider confirms a reset.
+    /// As above, including the grant and readings when the provider confirms a
+    /// reset. Fails with [`UsageRateLimited`] when it could not ask which
+    /// resets there are.
     fn redeem_reset_with_details(
         &self,
         entry: &Entry,
