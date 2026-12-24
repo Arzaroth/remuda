@@ -243,6 +243,35 @@ fn the_log_keeps_its_lines_and_still_reads_the_old_ones() {
     assert!(!text.contains("\"call\"") && !text.contains("movedOn"));
 }
 
+#[test]
+fn an_attempt_wakes_the_page_even_when_its_log_cannot_be_written() {
+    let mut server = mockito::Server::new();
+    let _mocks = mocks(&mut server);
+    let e = env(&server.url());
+    std::fs::create_dir_all(e.store.root().join(".proxy-requests.jsonl")).unwrap();
+    let app = app(&e, &server.url());
+    let before = app.fingerprint();
+    let request = serde_json::from_value(json!({
+        "at": 1, "provider": "claude", "model": "first", "format": "messages",
+        "stream": false, "outcome": "ok", "status": 200, "latencyMs": 5,
+    }))
+    .unwrap();
+    app.attempted(
+        proxy::Attempt {
+            call: 1,
+            moved_on: false,
+            took: Duration::from_millis(5),
+        },
+        request,
+    );
+    assert!(
+        requests::read(e.store.root())
+            .unwrap_or_default()
+            .is_empty()
+    );
+    assert_ne!(app.fingerprint(), before);
+}
+
 fn listening(app: &Arc<App>) -> u16 {
     let (listener, port) = crate::http::bind(0).unwrap();
     let app = Arc::clone(app);

@@ -27,7 +27,8 @@ pub struct Try {
     pub outcome: &'static str,
     #[serde(rename = "movedOn")]
     pub moved_on: bool,
-    /// When it ended.
+    /// When it ended, which is before it is noted if the proxy had to look for
+    /// another target.
     pub at: i64,
     pub ms: u64,
 }
@@ -76,7 +77,7 @@ impl Feed {
             login: request.name.clone(),
             outcome: outcome(request),
             moved_on: attempt.moved_on,
-            at: now_ms(),
+            at: request.at.saturating_add_unsigned(request.latency_ms),
             ms: u64::try_from(attempt.took.as_millis()).unwrap_or(u64::MAX),
         };
         if let Ok(mut kept) = self.kept.lock() {
@@ -88,6 +89,11 @@ impl Feed {
             }
             tries.push_back(seen);
         }
+    }
+
+    /// How many attempts were noted in this run.
+    pub fn count(&self) -> u64 {
+        self.kept.lock().map(|kept| kept.0).unwrap_or_default()
     }
 
     pub fn after(&self, n: u64) -> Vec<Try> {
@@ -127,9 +133,11 @@ mod tests {
     fn only_the_latest_attempts_are_kept_and_each_is_handed_over_once() {
         let feed = Feed::default();
         assert!(feed.after(0).is_empty());
+        assert_eq!(feed.count(), 0);
         for call in 0..KEPT as u64 + 5 {
             feed.note(attempt(call), &request(json!({})));
         }
+        assert_eq!(feed.count(), KEPT as u64 + 5);
         let all = feed.after(0);
         assert_eq!(all.len(), KEPT);
         assert_eq!((all[0].n, all[KEPT - 1].n), (6, KEPT as u64 + 5));
@@ -170,6 +178,16 @@ mod tests {
                 "ok", "refused", "refused", "refused", "failed", "failed", "canceled"
             ]
         );
-        assert!(tries.iter().all(|t| t.ms == 40 && t.at >= feed.since()));
+        assert!(tries.iter().all(|t| t.ms == 40));
+    }
+
+    #[test]
+    fn an_attempt_noted_late_still_ended_when_it_did() {
+        let feed = Feed::default();
+        feed.note(
+            attempt(1),
+            &request(json!({"at": 1_700_000_000_000_i64, "latencyMs": 5000})),
+        );
+        assert_eq!(feed.after(0)[0].at, 1_700_000_005_000);
     }
 }

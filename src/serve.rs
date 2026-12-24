@@ -669,6 +669,7 @@ impl App {
         if let Ok(firewall) = self.firewall.lock() {
             seen.push((PathBuf::from("firewall"), UNIX_EPOCH, firewall.changes));
         }
+        seen.push((PathBuf::from("traffic"), UNIX_EPOCH, self.traffic.count()));
         seen
     }
 
@@ -1417,7 +1418,6 @@ impl proxy::Backend for App {
         let _ = inferfolio::usage::requests::append(self.store.root(), &request);
     }
 
-    /// Noted before the log is written, which is what wakes the page.
     fn attempted(&self, attempt: proxy::Attempt, request: inferfolio::usage::requests::Request) {
         self.traffic.note(attempt, &request);
         self.record(request);

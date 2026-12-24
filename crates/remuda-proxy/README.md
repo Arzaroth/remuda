@@ -34,6 +34,8 @@ Remuda opts in. Standard Messages translation works with the feature off.
    `Backend::attempted` instead: it receives the same record with a number the
    attempts share, whether another target was picked after this one, and how
    long it took on its own. The [attempt tests](tests/attempts.rs) show it.
+   No release up to v0.51.1 has this callback, nor does the revision named
+   below: depend on a later tag, or on a revision of `master` that has it.
 3. Keep the host in an `Arc`. Pass `Arc::downgrade(&host)` and
    `Some(Bind { port: 0, lan: false })` to `Control::apply`. Read the assigned
    address from `Control::status`. Keep the host alive while serving. If its
