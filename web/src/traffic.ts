@@ -91,7 +91,7 @@ export function flights(news: Try[], flying: ReadonlySet<number>): Flight[] {
   return all.filter((f) => flying.has(f.call) || drawn.has(f));
 }
 
-export type Stop = { id: string; name: string; provider: string | null; login: string | null; count: number; others: number };
+export type Stop = { id: string; name: string; provider: string | null; account: string | null; login: string | null; count: number; others: number };
 export type Link = { from: string; to: string };
 export type Cast = { keys: Stop[]; models: Stop[]; logins: Stop[]; links: Link[]; hops: Link[]; at: (t: Try) => Hops };
 export type Hops = { key: string; model: string; login: string };
@@ -100,10 +100,12 @@ export type Room = { keys: number; models: number; logins: number };
 export const roomFor = (width: number): Room | null =>
   width >= 860 ? { keys: 5, models: 6, logins: 6 } : width >= 520 ? { keys: 4, models: 5, logins: 5 } : null;
 
-const OTHERS = '*others';
+const others = (column: string) => `${column}*`;
 const keyId = (t: Try) => `k:${t.key ?? ''}`;
 const modelId = (t: { provider: string; model: string }) => `m:${t.provider}/${t.model}`;
-export const loginId = (t: { provider: string; login: string | null }) => `l:${t.provider}/${t.login ?? ''}`;
+/** By account too: a name can pass from one login to another. */
+export const loginId = (t: { provider: string; account: string | null; login: string | null }) =>
+  `l:${t.provider}/${t.login ?? ''}\n${t.account ?? ''}`;
 
 /**
  * Who stands on the map: the most used in each column, logins at rest before
@@ -122,28 +124,28 @@ export function cast(tries: Try[], rests: Rest[], room: Room): Cast {
     const count = left.reduce((n, s) => n + s.count, 0);
     return [
       ...kept,
-      { id: `${what[0]}:${OTHERS}`, name: `${left.length} other ${what}s`, provider: null, login: null, count, others: left.length },
+      { id: others(what[0]), name: `${left.length} other ${what}s`, provider: null, account: null, login: null, count, others: left.length },
     ];
   };
   const [keys, models, logins] = [new Map<string, Stop>(), new Map<string, Stop>(), new Map<string, Stop>()];
-  const add = (to: Map<string, Stop>, id: string, name: string, provider: string | null, login: string | null, by = 1) => {
+  const add = (to: Map<string, Stop>, id: string, name: string, who: Partial<Pick<Stop, 'provider' | 'account' | 'login'>>, by = 1) => {
     const s = to.get(id);
     if (s) s.count += by;
-    else to.set(id, { id, name, provider, login, count: by, others: 0 });
+    else to.set(id, { id, name, provider: null, account: null, login: null, ...who, count: by, others: 0 });
   };
   for (const t of tries) {
-    add(models, modelId(t), t.model, t.provider, null);
-    add(logins, loginId(t), t.login ?? 'No stored login', t.provider, t.login);
+    add(models, modelId(t), t.model, { provider: t.provider });
+    add(logins, loginId(t), t.login ?? 'No stored login', { provider: t.provider, account: t.account, login: t.login });
   }
-  for (const a of asks(tries)) add(keys, keyId(a.tries[0]), a.key ?? 'A removed key', null, null);
-  for (const r of rests) add(logins, loginId(r), r.login, r.provider, r.login, 0);
+  for (const a of asks(tries)) add(keys, keyId(a.tries[0]), a.key ?? 'A removed key', {});
+  for (const r of rests) add(logins, loginId(r), r.login, { provider: r.provider, account: r.account, login: r.login }, 0);
   const shown = {
     keys: column(keys, new Set(), room.keys, 'key'),
     models: column(models, new Set(), room.models, 'model'),
     logins: column(logins, new Set(rests.map(loginId)), room.logins, 'login'),
   };
   const ids = new Set([...shown.keys, ...shown.models, ...shown.logins].map((s) => s.id));
-  const stand = (id: string) => (ids.has(id) ? id : `${id[0]}:${OTHERS}`);
+  const stand = (id: string) => (ids.has(id) ? id : others(id[0]));
   const at = (t: Try): Hops => ({ key: stand(keyId(t)), model: stand(modelId(t)), login: stand(loginId(t)) });
   const [links, hops] = [new Map<string, Link>(), new Map<string, Link>()];
   for (const t of tries) {

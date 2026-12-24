@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEPT, LEGS, LIGHTS, asks, cast, flights, fresh, line, merged, nextTurn, plan, reach, restFor, roomFor, since, stale, tally, took, way, type Rest, type Try } from './traffic';
+import { KEPT, LEGS, LIGHTS, asks, cast, flights, fresh, line, loginId, merged, nextTurn, plan, reach, restFor, roomFor, since, stale, tally, took, way, type Rest, type Try } from './traffic';
 
 const NOW = 1_000_000_000;
 const one = (n: number, call: number, more: Partial<Try> = {}): Try => ({
@@ -126,7 +126,7 @@ describe('the map', () => {
   it('has room for a login at rest, without a line it did not take', () => {
     const c = cast(crowd, [rest], room);
     expect(c.logins.some((s) => s.name === 'idle' && s.count === 0)).toBe(true);
-    expect(c.hops.some((h) => h.to === 'l:grok/idle')).toBe(false);
+    expect(c.hops.some((h) => h.to === loginId(rest))).toBe(false);
   });
   it('keeps its order when the counts change', () => {
     const names = (tries: Try[]) => cast(tries, [], room).models.map((s) => s.name);
@@ -136,6 +136,21 @@ describe('the map', () => {
   it('keeps the same name at two providers apart', () => {
     const c = cast([one(1, 1), one(2, 2, { provider: 'codex' })], [], room);
     expect([c.models.length, c.logins.length]).toEqual([2, 2]);
+  });
+  it('keeps two accounts apart when a name passed from one to the other', () => {
+    const c = cast([one(1, 1), one(2, 2, { account: 'b' })], [{ ...rest, provider: 'claude', account: 'b', login: 'work' }], room);
+    expect(c.logins.map((s) => [s.name, s.account, s.count])).toEqual([
+      ['work', 'a', 1],
+      ['work', 'b', 1],
+    ]);
+  });
+  it('does not take a key for the ones it leaves out, whatever its name', () => {
+    const named = ['*others', '*', 'k*', 'a', 'b', 'c', 'd'].flatMap((key, i) => Array.from({ length: 9 - i }, () => key));
+    const tries = named.map((key, i) => one(i + 1, i + 1, { key }));
+    const c = cast(tries, [], room);
+    expect(c.keys.map((s) => s.name).sort()).toEqual(['*', '*others', '3 other keys', 'a', 'k*']);
+    expect(new Set(c.keys.map((s) => s.id)).size).toBe(5);
+    expect(c.keys.reduce((n, s) => n + s.count, 0)).toBe(tries.length);
   });
   it('draws only the ways tries took', () => {
     const c = cast([one(1, 1), one(2, 2, { key: 'ci', model: 'opus', login: 'home' })], [], room);

@@ -77,7 +77,7 @@ function Account(props: { ask: Ask }) {
   );
 }
 
-const gone: Stop = { id: '', name: '', provider: null, login: null, count: 0, others: 0 };
+const gone: Stop = { id: '', name: '', provider: null, account: null, login: null, count: 0, others: 0 };
 const nowhere = { x: 0, y: 0, w: 0 };
 
 type Air = { stop: () => void; next: (tries: Try[]) => void; place: () => void };
@@ -284,7 +284,7 @@ export function Live() {
     return `${c.asks} ${c.asks === 1 ? 'request' : 'requests'} ${reach(tries(), began(), serverNow(), clock)}: ${parts.join(', ')}.${more}`;
   };
   const quota = (s: Stop) => {
-    const c = store.s!.credentials.find((c) => c.provider === s.provider && c.name === s.login);
+    const c = store.s!.credentials.find((c) => c.provider === s.provider && c.name === s.login && (c.accountId ?? null) === s.account);
     return c ? tightest(store.s!, c) : null;
   };
   const restOf = (s: Stop) => resting().filter((r) => loginId(r) === s.id);
