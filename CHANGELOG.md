@@ -7,8 +7,7 @@
 - Spending a banked reset works while Claude's usage endpoint answers 429. The
   page then spends the one TokenGauge last named for that login, if its figures
   are under 90 minutes old, nothing has reset since, and that reset is neither
-  idle nor expired. This needs the TokenGauge release after 0.68.0, the first
-  that names it.
+  idle nor expired. This needs TokenGauge 0.69.0 or later.
 - Trying again after a reset that got no answer asks for that same reset, rather
   than a second one. This holds for an hour, until Claude answers, or until
   `remuda serve` restarts.
