@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { by, cacheHit, compact, daily, dates, loginName, money, since, sum, total, type SpendRow } from './spend';
+import { axisMoney, by, cacheHit, compact, daily, dates, loginName, money, since, sum, total, type SpendRow } from './spend';
 
 const row = (over: Partial<SpendRow>): SpendRow => ({
   date: '2026-10-30',
@@ -59,5 +59,6 @@ describe('spend', () => {
     expect(compact(1500)).toBe('1.5K');
     expect(compact(999)).toBe('999');
     expect(money(0.25)).toContain('0.250');
+    expect([axisMoney(12500), axisMoney(25)]).toEqual(['$12.5K', money(25)]);
   });
 });

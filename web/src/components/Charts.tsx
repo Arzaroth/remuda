@@ -154,7 +154,7 @@ export function LineChart(props: { dates: string[]; series: Series[]; format: (v
 }
 
 /** One bar per day, its series stacked. */
-export function StackedBars(props: { dates: string[]; series: Series[]; format: (v: number) => string; label: string; whole?: boolean }) {
+export function StackedBars(props: { dates: string[]; series: Series[]; format: (v: number) => string; label: string; whole?: boolean; axis?: (v: number) => string }) {
   const [hover, setHover] = createSignal<number | null>(null);
   const [w, setW] = createSignal(640);
   const totals = createMemo(() => props.dates.map((_, i) => props.series.reduce((a, s) => a + (s.values[i] ?? 0), 0)));
@@ -170,7 +170,7 @@ export function StackedBars(props: { dates: string[]; series: Series[]; format: 
       onWidth={setW}
       dates={props.dates}
       max={max()}
-      format={props.format}
+      format={props.axis ?? props.format}
       label={props.label}
       band
       hover={hover()}
@@ -253,5 +253,28 @@ export function Legend(props: { series: Series[] }) {
         )}
       </For>
     </ul>
+  );
+}
+
+/** A legend whose entries switch their series off and on. */
+export function Toggles(props: {
+  ref: HTMLDivElement;
+  label: string;
+  series: Series[];
+  hidden: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+}) {
+  const of = (id: string) => props.series.find((s) => s.id === id);
+  return (
+    <div class="toggles" role="group" aria-label={props.label} ref={props.ref}>
+      <For each={props.series.map((s) => s.id)}>
+        {(id) => (
+          <button type="button" aria-pressed={!props.hidden.has(id)} onClick={() => props.onToggle(id)}>
+            <i style={{ '--key': of(id)?.color }} />
+            {of(id)?.label}
+          </button>
+        )}
+      </For>
+    </div>
   );
 }

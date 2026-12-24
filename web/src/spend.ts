@@ -138,6 +138,9 @@ export function money(usd: number): string {
   return usd.toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+/** Dollars beside an axis, where there is no room for cents on a large one. */
+export const axisMoney = (usd: number) => (usd >= 1000 ? `$${compact(usd)}` : money(usd));
+
 export function compact(n: number): string {
   for (const [size, unit] of [
     [1e12, 'T'],
