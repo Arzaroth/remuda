@@ -115,6 +115,18 @@ one file the binary compiles in, so sections grow there as components.
 The guards stay as they are (token, `Host`, `Origin`), and the page sends a
 Content-Security-Policy that allows no outside origin.
 
+## For fun on the page
+
+Neither one shows a number the page lacks. Both use spend the page already
+reads, and both are built from this description alone.
+
+- **A year in 3D.** One block per day on a calendar laid flat, taller the more
+  tokens that day used, that can be turned and zoomed. A flat view stays beside
+  it, since a height is hard to read as a number.
+- **A receipt.** The spend of a chosen range set out like a shop receipt, with a
+  line per model and the total at the bottom, saved as an image on the viewer's
+  own machine. It names no login unless asked to.
+
 ## Constraints every item keeps
 
 The rules in [GUIDE.md](GUIDE.md) hold for all of the above: a switch changes
