@@ -154,11 +154,17 @@ pub fn vitals(c: &Checkup) -> Vec<Vital> {
     if proxy {
         needs.push("the API proxy");
     }
+    let remote = crate::remote::File::at(c.store.root()).read();
+    if remote.as_ref().is_ok_and(|s| s.enabled) {
+        needs.push("remote access");
+    }
     out.push(serve(c, &needs));
+    out.extend(remote_vital(c, remote));
     let timer = c.units.state(Unit::Timer);
     out.push(timer_vital(c.units, timer));
     out.push(refresh(c, timer));
-    out.push(tokengauge(c, needs.iter().any(|n| *n != "the API proxy")));
+    let figures = ["auto mode", "keep-warm"];
+    out.push(tokengauge(c, needs.iter().any(|n| figures.contains(n))));
     out.push(logins(c));
     out.push(live(c, &automated));
     out.extend(versions(c));
@@ -247,6 +253,52 @@ fn and_list(items: &[&str]) -> String {
         [one] => (*one).to_owned(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
+}
+
+/// Nothing while remote access is off, as it is unless someone asked for it.
+fn remote_vital(c: &Checkup, settings: anyhow::Result<crate::remote::Settings>) -> Option<Vital> {
+    let vital = |level, detail: String| Vital::new("remote", level, "Remote access", detail);
+    let settings = match settings {
+        Ok(s) if !s.enabled => return None,
+        Ok(s) => s,
+        Err(e) => {
+            return Some(
+                vital(Level::Bad, format!("{e:#}")).fix("`remuda remote on` once the file is gone"),
+            );
+        }
+    };
+    let password = crate::remote::auth::File::at(c.store.root()).has_password();
+    let password = match password {
+        Ok(password) => password,
+        Err(e) => {
+            return Some(vital(Level::Bad, format!("{e:#}")).fix("`remuda remote password`"));
+        }
+    };
+    if let Some(why) = settings.refused(password) {
+        let fix = if password {
+            "`remuda remote on --name HOST`"
+        } else {
+            "`remuda remote password`"
+        };
+        return Some(vital(Level::Bad, format!("on, but nobody gets in: {why}")).fix(fix));
+    }
+    let here = crate::interfaces::here();
+    let missing: Vec<String> = settings
+        .listen
+        .iter()
+        .filter(|ip| !ip.is_unspecified() && crate::interfaces::of(&here, **ip).is_none())
+        .map(ToString::to_string)
+        .collect();
+    let names = settings.names.join(", ");
+    Some(if missing.is_empty() {
+        vital(Level::Ok, format!("on, at {names}"))
+    } else {
+        let detail = format!(
+            "on, but this machine does not have {} now; it listens there once it does",
+            missing.join(", ")
+        );
+        vital(Level::Warn, detail).fix("`remuda remote` lists this machine's addresses")
+    })
 }
 
 fn serve(c: &Checkup, needs: &[&str]) -> Vital {
@@ -808,6 +860,43 @@ mod tests {
             out.contains("ok    Last refresh    under a minute ago, refreshed 1 login"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn remote_access_is_checked_once_it_is_on() {
+        use crate::remote::{self, Settings};
+        let e = env(&OFFLINE);
+        let s = setup(&e);
+        let root = e.store.root();
+        let vital = || {
+            let vitals = check(&e, &s, LiveState::SignedOut, None);
+            vitals.into_iter().find(|v| v.id == "remote")
+        };
+        assert_eq!(vital(), None);
+        let mut settings = Settings {
+            enabled: true,
+            ..Settings::default()
+        };
+        let save = |s: &Settings| remote::File::at(root).write(s).unwrap();
+        save(&settings);
+        assert!(vital().unwrap().detail.contains("set a password"));
+        remote::auth::File::at(root)
+            .set_password("correct horse battery", None)
+            .unwrap();
+        assert!(vital().unwrap().detail.contains("host name"));
+        settings.names = vec!["ranch".into()];
+        save(&settings);
+        let v = vital().unwrap();
+        assert_eq!((v.level, v.detail.as_str()), (Level::Ok, "on, at ranch"));
+        settings.listen = vec!["192.0.2.1".parse().unwrap()];
+        save(&settings);
+        let v = vital().unwrap();
+        assert_eq!(v.level, Level::Warn);
+        assert!(v.detail.contains("192.0.2.1"), "{}", v.detail);
+        std::fs::write(root.join(".remote-auth.json"), "{").unwrap();
+        assert_eq!(vital().unwrap().level, Level::Bad);
+        std::fs::write(root.join(".remote.json"), "{\"listen\": 1}").unwrap();
+        assert_eq!(vital().unwrap().level, Level::Bad);
     }
 
     #[test]

@@ -282,7 +282,8 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Serve a local page to list, switch and sign in credentials from the browser.
+    /// Serve a page to list, switch and sign in credentials from the browser,
+    /// on 127.0.0.1 alone unless `remuda remote` lets other machines in.
     Serve {
         #[arg(long, default_value_t = 7429)]
         port: u16,
@@ -298,6 +299,12 @@ enum Cmd {
         /// Land on the sheet that adds an account.
         #[arg(long)]
         add: bool,
+    },
+    /// Let other machines open the page, behind a password; with no command,
+    /// show what is set. A running `remuda serve` follows within seconds.
+    Remote {
+        #[command(subcommand)]
+        what: Option<RemoteCmd>,
     },
     /// Print a completion script for a shell.
     Completions { shell: clap_complete::Shell },
@@ -316,6 +323,28 @@ enum Cmd {
         #[arg(long)]
         install: Vec<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum RemoteCmd {
+    /// Set the password, typed here or read from the first line of stdin.
+    /// Signs every browser out.
+    Password,
+    /// Turn remote access on. What is not given stays as it was.
+    On {
+        /// An address of this machine to listen on besides 127.0.0.1,
+        /// repeatable: its Tailscale address, or 0.0.0.0 for every one.
+        #[arg(long, value_name = "ADDRESS")]
+        listen: Vec<std::net::IpAddr>,
+        /// Listen on 127.0.0.1 alone, for a front end such as `tailscale serve`.
+        #[arg(long, conflicts_with = "listen")]
+        loopback_only: bool,
+        /// A host name people open the page at, repeatable. No other is answered.
+        #[arg(long = "name", value_name = "HOST")]
+        names: Vec<String>,
+    },
+    /// Turn remote access off and sign every browser out. The password stays.
+    Off,
 }
 
 impl Cmd {
@@ -341,6 +370,7 @@ impl Cmd {
             Cmd::Pin { name, .. } => name.as_ref().map(|_| "pinning"),
             Cmd::Serve { .. } => Some("serving"),
             Cmd::Export { .. } => Some("exporting"),
+            Cmd::Remote { .. } => Some("setting up remote access"),
             Cmd::Import { .. }
             | Cmd::Restore { .. }
             | Cmd::Login { .. }
@@ -359,6 +389,45 @@ fn pastes(paste: bool, no_paste: bool, set: &config::Login) -> bool {
         && (paste
             || set.paste
             || browser::remote(&|var| std::env::var_os(var).is_some_and(|v| !v.is_empty())))
+}
+
+fn remote_access(store: &Store, what: Option<&RemoteCmd>, out: &mut dyn Write) -> Result<()> {
+    match what {
+        None => {
+            let here = interfaces::here();
+            write!(out, "{}", remote::describe(store.root(), &here)?)?;
+        }
+        Some(RemoteCmd::Password) => {
+            let password = seal::new_password()?;
+            remote::auth::File::at(store.root()).set_password(&password, None)?;
+            writeln!(out, "password saved; every browser is signed out")?;
+        }
+        Some(RemoteCmd::On {
+            listen,
+            loopback_only,
+            names,
+        }) => {
+            let _lock = store.lock()?;
+            let change = remote::Change {
+                enabled: Some(true),
+                listen: (*loopback_only || !listen.is_empty()).then(|| listen.clone()),
+                names: (!names.is_empty()).then(|| names.clone()),
+            };
+            remote::change(store.root(), change)?;
+            let here = interfaces::here();
+            write!(out, "{}", remote::describe(store.root(), &here)?)?;
+        }
+        Some(RemoteCmd::Off) => {
+            let _lock = store.lock()?;
+            let change = remote::Change {
+                enabled: Some(false),
+                ..remote::Change::default()
+            };
+            remote::change(store.root(), change)?;
+            writeln!(out, "remote access is off")?;
+        }
+    }
+    Ok(())
 }
 
 fn stdin_lines() -> std::sync::mpsc::Receiver<String> {
@@ -1271,6 +1340,9 @@ fn main() -> Result<()> {
             out,
         );
     }
+    if let Cmd::Remote { what } = &command {
+        return remote_access(&store, what.as_ref(), out);
+    }
     if let Cmd::Restore {
         file,
         force,
@@ -1470,6 +1542,7 @@ fn main() -> Result<()> {
         | Cmd::ShellInit { .. }
         | Cmd::Pin { .. }
         | Cmd::Serve { .. }
+        | Cmd::Remote { .. }
         | Cmd::Open { .. }
         | Cmd::Completions { .. }
         | Cmd::Help { .. }

@@ -56,6 +56,41 @@ pub fn change(store: &Path, change: Change) -> Result<Settings> {
     Ok(settings)
 }
 
+/// What `remuda remote` prints: the settings, and what keeps them from
+/// working as far as this machine can tell.
+pub fn describe(store: &Path, here: &[(String, IpAddr)]) -> Result<String> {
+    use std::fmt::Write;
+    let s = File::at(store).read()?;
+    let password = auth::File::at(store).has_password()?;
+    let mut out = String::new();
+    let state = if s.enabled { "on" } else { "off" };
+    writeln!(out, "remote access is {state}")?;
+    let set = if password { "set" } else { "not set" };
+    writeln!(out, "password: {set}")?;
+    let or_none = |l: Vec<String>| match l.is_empty() {
+        true => "none".to_owned(),
+        false => l.join(", "),
+    };
+    writeln!(out, "answers to: {}", or_none(s.names.clone()))?;
+    let listens = s.listen.iter().map(|ip| {
+        if ip.is_unspecified() {
+            return format!("{ip} (every address)");
+        }
+        match crate::interfaces::of(here, *ip) {
+            Some(interface) => format!("{ip} ({interface})"),
+            None => format!("{ip} (not an address of this machine now)"),
+        }
+    });
+    let listens = or_none(listens.collect());
+    writeln!(out, "listens besides 127.0.0.1 on: {listens}")?;
+    if let Some(why) = s.refused(password).filter(|_| s.enabled) {
+        writeln!(out, "nobody gets in: {why}")?;
+    }
+    let own = here.iter().map(|(name, ip)| format!("{ip} ({name})"));
+    writeln!(out, "this machine's addresses: {}", or_none(own.collect()))?;
+    Ok(out)
+}
+
 pub struct File {
     path: PathBuf,
 }

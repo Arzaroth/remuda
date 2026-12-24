@@ -1031,6 +1031,139 @@ fn open_finds_the_page_a_running_serve_shows() {
     );
 }
 
+fn typed(home: &Home, args: &[&str], input: &str) -> Output {
+    use std::io::Write;
+    let mut child = home
+        .command(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn remote_access_is_set_up_from_the_command_line_and_outlives_a_restart() {
+    use std::io::{Read, Write};
+    const PASSWORD: &str = "correct horse battery";
+    const NAME: &str = "ranch.tail1.ts.net";
+    let home = Home::new();
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    assert!(home.ok(&["remote"]).starts_with("remote access is off"));
+    let on = ["remote", "on", "--loopback-only", "--name", NAME];
+    assert!(home.fails(&on).contains("set a password"));
+    let short = typed(&home, &["remote", "password"], "short\n");
+    assert!(!short.status.success());
+    let set = typed(&home, &["remote", "password"], &format!("{PASSWORD}\n"));
+    assert!(set.status.success(), "{set:?}");
+    let shown = home.ok(&on);
+    for part in ["is on", "password: set", NAME, "besides 127.0.0.1 on: none"] {
+        assert!(shown.contains(part), "{part} is not in {shown}");
+    }
+    let away = home.ok(&["remote", "on", "--listen", "192.0.2.1"]);
+    assert!(away.contains("192.0.2.1 (not an address"), "{away}");
+    assert!(away.contains(NAME), "{away}");
+
+    let port = {
+        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        free.local_addr().unwrap().port()
+    };
+    let log = home.path("serve.log");
+    let serve = || {
+        let file = || {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log)
+                .unwrap()
+        };
+        let child = home
+            .command(&["serve", "--no-browser", "--port", &port.to_string()])
+            .stdout(file())
+            .stderr(file())
+            .spawn()
+            .unwrap();
+        let serving = Serving(child);
+        for _ in 0..200 {
+            if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                return serving;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("serve never listened");
+    };
+    let ask = |method: &str, path: &str, cookie: &str, body: &str| {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            s,
+            "{method} {path} HTTP/1.1\r\nHost: {NAME}\r\nOrigin: https://{NAME}\r\nX-Forwarded-For: 100.64.0.5\r\nX-Forwarded-Proto: https\r\nCookie: {cookie}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        s.read_to_string(&mut answer).unwrap();
+        answer
+    };
+
+    let first = serve();
+    assert!(ask("GET", "/api/state", "", "").starts_with("HTTP/1.1 401"));
+    let guess = "a wrong password";
+    let wrong = json!({ "password": guess }).to_string();
+    for _ in 0..5 {
+        assert!(ask("POST", "/sign-in", "", &wrong).starts_with("HTTP/1.1 401"));
+    }
+    assert!(ask("POST", "/sign-in", "", &wrong).starts_with("HTTP/1.1 429"));
+    drop(first);
+
+    let second = serve();
+    let right = json!({ "password": PASSWORD }).to_string();
+    let signed = ask("POST", "/sign-in", "", &right);
+    let cookie = signed
+        .lines()
+        .find_map(|l| l.strip_prefix("Set-Cookie: "))
+        .and_then(|c| c.split(';').next())
+        .unwrap_or_else(|| panic!("{signed}"));
+    drop(second);
+
+    let _third = serve();
+    assert!(ask("GET", "/api/state", cookie, "").starts_with("HTTP/1.1 200"));
+    let kept = read(&home.path(".local/share/remuda/credentials/.remote-auth.json"));
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        logged.contains("wrong passwords from 100.64.0.5"),
+        "{logged}"
+    );
+    let sealed = home.path("sealed.age");
+    let pass = home.path("pass");
+    std::fs::write(&pass, "seals the file\n").unwrap();
+    let exported = home.ok(&[
+        "export",
+        sealed.to_str().unwrap(),
+        "--passphrase-file",
+        pass.to_str().unwrap(),
+    ]);
+    for secret in [
+        PASSWORD,
+        "a wrong password",
+        cookie.split_once('=').unwrap().1,
+        kept["password"].as_str().unwrap(),
+        kept["sessions"][0]["hash"].as_str().unwrap(),
+    ] {
+        assert!(!logged.contains(secret), "{logged}");
+        assert!(!exported.contains(secret), "{exported}");
+    }
+
+    home.ok(&["remote", "off"]);
+    assert!(ask("GET", "/api/state", cookie, "").starts_with("HTTP/1.1 403"));
+    home.ok(&["remote", "on"]);
+    assert!(ask("GET", "/api/state", cookie, "").starts_with("HTTP/1.1 401"));
+}
+
 #[test]
 fn a_serve_run_by_systemd_leaves_out_the_clis_whose_directory_moved_and_prints_no_token() {
     let home = Home::new();

@@ -1,5 +1,5 @@
 [Unit]
-Description=Serve remuda's page on 127.0.0.1
+Description=Serve remuda's page
 StartLimitIntervalSec=10min
 StartLimitBurst=5
 

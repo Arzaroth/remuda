@@ -55,6 +55,35 @@ pub fn passphrase(file: Option<&Path>, confirm: bool) -> Result<String> {
     Ok(first)
 }
 
+/// A new password: typed twice at the terminal with echo off, or the first
+/// line of a stdin that is not one.
+pub fn new_password() -> Result<String> {
+    use std::io::IsTerminal;
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        return first_line(&mut stdin.lock());
+    }
+    let first = read_hidden("New password: ")?;
+    if read_hidden("Again: ")? != first {
+        bail!("the two passwords differ");
+    }
+    Ok(first)
+}
+
+fn first_line(input: &mut dyn std::io::BufRead) -> Result<String> {
+    use std::io::BufRead;
+    let mut line = String::new();
+    input
+        .take(4096)
+        .read_line(&mut line)
+        .context("could not read the password")?;
+    let line = line.trim_end_matches(['\r', '\n']);
+    if line.is_empty() {
+        bail!("no password on the first line of the input");
+    }
+    Ok(line.to_owned())
+}
+
 fn read_hidden(prompt: &str) -> Result<String> {
     use std::io::BufRead;
     use std::os::fd::AsRawFd;
@@ -172,6 +201,14 @@ mod tests {
         assert_eq!(passphrase(Some(&file), true).unwrap(), "two words");
         std::fs::write(&file, "\n").unwrap();
         assert!(passphrase(Some(&file), false).is_err());
+    }
+
+    #[test]
+    fn a_password_is_the_first_line_of_the_input() {
+        let read = |s: &str| first_line(&mut std::io::Cursor::new(s.to_owned()));
+        assert_eq!(read(" two words \r\nmore\n").unwrap(), " two words ");
+        assert!(read("\nlater\n").is_err());
+        assert!(read("").is_err());
     }
 
     fn echoes(fd: libc::c_int) -> bool {
