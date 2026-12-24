@@ -12,7 +12,7 @@
 
 **Why** Pricing tokens in remuda would mean a second copy of TokenGauge's table, its archive of past prices and its long-context tiers, and the two would disagree, as the page and the panel once did over a window drawn in the wrong slot. remuda runs the binary rather than reading TokenGauge's store because the store holds tokens and the prices are TokenGauge's to apply.
 
-**Where** `src/usage.rs#spend` `src/usage.rs#proxied` `src/serve.rs#App.spend` `crates/remuda-proxy/src/journal.rs#Trace` `web/src/spend.ts` `web/src/requests.ts` `web/src/components/Usage.tsx` `web/src/components/Charts.tsx` `web/src/scale.ts` `web/src/value.ts#rate` `web/src/value.ts#arrange` `web/src/components/Value.tsx#Value`
+**Where** `src/usage.rs#spend` `src/usage.rs#proxied` `src/serve.rs#App.spend` `crates/remuda-proxy/src/journal.rs#Trace` `web/src/spend.ts` `web/src/requests.ts` `web/src/components/Usage.tsx` `web/src/components/Chips.tsx` `web/src/components/Charts.tsx` `web/src/scale.ts` `web/src/value.ts#rate` `web/src/value.ts#arrange` `web/src/components/Value.tsx#Value`
 
 **Tests** `src/serve.rs#the_spend_is_tokengauge_s_export_with_the_logins_it_names` `src/serve.rs#without_a_tokengauge_that_exports_the_spend_says_why` `crates/remuda-proxy/src/journal.rs#how_a_request_ended` `web/src/spend.test.ts` `web/src/requests.test.ts` `web/src/scale.test.ts` `web/src/value.test.ts`
 

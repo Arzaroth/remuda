@@ -32,6 +32,7 @@ import {
   type RequestRow,
   type RequestsAnswer,
 } from '../requests';
+import { Chips } from './Chips';
 import { Legend, LineChart, SplitBar, StackedBars, type Series } from './Charts';
 import { ProviderIcon } from './ProviderIcon';
 import { Value } from './Value';
@@ -66,25 +67,6 @@ function palette(models: string[]): (model: string) => string {
 
 function typeParts(s: Split, shown: (v: number) => string) {
   return TYPES.map(([k, label, color]) => ({ label, color, value: s[k], shown: shown(s[k]) }));
-}
-
-export function Chips<T extends string | number | null>(props: {
-  label: string;
-  value: T;
-  options: readonly (readonly [T, string])[];
-  onPick: (v: T) => void;
-}) {
-  return (
-    <div class="chips" role="group" aria-label={props.label}>
-      <For each={props.options}>
-        {([v, text]) => (
-          <button type="button" class="chip" aria-pressed={props.value === v} onClick={() => props.onPick(v)}>
-            {text}
-          </button>
-        )}
-      </For>
-    </div>
-  );
 }
 
 function Stat(props: { label: string; value: string; note?: string }) {

@@ -7,7 +7,7 @@ import { go } from '../route';
 import { burn, capacity, hourAfter, knownFrom, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
-import { Chips } from './Usage';
+import { Chips } from './Chips';
 import { ProviderIcon } from './ProviderIcon';
 
 type View = 'remaining' | 'drain';
