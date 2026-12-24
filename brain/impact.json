@@ -19,7 +19,9 @@
   ],
   "brain/architecture/web.md": [
     "web/src/api.ts",
-    "src/value.rs"
+    "src/value.rs",
+    "src/serve/remote.rs",
+    "src/remote/*.rs"
   ],
   "brain/architecture/distribution.md": [
     "src/project.rs"

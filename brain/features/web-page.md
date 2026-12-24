@@ -2,7 +2,7 @@
 
 `remuda serve` opens a page with a sidebar of places and one page for each,
 picked by the address's hash (`#/`, `#/cli/<id>`, `#/cli/<id>/automation`,
-`#/usage`, `#/usage/requests`, `#/quota`, `#/quota/<id>`, `#/routing`, `#/proxy`, `#/status`; `hash.ts`), so the
+`#/usage`, `#/usage/requests`, `#/quota`, `#/quota/<id>`, `#/routing`, `#/proxy`, `#/remote`, `#/status`; `hash.ts`), so the
 browser's back button and a
 bookmark work. The token, which also travels in the hash, is read only from
 a hash that does not start with `#/`.
@@ -11,7 +11,7 @@ The sidebar lists, top to bottom: Overview; one link per CLI in use, with
 its icon, the login in use (or "signed out"), the share used of that login's
 own window closest to full (a model's own limit only when it has no other)
 over a small meter, the figure its card shows, and an "auto" tag when auto mode is on; Usage; Quota; [Routing](routing.md); the
-API proxy, with an on/off dot; Status, with a dot that turns amber when a
+API proxy, with an on/off dot; [Remote access](#remote-access), with one too; Status, with a dot that turns amber when a
 vital is a warning and red when one is bad (`healthTone`,
 [doctor.md](doctor.md)); Versions, with a blue dot while remuda or TokenGauge
 has a newer release (`updates.ts`: the sidebar asks `/api/versions` when the
@@ -551,8 +551,30 @@ changed and offers to load it, dropping them, since saving over it is
 refused.
 
 
+## Remote access
+
+The view turns the page's answers to other machines on or off
+([how it works](../architecture/web.md#remote-access)). The switch
+stays disabled until a password and a host name are set. It shows the addresses to open, each with a copy
+button; for each address it listens on, what is wrong (not up yet, taken by
+another program, closed by a firewall, with the command that opens it); the
+password form and how many browsers are signed in; the host names; and the
+machine's addresses to tick, `0.0.0.0` last. It says there that plain http
+outside Tailscale carries the password in clear. A change that would cut off
+the browser making it asks for a second click (`remote.ts` `cutsOff`).
+
+Opened from another machine, the page first shows a password form. The sidebar then has Sign out,
+and Add a login says the sign-in ends with a code, for Claude and Codex, since
+the browser is not on remuda's machine.
+
+`remuda remote` prints the same settings. `remuda remote password` sets the
+password, `remuda remote on --listen ADDRESS --name HOST` turns it on (both
+repeatable, `--loopback-only` for a front end alone), and `remuda remote off` ends it.
+
 ## Sources
 
+- [web/src/components/Remote.tsx](../../web/src/components/Remote.tsx), [web/src/remote.ts](../../web/src/remote.ts),
+  [web/src/components/SignIn.tsx](../../web/src/components/SignIn.tsx)
 - [web/src/](../../web/src/), built by [build.rs](../../build.rs);
   the settings in [AutoMode.tsx](../../web/src/components/AutoMode.tsx) and
   [config.ts](../../web/src/config.ts)

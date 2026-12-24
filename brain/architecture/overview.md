@@ -29,6 +29,8 @@ running.
 | `securestorage.rs`, `keychain.rs` | Where Claude Code's login lives: its file, or the macOS login Keychain through `security` |
 | `store.rs` | The credential store: entries, sidecars, rename, remove, the lock |
 | `serve.rs` | The local page and its JSON API; the page is built from `web/` by `build.rs` |
+| `serve/remote.rs`, `remote/` | Remote access to the page: who is let in, the password and sessions, the listeners beyond loopback, its settings |
+| `interfaces.rs` | The machine's own addresses and their interfaces |
 | `served.rs` | The files a running page announces itself in, and finding it again for `open` |
 | `units.rs` | The systemd units the binary carries, rewriting installed ones after an update, and whether one is enabled; `Manager` for systemd or launchd |
 | `launchd.rs` | The LaunchAgents on macOS: their plists, `launchctl`, and installing them |

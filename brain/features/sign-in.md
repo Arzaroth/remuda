@@ -113,6 +113,11 @@ login of the same account keeps its label, and its creds go through
 `Provider::synced`, so an OpenRouter key signed in again with no management
 key keeps the stored one.
 
+From the page opened on another machine every CLI can be added: Claude ends
+with a pasted code and Codex with a device code whatever `[login] paste` says,
+since a callback would go to the browser's own machine, and the rest never
+called back. remuda opens no browser for it, the link is opened by hand there.
+
 The page offers the same flow in two calls; see [web-page.md](web-page.md).
 
 ## Sources

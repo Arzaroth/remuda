@@ -79,7 +79,8 @@ answer is neither yes nor no. A port opened by a firewalld service counts as clo
 by hand.
 
 `/api/state` runs under the store's lock, so it never asks: `App::firewall`
-answers the last verdict for the port and, once that is 10 s old, starts
+answers the last verdict for the port and the address asked about (none for the
+proxy; the page's [remote access](web.md#remote-access) asks for its own) and, once that is 10 s old, starts
 `App::ask_firewall` on its own thread (one at a time). A verdict that changes
 moves an entry of `App::fingerprint`, so `/api/events` tells the page to load
 again. It asks only while the proxy is on with `lan`. The places are

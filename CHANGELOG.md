@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- The page can be opened from another machine with a password. Set one with
+  `remuda remote password` or on the page's new Remote access view, name the
+  hosts it answers to and pick the addresses it listens on, such as Tailscale's
+  alone, or leave it on loopback behind `tailscale serve`. A browser stays signed in
+  across restarts until it signs out or the password changes. It is off by
+  default, and the local page works as before.
+- Accounts can be added from another machine: Claude gives a code to paste back,
+  and Codex shows one to type.
+- `remuda doctor` checks remote access once it is on.
+
 ### Fixed
 
 - The proxy's `/v1/models` lists the Grok models xAI serves now: `grok-4.7`,

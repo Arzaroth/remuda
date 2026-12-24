@@ -13,6 +13,7 @@
 | Auto mode | [auto-mode.md](auto-mode.md) | `auto`, `serve`, `config.toml` |
 | Keep-warm | [keep-warm.md](keep-warm.md) | `serve`, `auto`, `[warm]` in `config.toml` |
 | The local page | [web-page.md](web-page.md) | `serve`, `open`, the service |
+| The page from other machines | [web-page.md](web-page.md#remote-access) | `remote`, the page's Remote access view |
 | The proxy | [proxy.md](proxy.md) | `serve`, the page's API proxy card |
 | The log | [log.md](log.md) | `log`, the page's Log |
 | The doctor | [doctor.md](doctor.md) | `doctor`, the page's Status |

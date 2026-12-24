@@ -147,6 +147,7 @@ take `-p <cli>`: `claude` (the default), `codex`, `copilot`, `cursor`,
 | `remuda doctor [--json]` | Check what remuda relies on (the service, the refresh timer, TokenGauge, the logins, the CLIs' versions) and say how to fix what is wrong |
 | `remuda serve [--port N] [--no-browser]` | Do all of the above from a page in the browser, and run auto mode |
 | `remuda open [--no-browser] [--add]` | Open the page a running `serve` shows; `--add` opens it on the add-account sheet |
+| `remuda remote [password\|on\|off]` | Show or change whether the page answers other machines, [with a password](#from-another-machine) |
 | `remuda help skill` | Print a SKILL.md that tells Claude Code sessions how to live with remuda, with the artifact hook's settings |
 | `remuda completions <shell>` | Print a completion script |
 | `remuda --update` | Replace the binary with the latest release |
@@ -355,11 +356,56 @@ the weeks: models used in different weeks then do not compare.
 
 The URL it prints carries an access token in its fragment. Every request must
 send that token back and name this listener in its `Host` and `Origin`, so
-another site open in the same browser cannot drive it.
+another site open in the same browser cannot drive it. With
+[remote access](#from-another-machine) on, the names you list are answered too,
+to a browser signed in with the password.
 
 `remuda open` opens the page a running `serve` shows, without the printed
 URL. Installed with `--serve`, `remuda-serve.service` keeps one running (or
 `open` starts it), and the token never reaches its journal.
+
+### From another machine
+
+The page answers only its own machine until you turn remote access on. Whoever
+has the password can add, switch and delete logins and make proxy keys: treat
+it as full control. On a server on Tailscale:
+
+```sh
+remuda remote password        # asks for it, or reads the first line of stdin
+remuda remote on --listen "$(tailscale ip -4)" --name box --name box.tail1234.ts.net
+```
+
+Then open `http://box:7429` from any machine of the tailnet and type the
+password. The browser stays signed in, over restarts too, until you sign out,
+change the password or stay away for 90 days. A running `serve` picks the settings up within
+seconds, and one started before Tailscale is up listens as soon as the address
+appears. The page's Remote access view has the same settings, says whether the
+firewall lets others in, and gives the command that opens the port.
+
+For https, let Tailscale carry it to loopback. `--loopback-only` drops the
+direct http address:
+
+```sh
+remuda remote on --loopback-only --name box.tail1234.ts.net
+tailscale serve --bg 7429     # https://box.tail1234.ts.net
+```
+
+- Over plain http outside Tailscale (or another VPN), the password, the
+  session and the page cross the network unencrypted. Put https in front there.
+- Do not publish it with `tailscale funnel`: a password alone is thin cover for
+  a page on the open internet.
+- Only the names given are answered, with no port or the page's own. Another
+  reverse proxy has to run on the same machine, pass the `Host` through and set
+  `X-Forwarded-Proto` and `X-Forwarded-For`.
+- Wrong passwords make the address they come from wait longer and longer.
+  `remuda open` on the machine itself is never slowed down.
+- Browsers send cookies to every port of a host. Over http, give the page a name no
+  untrusted web server shares.
+
+Every CLI's account can be added from there. Claude shows a code to paste back
+and Codex one to type, the rest work as they do locally. `remuda remote` shows
+the settings, `remuda remote password` replaces a forgotten password and signs
+every browser out, and `remuda remote off` ends it.
 
 ## Auto mode
 

@@ -1,6 +1,7 @@
 # The local page
 
-`remuda serve [--port 7429] [--no-browser]` binds `127.0.0.1` only,
+`remuda serve [--port 7429] [--no-browser]` binds `127.0.0.1`, and other
+addresses only for [remote access](#remote-access), which is off by default. It
 prints `http://127.0.0.1:<port>/#<token>`, and opens it. The token is 32 random
 bytes, base64url. The browser is not given the URL as an argument (every local
 user can read a command line): remuda writes a redirect page to
@@ -77,12 +78,80 @@ whether it was taken or not, so any other restart draws a new token.
 ## Guards (`App::handle`)
 
 1. `Host` must be `127.0.0.1:<port>` or `localhost:<port>`: defeats DNS
-   rebinding.
+   rebinding. With remote access on, a configured name passes too.
 2. An `Origin`, when sent, must be that same listener: defeats a cross-site
    `fetch` from another tab.
-3. Every `/api/` call needs the token. `GET /` and `GET /favicon.svg` (the
+3. Every `/api/` call needs the token, or a session when it came for a
+   configured name. `GET /` and `GET /favicon.svg` (the
    icon, `assets/remuda.svg`, compiled in) are served without it; neither holds
    data.
+
+## Remote access
+
+Other machines reach the page once `<store>/.remote.json` (`{enabled, listen,
+names}`) says so and a password is set ([decision](../decisions/DEC-20261224-386e1b-remote-page-behind-a-password.md)).
+`App::remote_on` needs all of `enabled`, a password and one name; short of
+that every request is judged by the three guards above and nothing else
+listens. The page's Remote access view and `remuda remote` both write it.
+
+**Listening** (`remote/doors.rs`). `App::keep_remote` runs every 5 s on its own
+thread and opens a listener, on the page's port, for each address in `listen`
+that the machine has (`interfaces::here`). One it does not have yet, as
+Tailscale's at boot, or that another program holds, is tried again on the
+next round, while loopback is served all along; the journal gets one line when
+the reason changes. `0.0.0.0` and `::` stand for each address the
+machine has, so `127.0.0.1` keeps its own listener. Loopback and link-local
+addresses are refused as `listen`. Remote connections have their own 32
+slots and 8 event streams, so they never take the local page's.
+
+**Which rules apply** (`App::admit`). A request carries the door it came in by:
+
+| | Loopback listener | Remote listener |
+| --- | --- | --- |
+| `Host` is this listener's own | the local page, by token | 403 |
+| `Host` is a configured name, with no port or the page's | a front end (`tailscale serve`), by session | by session |
+| Any other `Host` | 403 | 403 |
+| `X-Forwarded-For`, `X-Forwarded-Proto` | read | ignored |
+
+`Origin` must be `http://` or `https://` followed by exactly the `Host` sent.
+A write authorised by the cookie must carry one. Tailscale's identity headers
+are never read. A name is a host name or an address, never a wildcard,
+`localhost` or a loopback address (`remote::host_name`).
+
+**Password and sessions** (`remote/auth.rs`). `<store>/.remote-auth.json`
+(0600, written under `.remote-auth.lock`) holds the password's argon2id hash
+and, for each session, the SHA-256 of a random 256-bit secret and when it was last
+renewed. The secret itself is only in the browser's cookie: `HttpOnly`,
+`SameSite=Strict`, named `remuda-<port>` over http and `__Host-remuda-<port>`
+with `Secure` over https. A session lasts 90 days from its last renewal, which `GET /api/token`
+makes at most once a day; past 64 the oldest goes. Being on disk, it outlives a
+restart. Neither file is exported.
+
+The first password comes from the page opened locally or from `remuda
+remote password`, which reads it from the terminal without echo or from the
+first line of stdin; a signed-in browser changing it gives the current one.
+Signing out ends every session the browser sent, since one signed in over
+http and https sends both cookies to the https page. A new password ends every session but that of the browser that set it, and the
+command ends them all. Turning remote access off ends them too and keeps the
+password. An open event stream asks again on each 2 s round, so it closes with
+its session.
+
+**Wrong passwords**. After five from one address (one /64 for IPv6) the next
+try waits 5 s, doubling to 15 minutes, answered 429 with `Retry-After` and
+without looking at the password. After 50 from everywhere each waits up to
+30 s. Guesses against the local page's own form are counted apart, so
+neither limit reaches whoever holds the token. Counts are in memory. One
+password is hashed at a time.
+
+**On the page.** A 401 with `signIn: true` draws the sign-in form in place of
+the page. Over plain http from another machine a browser offers neither the clipboard
+API nor Web Locks: `copy.ts` falls back to a selection, and `lead.ts` elects
+the tab that follows the event stream over a BroadcastChannel.
+
+The firewall verdict is the proxy's check ([proxy.md](proxy.md#reaching-it-from-other-machines-modrs-firewallrs))
+asked for the page's port and the interface that holds the address.
+On Tailscale's interface ufw's closed verdict is given as unknown, since
+Tailscale adds its own accept rule ahead of ufw's.
 
 ## The listener (`http.rs`)
 
@@ -124,12 +193,18 @@ What the limits do not stop: another local user holding the free connections
 (32, less one per browser following the page), re-opened every 5 s, keeps the
 page answering 503. That is a nuisance with no
 access to anything, and it ends when they stop.
+Someone who reaches a front end on this machine shares those 32 with the
+local page and can do the same; one who reaches a remote listener cannot.
 
 ## API
 
 | Route | Does |
 | --- | --- |
 | `GET /api/token` | `{}`: a new tab checks a token another tab offered |
+| `POST /sign-in` `{password}` | For a configured name only: sets the session cookie; 401 for a wrong password, 429 with `Retry-After` when told to wait |
+| `POST /api/session/end` | Sign this browser out |
+| `POST /api/remote` `{enabled?, listen?, names?}` | Save remote access, and open or close its listeners to match; refused without a password or a name |
+| `POST /api/remote/password` `{current?, password}` | Set or change the password; `current` is needed once there is one |
 | `GET /api/state` | Same JSON as `ls --json`, plus `providers`, `health`, `usage` and `auto` (each CLI's last auto mode round, `{enabled: false}` for one it is off for, or `error` for a config it cannot read) |
 | `GET /api/events` | A server-sent event stream: `data: changed` when the page should reload the state |
 | `GET /api/log` | `{events}`: the log's latest 500 events, oldest first ([../features/log.md](../features/log.md)) |
@@ -207,6 +282,13 @@ or why `.proxy.json` could not be read),
 `routes` (per provider the proxy can spend: `provider`, `models`, `formats`).
 `.proxy.json` sits at the store's root, so `App::fingerprint` follows it
 already.
+
+`remote` is remote access: `enabled`, `on` (in force), `error`, `password`
+(whether one is set), `shortest`, `port`, `listen`, `names`, `urls` (`url`,
+`front` for one that needs a front end), `addresses` (`interface`, `address`)
+to pick from, `doors` (`address`, `interface`, `error`, `firewall`),
+`sessions` (how many), `here` (this request came from another machine) and `session` (it
+rests on a cookie).
 
 `health` is `vitals`, the checks `remuda doctor` makes
 ([features/doctor.md](../features/doctor.md)), then `tokengauge` (whether the
@@ -325,6 +407,8 @@ the focus.
 ## Sources
 
 - [src/serve.rs](../../src/serve.rs)
+- [src/serve/remote.rs](../../src/serve/remote.rs), [its tests](../../src/serve/remote/tests.rs)
+- [src/remote/](../../src/remote/), [src/interfaces.rs](../../src/interfaces.rs)
 - [src/served.rs](../../src/served.rs)
 - [src/versions.rs](../../src/versions.rs)
 - [src/http.rs](../../src/http.rs)
