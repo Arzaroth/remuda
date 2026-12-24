@@ -34,7 +34,8 @@ pub struct Change {
 }
 
 /// Saves a change once it is known to make sense. Turning remote access off
-/// signs every browser out.
+/// signs every browser out, and turning it on does too, for the sessions an
+/// interrupted turning off left behind.
 pub fn change(store: &Path, change: Change) -> Result<Settings> {
     let (file, auth) = (File::at(store), auth::File::at(store));
     let now = file.read()?;
@@ -48,6 +49,9 @@ pub fn change(store: &Path, change: Change) -> Result<Settings> {
         && let Some(why) = settings.refused(auth.has_password()?)
     {
         bail!("{why}");
+    }
+    if settings.enabled && !now.enabled {
+        auth.end_sessions()?;
     }
     file.write(&settings)?;
     if !settings.enabled {
@@ -305,6 +309,42 @@ mod tests {
         assert_eq!(host_name(" Ranch ").unwrap(), "ranch");
         assert_eq!(host_name("FD7A::1").unwrap(), "[fd7a::1]");
         assert_eq!(host_name("192.168.1.9").unwrap(), "192.168.1.9");
+    }
+
+    #[test]
+    fn a_session_left_by_an_interrupted_turning_off_does_not_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path();
+        let auth = auth::File::at(store);
+        auth.set_password("correct horse battery").unwrap();
+        let turn = |enabled, names: Option<&str>| {
+            change(
+                store,
+                Change {
+                    enabled,
+                    names: names.map(|n| vec![n.to_owned()]),
+                    ..Change::default()
+                },
+            )
+            .unwrap()
+        };
+        let on = turn(Some(true), Some("ranch"));
+        let verified = auth.verify("correct horse battery").unwrap().unwrap();
+        auth.open_session(&verified, || true).unwrap();
+
+        turn(None, Some("ranch.tail1.ts.net"));
+        turn(Some(true), None);
+        assert_eq!(auth.sessions(), 1);
+
+        File::at(store)
+            .write(&Settings {
+                enabled: false,
+                ..on
+            })
+            .unwrap();
+        assert_eq!(auth.sessions(), 1);
+        turn(Some(true), None);
+        assert_eq!(auth.sessions(), 0);
     }
 
     #[test]

@@ -134,7 +134,7 @@ first line of stdin; a signed-in browser changing it gives the current one.
 Signing out ends every session the browser sent, since one signed in over
 http and https sends both cookies to the https page. A new password ends every session but that of the browser that set it, and the
 command ends them all. Turning remote access off ends them too and keeps the
-password. A request can wait long after its check, on the store's lock or on
+password; turning it on again ends any that an interrupted turning off left. A request can wait long after its check, on the store's lock or on
 a sign-in at the provider, so its session is checked again before it changes
 anything, and a password or a sign-in that rests on a password replaced
 meanwhile is refused. An open event stream asks again on each 2 s round, so it closes with
