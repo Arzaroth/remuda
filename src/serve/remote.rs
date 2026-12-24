@@ -9,10 +9,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use super::{App, Door, Request, Response};
-use crate::interfaces;
-use crate::proxy::settings::same;
 use crate::remote::auth::{self, SESSION_FOR, SHORTEST, Source, Verified};
 use crate::remote::{Change, File, Settings, change, port_of};
+use crate::{interfaces, pkce};
 
 /// How often a listener that is not up is tried again, and a change made by
 /// `remuda remote` is picked up.
@@ -115,7 +114,7 @@ impl App {
         }
         let token = req
             .token
-            .is_some_and(|t| same(t.as_bytes(), self.token.as_bytes()));
+            .is_some_and(|t| pkce::challenge(t) == pkce::challenge(&self.token));
         let who = if token {
             Who::Token
         } else if !local && let Some(signed) = self.sessions_sent(req).into_iter().next() {
