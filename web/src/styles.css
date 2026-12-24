@@ -751,9 +751,10 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .remote .addresses label { display: flex; align-items: center; gap: 10px; }
 .remote .addresses input { height: auto; }
 .remote > .inline { margin-top: 24px; }
+.side-foot .sign-out { grid-column: 1 / -1; }
 .copying { position: fixed; opacity: 0; }
 @media (max-width: 720px) {
   .remote .field:not(.env) { flex-wrap: wrap; }
-  .remote .field code { flex-basis: calc(100% - 60px); }
+  .remote .field code { flex-basis: calc(100% - 60px); white-space: normal; overflow-wrap: anywhere; }
   .remote .field .hint { order: 1; flex-basis: 100%; padding-bottom: 6px; }
 }

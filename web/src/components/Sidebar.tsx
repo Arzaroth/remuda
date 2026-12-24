@@ -210,7 +210,7 @@ export function Sidebar(props: { onAdd: () => void }) {
             Refresh tokens
           </button>
           <Show when={s().remote.session}>
-            <button class="btn wide" onClick={signOut}>
+            <button class="btn wide sign-out" onClick={signOut}>
               Sign out
             </button>
           </Show>
