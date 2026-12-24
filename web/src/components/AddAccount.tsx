@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { api } from '../api';
 import { createConfirm } from '../confirm';
+import { copyText } from '../copy';
 import { load, store, toast } from '../state';
 import { closeSheet } from '../sheet';
 import { answers, heading, opening, seeded, type Field } from '../signin';
@@ -20,6 +21,10 @@ type Login = {
   name: string;
 };
 type Window = 'private' | 'profile' | 'normal';
+const ends: Record<string, string> = {
+  claude: 'with a code to paste back here',
+  codex: 'with a device code to type in',
+};
 const anywhere: Record<string, string> = {
   claude: 'Paste the code instead',
   codex: 'Type a device code instead',
@@ -30,6 +35,7 @@ type Settings = {
   window: Window;
   paste: boolean;
   opensIn: string | null;
+  remote: boolean;
 };
 const windows: [Window, string][] = [
   ['private', 'Private window'],
@@ -122,7 +128,9 @@ export function AddAccount(props: { provider?: string; again?: string }) {
     let begun: Login;
     try {
       if (openLogin) await api('/api/login/cancel', { id: openLogin }).catch(() => {});
-      begun = { ...(await api('/api/login', { provider: p, name: n, force, paste: settings()?.paste })), name: n };
+      // Its callback would reach the machine remuda runs on, not this browser.
+      const paste = settings()?.remote || settings()?.paste;
+      begun = { ...(await api('/api/login', { provider: p, name: n, force, paste })), name: n };
     } catch (e) {
       return toast((e as Error).message, true);
     } finally {
@@ -155,7 +163,7 @@ export function AddAccount(props: { provider?: string; again?: string }) {
   };
 
   const copy = (url: string) =>
-    navigator.clipboard.writeText(url).then(
+    copyText(url).then(
       () => toast('Sign-in link copied'),
       () => toast('Could not copy the link', true),
     );
@@ -232,7 +240,10 @@ export function AddAccount(props: { provider?: string; again?: string }) {
           </select>
         </div>
       </Show>
-      <Show when={settings() && anywhere[provider()]}>
+      <Show when={settings()?.remote && ends[provider()]}>
+        {(how) => <div class="opens-in aside">You opened this page from another machine, so this sign-in ends {how()}.</div>}
+      </Show>
+      <Show when={settings() && !settings()!.remote && anywhere[provider()]}>
         <label class="opens-in">
           <input
             type="checkbox"
@@ -250,6 +261,9 @@ export function AddAccount(props: { provider?: string; again?: string }) {
                 Sign in with the account to store as <b>{l().name}</b>,{' '}
                 {l().localOnly ? `in a browser on ${remudas(l())}, since it calls back there` : 'in any browser'}:
               </div>
+              <Show when={settings()?.remote && l().localOnly}>
+                <div class="aside">This sign-in cannot be finished from here: it calls back to that machine.</div>
+              </Show>
               <a class="signin-link" href={l().url} target="_blank" rel="noopener">
                 {l().url}
               </a>
@@ -272,8 +286,8 @@ export function AddAccount(props: { provider?: string; again?: string }) {
               </div>
               <Show when={opening(l().opensIn, settings()?.window).by === 'hand'}>
                 <div class="aside">
-                  remuda cannot open a window where it runs: open the link in a private window, so this
-                  browser's own session stays as it is.
+                  {settings()?.remote ? 'Open' : 'remuda cannot open a window where it runs: open'} the link in a private
+                  window, so this browser's own session stays as it is.
                 </div>
               </Show>
               <Show

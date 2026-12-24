@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js';
 import { tokenIn } from './hash';
 import { frames, isChange } from './sse';
 import { ask, share } from './token';
@@ -26,11 +27,31 @@ const works = (t: string) =>
     () => false,
   );
 const channel = new BroadcastChannel('remuda-token');
-const ready = (token ? Promise.resolve() : ask(channel, 1000, works).then((t) => (token = t))).then(() => {
+// A session's cookie needs no token, and the browser sends it by itself.
+const found = async () => ((await works('')) ? '' : ask(channel, 1000, works));
+const ready = (token ? Promise.resolve() : found().then((t) => (token = t))).then(() => {
   if (!token) return;
   keep(token);
   share(channel, token);
 });
+
+const [signInAsked, setSignInAsked] = createSignal(false);
+export { signInAsked };
+
+export async function signIn(password: string) {
+  const r = await fetch('/sign-in', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+}
+
+export async function signOut() {
+  await api('/api/session/end', {}).catch(() => {});
+  location.reload();
+}
 
 export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   await ready;
@@ -42,18 +63,23 @@ export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   }
   const r = await fetch(path, init);
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && data.signIn) setSignInAsked(true);
   if (!r.ok) throw new Error(data.error || r.statusText);
   return data;
 }
 
-export async function follow(changed: () => void) {
+export async function follow(changed: () => void, stop?: AbortSignal) {
   await ready;
   let wait = 1000;
   let again = false;
-  for (;;) {
+  while (!stop?.aborted) {
     try {
-      const r = await fetch('/api/events', { headers: { 'X-Remuda-Token': token } });
-      if (r.status === 401) return;
+      const r = await fetch('/api/events', { headers: { 'X-Remuda-Token': token }, signal: stop });
+      if (r.status === 401) {
+        // The session ended: every tab reloads the state and asks to sign in.
+        if ((await r.json().catch(() => ({}))).signIn) changed();
+        return;
+      }
       if (r.ok && r.body) {
         wait = 1000;
         if (again) changed();

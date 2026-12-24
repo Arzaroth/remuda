@@ -739,3 +739,21 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   .routing .routing-preview { position: static; }
   .routing > .segmented button { font-size: 13px; padding: 0 4px; }
 }
+
+/* Remote access */
+.sign-in { max-width: 380px; margin: 14vh auto 0; padding: 28px; display: grid; gap: 14px; justify-items: start; }
+.sign-in form { display: flex; gap: 8px; width: 100%; }
+.sign-in form input { flex: 1; }
+.sign-in .wrong { margin: 0; color: var(--bad); }
+.sign-in .aside { margin: 0; font-size: 12.5px; }
+.remote .field + .field { margin-top: 8px; }
+.remote .addresses { display: grid; gap: 8px; }
+.remote .addresses label { display: flex; align-items: center; gap: 10px; }
+.remote .addresses input { height: auto; }
+.remote > .inline { margin-top: 24px; }
+.copying { position: fixed; opacity: 0; }
+@media (max-width: 720px) {
+  .remote .field:not(.env) { flex-wrap: wrap; }
+  .remote .field code { flex-basis: calc(100% - 60px); }
+  .remote .field .hint { order: 1; flex-basis: 100%; padding-bottom: 6px; }
+}

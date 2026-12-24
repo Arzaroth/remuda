@@ -2,6 +2,7 @@ import { render } from 'solid-js/web';
 import { follow } from './api';
 import { App } from './App';
 import { loadConfig } from './components/AutoMode';
+import { lead } from './lead';
 import { load, reload, tick } from './state';
 import './styles.css';
 
@@ -22,7 +23,7 @@ load();
 // Browsers allow a handful of connections per host across all tabs, so one
 // tab holds the stream and tells the others.
 if (navigator.locks) navigator.locks.request('remuda-events', () => follow(changed));
-else follow(changed);
+else lead(localStorage, Math.random().toString(36).slice(2), (stop) => follow(changed, stop));
 setInterval(() => {
   tick();
   reload();

@@ -142,6 +142,25 @@ export type Proxy = {
   routes: ProxyRoute[];
 };
 
+export type Door = { address: string; interface: string | null; error: string | null; firewall: Firewall | null };
+
+export type Remote = {
+  enabled: boolean;
+  on: boolean;
+  error: string | null;
+  password: boolean;
+  shortest: number;
+  port: number;
+  listen: string[];
+  names: string[];
+  urls: { url: string; front: boolean }[];
+  addresses: { interface: string; address: string }[];
+  doors: Door[];
+  sessions: number;
+  here: boolean;
+  session: boolean;
+};
+
 export type WarmStatus =
   | { state: 'pinged'; at: number; model: string; lastPing?: number }
   | { state: 'failed'; at: number; error: string; lastPing?: number }
@@ -169,4 +188,5 @@ export type State = {
   auto?: Record<string, AutoStatus | { enabled: false } | string>;
   warm?: Record<string, WarmStatus>;
   proxy: Proxy;
+  remote: Remote;
 };

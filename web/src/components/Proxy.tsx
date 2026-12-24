@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from 'solid-js';
 import { ProviderIcon } from './ProviderIcon';
 import { createConfirm } from '../confirm';
+import { copyText } from '../copy';
 import { api } from '../api';
 import { load, store, toast } from '../state';
 import { remember, remembered } from '../storage';
@@ -22,7 +23,7 @@ async function send(path: string, body: unknown): Promise<boolean> {
 }
 
 const copy = (text: string, what: string) =>
-  navigator.clipboard.writeText(text).then(
+  copyText(text).then(
     () => toast(`${what} copied`),
     () => toast(`Could not copy the ${what.toLowerCase()}`, true),
   );

@@ -7,7 +7,7 @@ import { usedTone } from '../format';
 import { healthTone } from './Health';
 import { Meter } from './Meter';
 import { ProviderIcon } from './ProviderIcon';
-import { api } from '../api';
+import { api, signOut } from '../api';
 import { noteVersions, updates, type Checked } from '../updates';
 import { SkinSwitch } from './SkinSwitch';
 import { ThemeSwitch } from './ThemeSwitch';
@@ -57,6 +57,7 @@ const PLACES: Record<Exclude<Route['page'], 'cli'>, string> = {
   quota: 'Quota',
   routing: 'Routing',
   proxy: 'API proxy',
+  remote: 'Remote access',
   log: 'Log',
   status: 'Status',
   versions: 'Versions',
@@ -158,6 +159,14 @@ export function Sidebar(props: { onAdd: () => void }) {
               <span class="sr">{s().proxy?.enabled ? 'on' : 'off'}</span>
             </a>
           </Show>
+          <a class="nav-item" href={href({ page: 'remote' })} aria-current={here({ page: 'remote' }) ? 'page' : undefined}>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 4h14v9H3zM7 17h6M10 13v4" />
+            </svg>
+            Remote access
+            <span class="nav-dot" classList={{ good: s().remote.on }} />
+            <span class="sr">{s().remote.on ? 'on' : 'off'}</span>
+          </a>
           <a class="nav-item" href={href({ page: 'log' })} aria-current={here({ page: 'log' }) ? 'page' : undefined}>
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <path d="M4 5h12M4 10h12M4 15h8" />
@@ -200,6 +209,11 @@ export function Sidebar(props: { onAdd: () => void }) {
           >
             Refresh tokens
           </button>
+          <Show when={s().remote.session}>
+            <button class="btn wide" onClick={signOut}>
+              Sign out
+            </button>
+          </Show>
           <div class="switches">
             <ThemeSwitch />
             <SkinSwitch />

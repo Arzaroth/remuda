@@ -1,4 +1,5 @@
 import { createEffect, Match, Show, Switch } from 'solid-js';
+import { signInAsked } from './api';
 import { store } from './state';
 import { go, href, route } from './route';
 import { wantsAdd } from './hash';
@@ -14,7 +15,9 @@ import { Routing } from './components/Routing';
 import { Proxy } from './components/Proxy';
 import { Quota } from './components/Quota';
 import { ProviderIcon } from './components/ProviderIcon';
+import { Remote } from './components/Remote';
 import { Sidebar } from './components/Sidebar';
+import { SignIn } from './components/SignIn';
 import { Strip, Tile } from './components/Strip';
 import { Toast } from './components/Toast';
 import { Usage } from './components/Usage';
@@ -122,7 +125,7 @@ export function App() {
     if (r.page === 'quota' && r.id && store.s && !store.s.providers.some((p) => p.id === r.id)) go({ page: 'quota', id: null });
   });
   return (
-    <>
+    <Show when={!signInAsked()} fallback={<SignIn />}>
       <div class="shell">
         <Show when={store.s}>
           <Sidebar onAdd={openAdd} />
@@ -141,6 +144,11 @@ export function App() {
                 <Match when={route().page === 'proxy' && store.s!.proxy}>
                   <div class="page">
                     <Proxy />
+                  </div>
+                </Match>
+                <Match when={route().page === 'remote'}>
+                  <div class="page">
+                    <Remote />
                   </div>
                 </Match>
                 <Match when={route().page === 'log'}>
@@ -187,6 +195,6 @@ export function App() {
         <Show when={store.s && sheet()}>{(s) => <AddAccount provider={s().provider} again={s().again} />}</Show>
       </dialog>
       <Toast />
-    </>
+    </Show>
   );
 }
