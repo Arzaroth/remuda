@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandAt, bandX, niceMax } from './scale';
+import { bandAt, bandX, niceMax, sparkline } from './scale';
 
 describe('a chart scale', () => {
   it('ends on a round number at or over the largest value', () => {
@@ -25,5 +25,27 @@ describe('a chart scale', () => {
   it('finds the bar under the pointer, and the nearest one outside the plot', () => {
     for (const i of [0, 3, 6]) expect(bandAt(bandX(i, 7, 300), 7, 300)).toBe(i);
     expect([bandAt(-40, 7, 300), bandAt(999, 7, 300)]).toEqual([0, 6]);
+  });
+});
+
+describe('a small line', () => {
+  it('starts at zero, with today apart', () => {
+    expect(sparkline([0, 10, 5], 104, 24)).toEqual({ past: 'M2.0 22.0L52.0 2.0', today: 'M52.0 2.0L102.0 12.0' });
+  });
+
+  it('leaves a gap for a day without a value, and a dot for one alone', () => {
+    expect(sparkline([4, null, 4, 4, null], 104, 24)).toEqual({ past: 'M2.0 2.0h0M52.0 2.0L77.0 2.0', today: '' });
+    expect(sparkline([4, null, 4], 104, 24).today).toBe('M102.0 2.0h0');
+  });
+
+  it('keeps a share that barely moves from looking like a swing', () => {
+    expect(sparkline([0.9, 0.91], 104, 24, 0.2).today).toBe('M2.0 3.0L102.0 2.0');
+  });
+
+  it('draws nothing out of nothing, and a flat line out of zeros', () => {
+    expect(sparkline([], 104, 24)).toEqual({ past: '', today: '' });
+    expect(sparkline([null, null], 104, 24)).toEqual({ past: '', today: '' });
+    expect(sparkline([0, 0], 104, 24).today).toBe('M2.0 22.0L102.0 22.0');
+    expect(sparkline([3], 104, 24).today).toBe('M52.0 2.0h0');
   });
 });

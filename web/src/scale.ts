@@ -10,3 +10,31 @@ export function niceMax(max: number, whole = false): number {
 export const bandX = (i: number, n: number, width: number) => ((i + 0.5) / Math.max(1, n)) * width;
 
 export const bandAt = (x: number, n: number, width: number) => Math.max(0, Math.min(n - 1, Math.floor((x / width) * n)));
+
+/**
+ * The paths of a small line over days: up to yesterday, and on to today. A day
+ * without a value leaves a gap, and one alone between gaps shows as a dot.
+ */
+export function sparkline(values: (number | null)[], w: number, h: number, span?: number) {
+  const known = values.filter((v) => v !== null);
+  const top = Math.max(...known);
+  const low = span === undefined ? 0 : Math.max(0, Math.min(Math.min(...known), top - span));
+  const size = top - low || 1;
+  const at = (v: number, i: number) => {
+    const x = 2 + (values.length <= 1 ? 0.5 : i / (values.length - 1)) * (w - 4);
+    return `${x.toFixed(1)} ${(h - 2 - ((v - low) / size) * (h - 4)).toFixed(1)}`;
+  };
+  const path = (from: number, to: number) => {
+    let d = '';
+    for (let i = from; i <= to; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) continue;
+      const joined = i > from && values[i - 1] !== null;
+      const alone = !joined && (i === to || values[i + 1] === null);
+      d += `${joined ? 'L' : 'M'}${at(v, i)}${alone ? 'h0' : ''}`;
+    }
+    return d;
+  };
+  const last = values.length - 1;
+  return { past: path(0, last - 1), today: last > 0 && (values[last - 1] === null || values[last] === null) ? path(last, last) : path(Math.max(0, last - 1), last) };
+}

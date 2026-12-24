@@ -222,6 +222,21 @@ main { min-width: 0; padding: 34px clamp(20px, 4vw, 52px) 120px; }
 /* Panels */
 .tile, .list, .auto-card, .proxy, .health, .log { background: var(--panel); border-radius: var(--r-l); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); }
 
+/* The overview's figures */
+.page-head > .chips { margin-left: auto; }
+.glance { margin-bottom: 20px; }
+.glance-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: var(--r-l); background: var(--panel); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); }
+.glance-fig { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; align-items: center; padding: 12px 18px; text-decoration: none; }
+.glance-fig + .glance-fig { box-shadow: inset 1px 0 0 var(--rule); }
+.glance-fig:hover .glance-label { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.glance-label, .glance-fig small { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.glance-fig b { font-size: 24px; line-height: 1.2; font-weight: 760; font-stretch: var(--head-stretch); }
+.glance-line { height: 28px; }
+.glance-how { margin: 8px 2px 0; color: var(--muted); font-size: 12.5px; }
+.spark { justify-self: end; width: 100%; max-width: 120px; height: 28px; overflow: visible; }
+.spark .line { fill: none; stroke: var(--c1); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark .ahead { stroke-dasharray: 1.5 3.5; }
+
 /* Usage tiles: the overview grid, and the hero of a CLI's page. */
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 .tile { position: relative; padding: 20px 22px 18px; min-width: 0; }
@@ -764,6 +779,12 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .legend i { width: 10px; height: 10px; border-radius: 3px; }
 .legend b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 @media (max-width: 1100px) { .u-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) {
+  .glance-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .glance-fig:nth-child(3) { box-shadow: inset 0 1px 0 var(--rule); }
+  .glance-fig:nth-child(4) { box-shadow: inset 1px 1px 0 var(--rule); }
+}
+@media (max-width: 760px) { .page-head > .chips { margin-left: 0; } .glance-fig { padding: 10px 12px; } .glance-fig b { font-size: 21px; } }
 @media (max-width: 1100px) { .u-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .u-figures { gap: 8px; } .u-figure { padding: 12px; } .u-figure b { font-size: 22px; } }
 
@@ -818,7 +839,7 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 :root[data-skin='slate'] :is(.nav-item, .nav-cli)[aria-current='page']::before { display: none; }
 :root[data-skin='slate'] .auto-tag { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
 :root[data-skin='slate'] :is(.weighting, .theme, .seg, .days) button[aria-pressed='true'] { box-shadow: inset 0 0 0 1px var(--rule-strong); }
-:root[data-skin='slate'] :is(.big, .side-brand span, .tile-head b, .tile-link, .u-stat b, .u-figure b, .pool-fig .fig-value) { font-weight: 640; }
+:root[data-skin='slate'] :is(.big, .side-brand span, .tile-head b, .tile-link, .u-stat b, .u-figure b, .glance-fig b, .pool-fig .fig-value) { font-weight: 640; }
 :root[data-skin='slate'] :is(h3, .auto-card-head h2, .spec) { font-weight: 620; }
 :root[data-skin='slate'] .big { letter-spacing: -0.04em; }
 :root[data-skin='slate'] .list { box-shadow: none; border: 1px solid var(--rule); }

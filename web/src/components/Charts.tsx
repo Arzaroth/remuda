@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
-import { bandAt, bandX, niceMax } from '../scale';
+import { bandAt, bandX, niceMax, sparkline } from '../scale';
 
 export type Series = { id: string; label: string; color: string; values: number[] };
 
@@ -7,7 +7,7 @@ const H = 220;
 const PAD = { top: 12, right: 12, bottom: 24, left: 56 };
 const DATE_W = 52;
 
-const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+export const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 function Frame(props: {
   w: number;
@@ -276,5 +276,16 @@ export function Toggles(props: {
         )}
       </For>
     </div>
+  );
+}
+
+/** A small line over days, today's part dashed. `span` is the least the scale covers; without it the line starts at zero. */
+export function Spark(props: { values: (number | null)[]; span?: number }) {
+  const lines = createMemo(() => sparkline(props.values, 120, 30, props.span));
+  return (
+    <svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true">
+      <path class="line" d={lines().past} />
+      <path class="line ahead" d={lines().today} />
+    </svg>
   );
 }
