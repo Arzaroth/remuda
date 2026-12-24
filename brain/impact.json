@@ -34,6 +34,8 @@
     "web/src/value.ts",
     "web/src/value.test.ts",
     "web/src/components/Value.tsx",
-    "web/src/looks.ts"
+    "web/src/looks.ts",
+    "web/src/compare.ts",
+    "web/src/insight.ts"
   ]
 }
