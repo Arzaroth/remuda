@@ -19,10 +19,6 @@ export default defineConfig({
         ...remuda,
         configure: (proxy) => proxy.on('proxyReq', (req) => req.removeHeader('origin')),
       },
-      '/sign-in': {
-        ...remuda,
-        configure: (proxy) => proxy.on('proxyReq', (req) => req.removeHeader('origin')),
-      },
       '/favicon.svg': remuda,
     },
   },

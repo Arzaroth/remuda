@@ -49,7 +49,7 @@ export async function signIn(password: string) {
 }
 
 export async function signOut() {
-  await api('/api/session/end', {}).catch(() => {});
+  await api('/api/session/end', {});
   location.reload();
 }
 

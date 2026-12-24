@@ -1,6 +1,6 @@
 import { createSignal } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
-import { api } from './api';
+import { api, signOut } from './api';
 import type { State } from './types';
 
 const [now, setNow] = createSignal(Date.now());
@@ -51,15 +51,21 @@ export function toast(message: string, error = false) {
   toastTimer = setTimeout(() => setToast((t) => ({ ...t, show: false })), error ? 7000 : 3500);
 }
 
-export async function act(path: string, body: unknown) {
+// Whether the server did it.
+export async function act(path: string, body: unknown): Promise<boolean> {
+  let done = true;
   try {
     const r = await api(path, body);
     if (r.message) toast(r.message);
   } catch (e) {
+    done = false;
     toast((e as Error).message, true);
   }
   await load();
+  return done;
 }
+
+export const leave = () => signOut().catch((e: Error) => toast(`Still signed in: ${e.message}`, true));
 
 export function reload() {
   const busy =

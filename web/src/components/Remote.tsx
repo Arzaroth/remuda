@@ -1,9 +1,9 @@
 import { createSignal, For, Show } from 'solid-js';
-import { api, signOut } from '../api';
+import { api } from '../api';
 import { createConfirm } from '../confirm';
 import { copyText } from '../copy';
 import { blocked, choices, cutsOff, mismatch, picked, status } from '../remote';
-import { act, load, store, toast } from '../state';
+import { act, leave, load, store, toast } from '../state';
 import type { Remote as Settings } from '../types';
 import { Icon } from './Icon';
 
@@ -59,20 +59,23 @@ export function Remote() {
   const confirm = createConfirm();
   const ready = () => r().password && r().names.length > 0;
 
+  // Each change is made from the settings shown, so one waits for the last.
+  let saving = false;
   const save = async (change: Partial<Settings>) => {
+    if (saving) return false;
     const about = JSON.stringify(change);
     if (
       cutsOff(r(), change, location.host, location.protocol === 'https:') &&
       !confirm.ask('This can end your access from here. Click again to go on.', about)
     )
       return false;
-    await act('/api/remote', change);
-    return true;
+    saving = true;
+    return act('/api/remote', change).finally(() => (saving = false));
   };
   const addName = async (ev: SubmitEvent) => {
     ev.preventDefault();
     const n = name().trim();
-    if (n && (await save({ names: [...r().names, n] })) && r().names.length) setName('');
+    if (n && (await save({ names: [...r().names, n] }))) setName('');
   };
 
   return (
@@ -221,7 +224,7 @@ export function Remote() {
 
       <Show when={r().session}>
         <div class="inline">
-          <button class="btn" onClick={signOut}>
+          <button class="btn" onClick={leave}>
             Sign out of this browser
           </button>
         </div>

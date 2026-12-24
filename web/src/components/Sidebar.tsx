@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
-import { act, store } from '../state';
+import { act, leave, store } from '../state';
 import { href, route, type Route } from '../route';
 import type { Provider } from '../types';
 import { autoOn, inUse, liveOf, tightest } from '../windows';
@@ -7,7 +7,7 @@ import { usedTone } from '../format';
 import { healthTone } from './Health';
 import { Meter } from './Meter';
 import { ProviderIcon } from './ProviderIcon';
-import { api, signOut } from '../api';
+import { api } from '../api';
 import { noteVersions, updates, type Checked } from '../updates';
 import { SkinSwitch } from './SkinSwitch';
 import { ThemeSwitch } from './ThemeSwitch';
@@ -210,7 +210,7 @@ export function Sidebar(props: { onAdd: () => void }) {
             Refresh tokens
           </button>
           <Show when={s().remote.session}>
-            <button class="btn wide sign-out" onClick={signOut}>
+            <button class="btn wide sign-out" onClick={leave}>
               Sign out
             </button>
           </Show>

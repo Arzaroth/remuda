@@ -46,7 +46,9 @@ export function cutsOff(r: Remote, change: Partial<Remote>, host: string, https:
   if (!r.here) return false;
   if (change.enabled === false) return true;
   if (change.names && !change.names.some((n) => host === n || host === `${n}:${r.port}`)) return true;
-  return !https && !!change.listen && r.listen.some((ip) => !change.listen!.includes(ip)) && !change.listen.includes(EVERY);
+  const { listen } = change;
+  if (https || !listen) return false;
+  return r.listen.some((ip) => !listen.includes(ip) && (ip.includes(':') || !listen.includes(EVERY)));
 }
 
 export const mismatch = (password: string, again: string, shortest: number): string | null => {

@@ -75,6 +75,8 @@ describe('remote access', () => {
     expect(cuts({ listen: ['192.168.1.9'] })).toBe(true);
     expect(cuts({ listen: ['192.168.1.9'] }, true)).toBe(false);
     expect(cuts({ listen: ['100.64.0.9', '192.168.1.9'] })).toBe(false);
+    expect(cuts({ listen: [EVERY] })).toBe(false);
+    expect(cuts({ listen: [EVERY] }, false, remote({ listen: ['fd7a::1'] }))).toBe(true);
     expect(cuts({ enabled: false }, false, remote({ here: false }))).toBe(false);
   });
 
