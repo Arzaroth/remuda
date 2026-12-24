@@ -67,11 +67,11 @@ function Frame(props: {
       >
         <For each={ticks()}>
           {(t) => {
-            const y = PAD.top + plotH - (t / props.max) * plotH;
+            const y = () => PAD.top + plotH - (t / props.max) * plotH;
             return (
               <>
-                <line class="grid" x1={PAD.left} x2={props.w - PAD.right} y1={y} y2={y} />
-                <text class="axis" x={PAD.left - 8} y={y + 4} text-anchor="end">
+                <line class="grid" x1={PAD.left} x2={props.w - PAD.right} y1={y()} y2={y()} />
+                <text class="axis" x={PAD.left - 8} y={y() + 4} text-anchor="end">
                   {props.format(t)}
                 </text>
               </>
