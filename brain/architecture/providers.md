@@ -96,19 +96,21 @@ refresh token into "sign this credential in again".
   redirects to `platform.claude.com/oauth/code/callback`, which shows a
   `code#state`. Both keep `code=true` in the authorize URL, and the token
   request repeats the `redirect_uri` used.
-- A banked usage-limit reset is spent with the grant id TokenGauge's snapshot
-  names for the kind asked (`gauge::known_grant`, `redeem_grant`), so a usage
-  endpoint answering 429 does not hold it up
-  ([DEC-20261224-6b2985](../decisions/DEC-20261224-6b2985-reset-names-its-grant.md)).
-  With no such id, or figures that could be wrong about it, it is spent by asking
+- A banked usage-limit reset is spent by asking
   `api.anthropic.com/api/oauth/usage?cedar_ember=1` which grant it would accept
   (`next_grant_id` while it is usable and of the kind asked, else any usable
   one of that kind, never one whose `percent_used` puts every limit it clears
   at 0%, which claude.ai greys out too; a grant's kind is Claude Code's,
   `grant_kind`: `gives_back_weekly` is `fable` whatever `type` says, then
-  `type`, then `clears`) and POSTing
+  `type`, then `clears`). When that answers 429 (`UsageRateLimited`), the grant
+  is the one TokenGauge's snapshot names for the kind asked
+  (`gauge::known_grant`, `redeem_grant`). A reset that got no answer in the last
+  hour is finished first, under its own `request_id` and with neither asked
+  (`unanswered`,
+  [DEC-20261224-6b2985](../decisions/DEC-20261224-6b2985-reset-names-its-grant.md)).
+  Spending is POSTing
   `{program: "cedar_ember", grant_id, request_id}` to
-  `/api/organizations/<organizationUuid>/reset_rate_limits`. Both send Claude
+  `/api/organizations/<organizationUuid>/reset_rate_limits`. Both requests send Claude
   Code's own user agent, `claude-cli/2.1.304 (external, cli)`, as TokenGauge does: the endpoint
   offers the grants to no other client (`ineligible_reason: "surface"`).
   `redeem_reset_with_details` returns the selected grant's kind and window
