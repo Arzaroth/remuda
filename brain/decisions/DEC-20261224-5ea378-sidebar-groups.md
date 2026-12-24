@@ -8,7 +8,7 @@
 
 **When** 2026-12-24
 
-**What** Overview stands alone at the top. Under it come four labelled groups: CLIs; Figures, with Usage and Quota; Access, with Routing and the API proxy; System, with Log, Status and Versions. CLIs is left out when no CLI is in use. Each heading names its group for assistive technology. On a narrow screen the menu keeps the same groups in the same order, Overview included, where the CLIs used to come first.
+**What** Overview stands alone at the top. Under it come four labelled groups: CLIs; Figures, with Usage and Quota; Access, with Routing and the API proxy; System, with Log, Status and Versions. CLIs lists the CLIs in use, and every CLI remuda knows while none is. Each heading names its group for assistive technology. On a narrow screen the menu keeps the same groups in the same order, Overview included, where the CLIs used to come first.
 
 **Why** Usage and Quota both show TokenGauge's figures. Routing decides which logins a project or an API alias may use, and the API proxy is where those aliases are served, so both are about who gets in. Overview first on a narrow screen keeps it from reading as one of the CLIs, and matches the order a keyboard or a screen reader follows.
 

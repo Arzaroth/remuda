@@ -8,7 +8,8 @@ bookmark work. The token, which also travels in the hash, is read only from
 a hash that does not start with `#/`.
 
 The sidebar opens with Overview, then groups its places under headings, each
-a labelled group for a screen reader. **CLIs** has one link per CLI in use, with
+a labelled group for a screen reader. **CLIs** has one link per CLI in use, or per CLI
+remuda knows while none is, with
 its icon, the login in use (or "signed out"), the share used of that login's
 own window closest to full (a model's own limit only when it has no other)
 over a small meter, the figure its card shows, and an "auto" tag when auto mode
