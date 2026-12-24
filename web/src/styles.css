@@ -55,6 +55,7 @@
   --c5: light-dark(#e87ba4, #d55181);
   --c6: light-dark(#008300, #008300);
   --c7: light-dark(#6250d6, #9085e9);
+  --c-rest: light-dark(#5e5e5e, #a6a6a6);
 }
 
 /* Instrument: a navy rail, white panels, signal-blue meters, amber controls. */

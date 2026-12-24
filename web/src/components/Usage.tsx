@@ -52,7 +52,7 @@ import { Value } from './Value';
 import type { ValueAnswer } from '../value';
 
 const SLOTS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)', 'var(--c7)'];
-const OTHER_COLOUR = 'var(--muted)';
+const OTHER_COLOUR = 'var(--c-rest)';
 
 const TYPES = [
   ['input', 'New input', 'var(--c1)'],
@@ -193,7 +193,7 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
   const s = createMemo(() => sum(rows()));
   const sessions = () => s().sessions > 0;
   const shows = (): Measure => (measure() === 'sessions' && !sessions() ? 'spend' : measure());
-  const split = () => splitFor(shows(), splitBy());
+  const split = createMemo(() => splitFor(shows(), splitBy()));
   createEffect(on(split, () => setHidden(new Set<string>()), { defer: true }));
 
   const order = createMemo(() => places(all(), split()));
@@ -390,7 +390,7 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
     return [
       { id: 'ok', label: 'Success', color: 'var(--good)', values: per.get('ok') ?? zeros(range().length) },
       { id: 'failed', label: 'Failed', color: 'var(--bad)', values: per.get('failed') ?? zeros(range().length) },
-      { id: 'canceled', label: 'Canceled', color: 'var(--muted)', values: per.get('canceled') ?? zeros(range().length) },
+      { id: 'canceled', label: 'Canceled', color: 'var(--c-rest)', values: per.get('canceled') ?? zeros(range().length) },
     ];
   });
   const minutes = () => props.days * 24 * 60;
@@ -438,7 +438,7 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
             parts={[
               { label: 'Success', color: 'var(--good)', value: t().ok, shown: compact(t().ok) },
               { label: 'Failed', color: 'var(--bad)', value: t().failed, shown: compact(t().failed) },
-              { label: 'Canceled', color: 'var(--muted)', value: t().canceled, shown: compact(t().canceled) },
+              { label: 'Canceled', color: 'var(--c-rest)', value: t().canceled, shown: compact(t().canceled) },
             ]}
           />
           <Show when={failing().length > 0}>
