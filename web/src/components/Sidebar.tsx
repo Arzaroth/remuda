@@ -74,6 +74,17 @@ function PlaceLink(props: { to: Exclude<Route, { page: 'cli' }>; icon: string; c
   );
 }
 
+function NavGroup(props: { id: string; title: string; children: JSX.Element }) {
+  return (
+    <div class={`nav-group nav-${props.id}`} role="group" aria-labelledby={`nav-${props.id}`}>
+      <h2 class="nav-title" id={`nav-${props.id}`}>
+        {props.title}
+      </h2>
+      {props.children}
+    </div>
+  );
+}
+
 export function Sidebar(props: { onAdd: () => void }) {
   const s = () => store.s!;
   const tone = () => healthTone(s());
@@ -130,15 +141,19 @@ export function Sidebar(props: { onAdd: () => void }) {
         <div class="menu-scrim" />
       </Show>
       <div class="side-menu" id="side-menu">
-        <div class="nav-group">
+        <div class="nav-group nav-top">
           <PlaceLink to={{ page: 'overview' }} icon="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z" />
         </div>
-        <div class="nav-group nav-clis">
-          <For each={inUse(s())}>{(p) => <CliLink p={p} />}</For>
-        </div>
-        <div class="nav-group">
+        <Show when={inUse(s()).length}>
+          <NavGroup id="clis" title="CLIs">
+            <For each={inUse(s())}>{(p) => <CliLink p={p} />}</For>
+          </NavGroup>
+        </Show>
+        <NavGroup id="figures" title="Figures">
           <PlaceLink to={{ page: 'usage', tab: 'spend' }} icon="M3 17V9M8 17V4M13 17v-6M18 17V7" />
           <PlaceLink to={{ page: 'quota', id: null }} icon="M3 4v13h14M5 13l4-4 3 3 5-6" />
+        </NavGroup>
+        <NavGroup id="access" title="Access">
           <PlaceLink to={{ page: 'routing' }} icon="M3 10h4c4 0 2-6 6-6h4m-3-3 3 3-3 3M7 10c4 0 2 6 6 6h4m-3-3 3 3-3 3" />
           <Show when={s().proxy}>
             <PlaceLink to={{ page: 'proxy' }} icon="M3 7h12l-3-3M17 13H5l3 3">
@@ -146,6 +161,8 @@ export function Sidebar(props: { onAdd: () => void }) {
               <span class="sr">{s().proxy?.enabled ? 'on' : 'off'}</span>
             </PlaceLink>
           </Show>
+        </NavGroup>
+        <NavGroup id="system" title="System">
           <PlaceLink to={{ page: 'log' }} icon="M4 5h12M4 10h12M4 15h8" />
           <PlaceLink to={{ page: 'status' }} icon="M2 10h4l2-5 4 10 2-5h4">
             <span class={`nav-dot ${tone() || 'good'}`} />
@@ -157,7 +174,7 @@ export function Sidebar(props: { onAdd: () => void }) {
               <span class="sr">{updates().join(' and ')} can be updated</span>
             </Show>
           </PlaceLink>
-        </div>
+        </NavGroup>
         <div class="side-foot">
           <button
             class="btn go wide"
