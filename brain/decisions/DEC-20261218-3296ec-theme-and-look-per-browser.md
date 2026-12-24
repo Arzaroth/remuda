@@ -12,7 +12,7 @@
 
 **Why** Applying the stored choice before the first draw keeps the page from drawing in the other theme first, which is what 97135e6 states ('applied before the page draws'). The contrast floor comes from the accessibility pass in a3de215. The reason for offering a second look is unknown; c1adb3c has no body.
 
-**Where** `web/src/components/ThemeSwitch.tsx#ThemeSwitch` `web/src/components/SkinSwitch.tsx#SkinSwitch` `web/src/components/Choice.tsx#Choice` `web/src/styles.css` `web/serve.html`
+**Where** `web/src/components/ThemeSwitch.tsx#ThemeSwitch` `web/src/components/SkinSwitch.tsx#SkinSwitch` `web/src/looks.ts#LOOKS` `web/src/components/Choice.tsx#Choice` `web/src/styles.css` `web/serve.html`
 
 **Tests** No automated test covers the switches or the colours; `web/package.json` type-checks the components in its build script.
 

@@ -10,10 +10,11 @@ document.documentElement.dataset.skin = "sage";
 try {
   const t = localStorage.getItem("remuda-theme");
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  const looks = ["sage", "instrument"];
   const asked = new URLSearchParams(location.search).get("skin");
-  if (asked === "sage" || asked === "instrument") localStorage.setItem("remuda-skin", asked);
+  if (looks.includes(asked)) localStorage.setItem("remuda-skin", asked);
   const k = localStorage.getItem("remuda-skin");
-  document.documentElement.dataset.skin = k === "instrument" ? "instrument" : "sage";
+  if (looks.includes(k)) document.documentElement.dataset.skin = k;
 } catch {}
 </script>
 </head>
