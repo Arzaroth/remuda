@@ -96,7 +96,11 @@ refresh token into "sign this credential in again".
   redirects to `platform.claude.com/oauth/code/callback`, which shows a
   `code#state`. Both keep `code=true` in the authorize URL, and the token
   request repeats the `redirect_uri` used.
-- A banked usage-limit reset is spent by asking
+- A banked usage-limit reset is spent with the grant id TokenGauge's snapshot
+  names for the kind asked (`gauge::known_grant`, `redeem_grant`), so a usage
+  endpoint answering 429 does not hold it up
+  ([DEC-20261224-6b2985](../decisions/DEC-20261224-6b2985-reset-names-its-grant.md)).
+  With no such id, or figures that could be wrong about it, it is spent by asking
   `api.anthropic.com/api/oauth/usage?cedar_ember=1` which grant it would accept
   (`next_grant_id` while it is usable and of the kind asked, else any usable
   one of that kind, never one whose `percent_used` puts every limit it clears
@@ -110,6 +114,9 @@ refresh token into "sign this credential in again".
   `redeem_reset_with_details` returns the selected grant's kind and window
   keys, account digest and available pre-reset percentages for the log when
   Claude returns `reset` or `applied`. `redeem_reset` still returns the message.
+  A reset that got no answer (no response, a 5xx, a 408, `unavailable` or an
+  unknown result) keeps its `request_id` for an hour, so asking again cannot
+  spend a second one. The ids are held in memory, one per organization and grant.
 - A login builds `oauthAccount` from the profile the way Claude Code does
   (`oauth_account_from_profile`) and maps `organization_type` onto
   `subscriptionType`.

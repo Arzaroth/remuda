@@ -18,4 +18,4 @@
 
 **Evidence** PR 80 'Name a banked reset's kind, and never spend one with nothing to clear' (f8a97a6, 2026-11-10). brain/features/web-page.md describes the rows.
 
-**Revisit** If TokenGauge starts naming every grant with an id the page can spend directly.
+**Revisit** If the page needs a button per grant rather than per kind. TokenGauge names one grant per kind since [DEC-20261224-6b2985](DEC-20261224-6b2985-reset-names-its-grant.md), which leaves these rows as they are.

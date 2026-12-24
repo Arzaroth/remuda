@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Spending a banked reset works while Claude's usage endpoint answers 429. The
+  page sends the reset TokenGauge already named, and asks the endpoint only when
+  TokenGauge named none or its figures are too old. This needs the TokenGauge
+  release after 0.68.0, the first that names it.
+- Trying again after a reset that got no answer can no longer spend a second one.
+
 ## [0.51.0] - 2026-12-23
 
 ### Added
