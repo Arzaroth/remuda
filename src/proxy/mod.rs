@@ -1,8 +1,9 @@
 pub mod firewall;
 pub mod scoped;
 pub mod settings;
+pub mod traffic;
 
-pub use remuda_proxy::{Backend, Control, route};
+pub use remuda_proxy::{Attempt, Backend, Control, route};
 
 use anyhow::Result;
 use serde_json::Value;

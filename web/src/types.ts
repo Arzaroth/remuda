@@ -6,6 +6,7 @@ export type Credential = {
   name: string;
   label: string | null;
   email: string;
+  accountId?: string | null;
   plan: string | null;
   active: boolean;
   running?: boolean;

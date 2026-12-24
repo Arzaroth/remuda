@@ -68,7 +68,8 @@ export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   return data;
 }
 
-export async function follow(changed: () => void, stop?: AbortSignal) {
+/** `missed` says that the stream was down, and what changed meanwhile is told late. */
+export async function follow(changed: (missed: boolean) => void, stop?: AbortSignal) {
   await ready;
   let wait = 1000;
   let again = false;
@@ -77,18 +78,18 @@ export async function follow(changed: () => void, stop?: AbortSignal) {
       const r = await fetch('/api/events', { headers: { 'X-Remuda-Token': token }, signal: stop });
       if (r.status === 401) {
         // The session ended: every tab reloads the state and asks to sign in.
-        if ((await r.json().catch(() => ({}))).signIn) changed();
+        if ((await r.json().catch(() => ({}))).signIn) changed(true);
         return;
       }
       if (r.ok && r.body) {
         wait = 1000;
-        if (again) changed();
+        if (again) changed(true);
         again = true;
         const events = r.body.pipeThrough(new TextDecoderStream()).getReader();
         for (let buf = '', chunk; !(chunk = await events.read()).done; ) {
           const { whole, rest } = frames(buf + chunk.value);
           buf = rest;
-          if (whole.some(isChange)) changed();
+          if (whole.some(isChange)) changed(false);
         }
       }
     } catch {}

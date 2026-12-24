@@ -3,20 +3,21 @@ import { follow } from './api';
 import { App } from './App';
 import { loadConfig } from './components/AutoMode';
 import { lead } from './lead';
-import { load, reload, tick } from './state';
+import { load, pulse, reload, tick } from './state';
 import './styles.css';
 
 render(() => <App />, document.getElementById('root')!);
 
 const changes = new BroadcastChannel('remuda-changes');
-const refresh = () => {
+const refresh = (missed: boolean) => {
+  pulse(missed);
   reload();
   loadConfig();
 };
-changes.onmessage = refresh;
-const changed = () => {
-  changes.postMessage(null);
-  refresh();
+changes.onmessage = (e) => refresh(e.data === true);
+const changed = (missed: boolean) => {
+  changes.postMessage(missed);
+  refresh(missed);
 };
 
 load();

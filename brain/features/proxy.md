@@ -119,7 +119,31 @@ TokenGauge reads the same `inferfolio::usage::requests` format and matches
 message IDs with Claude Code transcripts to count a request once and
 attribute it to the login recorded here.
 
+## What the page watches
+
+`serve` also keeps the last 512 attempts in memory
+([traffic.rs](../../src/proxy/traffic.rs)), since the log cannot tell which
+attempts belong to one request. The library numbers each client request, and
+holds the record of a refused attempt until it knows whether another target
+follows (`Backend::attempted`). `POST /api/proxy/traffic` `{after}` answers the
+attempts after that one: `n`, `call` (the request's number), `key` (its name),
+`provider`, `model`, `account`, `login`, `outcome`, `movedOn`, `at` (when it
+ended) and `ms` (how long it took alone). `outcome` is `ok`, `refused` (4xx,
+503 or 529), `failed` or `canceled`. Beside them are `since`, when this run of
+`serve` began, `now`, and `rests`, the logins the router's cooldowns hold back
+at that moment, each with its model and the milliseconds left.
+
+`at` is the arrival of the client request plus the record's duration, so an
+attempt held while the router looked for another target is not told as newer
+than it is. The number of attempts is part of `App::fingerprint`, so
+`/api/events` wakes the page within two seconds even if the log cannot be
+written. A page asks when it wants to, so one that is slow or gone holds
+nothing up. Only copying the rows it has not seen, 512 short ones at most,
+takes the list's lock. A restart empties the list. It
+never holds a key, a token or anything a request said.
+
 ## Sources
 
-- [src/proxy/](../../src/proxy/)
+- [src/proxy/](../../src/proxy/), [src/serve/traffic.rs](../../src/serve/traffic.rs), [its tests](../../src/serve/traffic/tests.rs)
+- [Attempts of one request](../../crates/remuda-proxy/tests/attempts.rs)
 - [web/src/components/Proxy.tsx](../../web/src/components/Proxy.tsx)

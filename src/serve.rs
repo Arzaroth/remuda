@@ -27,6 +27,7 @@ use crate::store::Store;
 use crate::warm;
 
 mod remote;
+mod traffic;
 
 use remote::Caller;
 
@@ -130,6 +131,7 @@ pub struct App {
     warm: Mutex<BTreeMap<String, Value>>,
     proxy: proxy::Control,
     routes: proxy::scoped::Memory,
+    traffic: proxy::traffic::Feed,
     /// Provider to why the proxy last turned its active login down, until
     /// it next spends it.
     refused: Mutex<BTreeMap<String, String>>,
@@ -277,6 +279,7 @@ impl App {
             warm: Mutex::new(BTreeMap::new()),
             proxy: proxy::Control::default(),
             routes: Default::default(),
+            traffic: Default::default(),
             refused: Mutex::new(BTreeMap::new()),
             spent: Mutex::new(BTreeMap::new()),
             versions: Mutex::new(None),
@@ -711,6 +714,7 @@ impl App {
             seen.push((PathBuf::from("firewall"), UNIX_EPOCH, firewall.changes));
         }
         seen.push((PathBuf::from("doors"), UNIX_EPOCH, self.doors.changes()));
+        seen.push((PathBuf::from("traffic"), UNIX_EPOCH, self.traffic.count()));
         seen
     }
 
@@ -965,6 +969,9 @@ impl App {
         }
         match (method, path) {
             ("GET", "/api/token") => return Ok(json!({})),
+            ("POST", "/api/proxy/traffic") => {
+                return Ok(self.traffic(body["after"].as_u64().unwrap_or(0)));
+            }
             ("GET", "/api/versions") => return self.versions(false),
             ("POST", "/api/versions") => return self.versions(flag("force")),
             ("POST", "/api/versions/update") => {
@@ -1441,6 +1448,11 @@ impl proxy::Backend for App {
     fn record(&self, request: inferfolio::usage::requests::Request) {
         let _ = inferfolio::usage::requests::append(self.store.root(), &request);
     }
+
+    fn attempted(&self, attempt: proxy::Attempt, request: inferfolio::usage::requests::Request) {
+        self.traffic.note(attempt, &request);
+        self.record(request);
+    }
 }
 
 #[cfg(test)]
@@ -1495,7 +1507,7 @@ mod tests {
         }
     }
 
-    fn app(e: &Env, api_base: &str) -> App {
+    pub(super) fn app(e: &Env, api_base: &str) -> App {
         app_opening(e, api_base, Box::new(Nowhere))
     }
 
@@ -1537,7 +1549,7 @@ mod tests {
         }
     }
 
-    fn call(app: &App, method: &str, path: &str, body: Value) -> (u16, Value) {
+    pub(super) fn call(app: &App, method: &str, path: &str, body: Value) -> (u16, Value) {
         let body = body.to_string();
         let resp = app.handle(&Request {
             method,

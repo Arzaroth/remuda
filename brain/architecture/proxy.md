@@ -110,7 +110,9 @@ during provider identity checks and then repeats the selection under lock.
 The credential and route must still agree. Temporary refusals set cooldowns
 at header time. Only successful delivery sets a review preference.
 Each attempt starts from the original client body and records its own
-trace. Only a temporary refusal before output can advance to another
+trace. The host gets it through `Backend::attempted`, with a number the
+attempts of one client request share and whether another target follows.
+Only a temporary refusal before output can advance to another
 configured target. The proxy library never opens the credential store.
 
 ## Forwarding (`forward.rs`, `route.rs`)

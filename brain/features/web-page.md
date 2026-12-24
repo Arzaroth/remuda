@@ -44,7 +44,27 @@ Add a login.
   than the earlier period has to prove it. A missing TokenGauge, an empty range
   and a proxy that is off are named as such. The row asks again every five
   minutes while the page is visible.
-- Under them is one tile per CLI, headed by its logo, with a combined meter: one usage window
+- Between the figures and the tiles, a panel plays back requests through the
+  API proxy (`Live.tsx`, `traffic.ts`). It joins the keys, models and logins of
+  the last 15 minutes by the ways tries took. A light travels each new
+  request's tries in turn, comes back with a mark for how each went, and lights
+  each stop it reaches. A refused try is followed by the next target the proxy
+  picked, as the feed tells it ([proxy.md](proxy.md#what-the-page-watches)).
+  A try is recorded once it has ended, so a light is a replay and the page says
+  so, as it says that a CLI talking to its provider is not here. At most six
+  requests are drawn at once, with the last two tries of each, and no try
+  sets out over six seconds after it ended. The others are
+  counted and never queued. A page that was hidden, folded, reconnecting or
+  just opened draws nothing of what it missed. A column shows up to six stops,
+  the most used, with logins at rest first, and one for the others. A login
+  is known by its account and its name, since a name can pass to another
+  account. It shows its window closest to full, and while at rest the model it rests for
+  and the time left. Counts and the last two requests are written out, which
+  is also what a screen reader gets. Under 520 pixels of width the last three
+  requests take the place of the map, and under reduced motion no light moves.
+  With the proxy off the panel takes no room, and without recent requests it is
+  one line. The fold is kept in `localStorage`.
+- Under it is one tile per CLI, headed by its logo, with a combined meter: one usage window
   added up over every stored login TokenGauge has figures for, over a bar
   with a segment per login in its own tone, the soonest of their resets,
   and the login in use. A login with no figures for the window (skipped,
@@ -625,3 +645,4 @@ repeatable, `--loopback-only` for a front end alone), and `remuda remote off` en
   [requests.ts](../../web/src/requests.ts), [insight.ts](../../web/src/insight.ts),
   [usageView.ts](../../web/src/usageView.ts), [scale.ts](../../web/src/scale.ts), [insight tests](../../web/src/insight.test.ts)
 - [web/src/components/Glance.tsx](../../web/src/components/Glance.tsx), [compare.ts](../../web/src/compare.ts), [compare tests](../../web/src/compare.test.ts)
+- [web/src/components/Live.tsx](../../web/src/components/Live.tsx), [traffic.ts](../../web/src/traffic.ts), [traffic tests](../../web/src/traffic.test.ts)

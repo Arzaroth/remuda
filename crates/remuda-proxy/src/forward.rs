@@ -1,14 +1,16 @@
 use std::io::{BufReader, Read, Write};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use inferfolio::usage::requests::Request;
 use serde_json::{Value, json};
 
 use super::journal::Trace;
 use super::listen::error_body;
 use super::route;
 use super::translate;
-use super::{Access, Backend, Feedback, RouteRequest, Scope, Selection};
+use super::{Access, Attempt, Backend, Feedback, RouteRequest, Scope, Selection};
 use crate::http::Head;
 use crate::http::write_head;
 use crate::now_ms;
@@ -155,8 +157,12 @@ fn active<P: Provider + ?Sized>(p: &P) -> Result<P::Login, Refusal> {
 /// A scoped attempt always starts with the original body. Only a temporary
 /// upstream refusal before write_head can advance to the next target.
 pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Result<(), Refusal> {
+    static CALLS: AtomicU64 = AtomicU64::new(1);
+    let id = CALLS.fetch_add(1, Ordering::Relaxed);
     let Some(scope) = call.key.scope.as_ref() else {
-        return attempt(backend, call, out, None).0;
+        let done = attempt(backend, call, out, None);
+        done.note.report(backend, id, false);
+        return done.result;
     };
     let Some(alias) = call.body["model"]
         .as_str()
@@ -173,6 +179,7 @@ pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Resu
     }
     let mut attempted = Vec::new();
     let mut previous = None;
+    let mut held = Note::default();
     loop {
         let request = RouteRequest {
             key_id: &call.key.id,
@@ -181,22 +188,56 @@ pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Resu
             head: call.head,
             attempted: &attempted,
         };
-        let choice = match backend.select(request) {
-            Ok(choice) => choice,
-            Err(e) if e.status == 503 => return Err(previous.unwrap_or(e)),
-            Err(e) => return Err(e),
+        let next = match backend.select(request) {
+            Ok(choice) => {
+                let target = format!("{}/{}", choice.provider.id(), choice.model);
+                if attempted.contains(&target) {
+                    Err(previous
+                        .take()
+                        .unwrap_or_else(|| refuse(503, "duplicate route")))
+                } else {
+                    Ok((target, choice))
+                }
+            }
+            Err(e) if e.status == 503 => Err(previous.take().unwrap_or(e)),
+            Err(e) => Err(e),
         };
-        let target = format!("{}/{}", choice.provider.id(), choice.model);
-        if attempted.contains(&target) {
-            return Err(previous.unwrap_or_else(|| refuse(503, "duplicate route")));
+        std::mem::take(&mut held).report(backend, id, next.is_ok());
+        let (target, choice) = next?;
+        let done = attempt(backend, call.clone(), out, Some(choice));
+        if !done.retry || attempted.len() >= 15 {
+            done.note.report(backend, id, false);
+            return done.result;
         }
-        let (result, retry) = attempt(backend, call.clone(), out, Some(choice));
-        if !retry || attempted.len() >= 15 {
-            return result;
-        }
-        previous = result.err();
+        held = done.note;
+        previous = done.result.err();
         attempted.push(target);
     }
+}
+
+/// The record of an attempt, held until it is known whether another follows.
+#[derive(Default)]
+struct Note(Option<(Request, Duration)>);
+
+impl Note {
+    fn report(self, backend: &impl Backend, call: u64, moved_on: bool) {
+        if let Some((request, took)) = self.0 {
+            backend.attempted(
+                Attempt {
+                    call,
+                    moved_on,
+                    took,
+                },
+                request,
+            );
+        }
+    }
+}
+
+struct Done {
+    result: Result<(), Refusal>,
+    retry: bool,
+    note: Note,
 }
 
 fn attempt<B: Backend>(
@@ -204,7 +245,8 @@ fn attempt<B: Backend>(
     call: Call,
     out: &mut impl Write,
     choice: Option<Selection<'_, B::Provider>>,
-) -> (Result<(), Refusal>, bool) {
+) -> Done {
+    let began = Instant::now();
     let mut trace = Trace::new(
         call.at,
         call.started,
@@ -214,10 +256,15 @@ fn attempt<B: Backend>(
     let counting = call.count_tokens;
     let result = send(backend, call, out, &mut trace, choice);
     let retry = result.is_err() && matches!(trace.status, 429 | 503);
-    if !counting && let Some(request) = trace.request(result.as_ref().err().map(|r| r.status)) {
-        backend.record(request);
+    let note = (!counting)
+        .then(|| trace.request(result.as_ref().err().map(|r| r.status)))
+        .flatten()
+        .map(|request| (request, began.elapsed()));
+    Done {
+        result,
+        retry,
+        note: Note(note),
     }
-    (result, retry)
 }
 
 fn send<B: Backend>(

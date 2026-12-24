@@ -213,6 +213,21 @@ impl<'a> Router<'a> {
 }
 
 impl Memory {
+    /// Each account and target still cooling down, and for how much longer.
+    pub fn resting(&self) -> Vec<(String, String, Duration)> {
+        let now = Instant::now();
+        self.until
+            .lock()
+            .map(|until| {
+                until
+                    .iter()
+                    .filter(|(_, t)| **t > now)
+                    .map(|((account, target), t)| (account.clone(), target.clone(), *t - now))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     #[cfg(test)]
     pub(crate) fn preference_count(&self) -> usize {
         self.preferred.lock().unwrap().len()
@@ -284,5 +299,18 @@ mod tests {
         let before = memory.until.lock().unwrap().clone();
         memory.cooldown(&choice, 1);
         assert_eq!(*memory.until.lock().unwrap(), before);
+        let rests = memory.resting();
+        assert_eq!((rests.len(), rests[0].1.as_str()), (1, "claude/model"));
+        assert!(rests[0].2 > Duration::from_secs(3590) && rests[0].2 <= Duration::from_secs(3600));
+    }
+
+    #[test]
+    fn a_rest_that_is_over_is_not_told() {
+        let memory = Memory::default();
+        memory.until.lock().unwrap().insert(
+            ("seat".into(), "claude/model".into()),
+            Instant::now() - Duration::from_millis(1),
+        );
+        assert!(memory.resting().is_empty());
     }
 }
