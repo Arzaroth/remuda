@@ -696,5 +696,112 @@ fn the_remote_listener_signs_in_and_its_event_stream_ends_with_the_session() {
 
     let off = json!({"enabled": false}).to_string();
     assert_eq!(app.handle(&local("POST", "/api/remote", &off)).status, 200);
-    assert!(TcpStream::connect(("127.0.0.1", *BOUND.get().unwrap())).is_err());
+    assert!(app.doors.status().is_empty());
+}
+
+#[test]
+fn this_machines_own_page_takes_the_token_alone() {
+    let e = env(&OFFLINE);
+    let app = app(&e);
+    turn_on(&app);
+    let cookie = sign_in(&app);
+    let body = password(PASSWORD);
+    let mut asked = local("POST", "/sign-in", &body);
+    asked.token = None;
+    assert_eq!(app.handle(&asked).status, 404);
+    let mut asked = local("GET", "/api/state", "");
+    asked.token = None;
+    asked.cookie = Some(&cookie);
+    let r = app.handle(&asked);
+    assert_eq!(r.status, 401);
+    assert_eq!(json_of(&r), json!({"error": "missing or wrong token"}));
+}
+
+#[test]
+fn a_request_that_waited_does_nothing_once_its_session_ended() {
+    let e = env(&OFFLINE);
+    let app = app(&e);
+    turn_on(&app);
+    let cookie = sign_in(&app);
+    let key = json!({"name": "late"}).to_string();
+    let asked = direct("POST", "/api/proxy/keys", &key, &cookie);
+    let Ok(waiting) = app.admit(&asked) else {
+        panic!("the session was refused");
+    };
+    let next = "a new long password";
+    let change = json!({ "current": PASSWORD, "password": next });
+    assert_eq!(set_password(&app, change).status, 200);
+    let refused = app.api(asked.method, asked.path, asked.body, &waiting);
+    assert!(refused.unwrap_err().to_string().contains("signed out"));
+    let state = json_of(&app.handle(&local("GET", "/api/state", "")));
+    assert!(!state["proxy"]["keys"].to_string().contains("late"));
+}
+
+#[test]
+fn a_login_finished_after_its_session_ended_is_not_stored() {
+    let mut server = mockito::Server::new();
+    server
+        .mock("POST", "/v1/oauth/token")
+        .with_body(
+            json!({"access_token": "a", "refresh_token": "r", "expires_in": 28800}).to_string(),
+        )
+        .create();
+    server
+        .mock("GET", "/api/oauth/profile")
+        .with_body(profile_body("u-late"))
+        .create();
+    let e = env(&server.url());
+    let app = Arc::new(App::new(
+        Store::open(e.store.root()),
+        places(&e),
+        vec![Box::new(Claude::at(
+            e.tmp.path(),
+            Api::local(&server.url()),
+        ))],
+        TOKEN.into(),
+        PORT,
+        Box::new(Nowhere),
+    ));
+    turn_on(&app);
+    let cookie = sign_in(&app);
+    let begin = json!({"provider": "claude", "name": "late"}).to_string();
+    let begun = json_of(&app.handle(&direct("POST", "/api/login", &begin, &cookie)));
+    let url = reqwest::Url::parse(begun["url"].as_str().unwrap()).unwrap();
+    let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1;
+    let code = json!({"id": begun["id"], "code": format!("c#{state}")}).to_string();
+    let finish = direct("POST", "/api/login/finish", &code, &cookie);
+    let Ok(waiting) = app.admit(&finish) else {
+        panic!("the session was refused");
+    };
+    app.handle(&direct("POST", "/api/session/end", "{}", &cookie));
+    let refused = app.api(finish.method, finish.path, finish.body, &waiting);
+    assert!(refused.unwrap_err().to_string().contains("signed out"));
+    let state = json_of(&app.handle(&local("GET", "/api/state", "")));
+    assert!(!state.to_string().contains("u-late"));
+}
+
+#[test]
+fn the_addresses_to_open_follow_the_ports_given() {
+    let given = |listen: &[&str], names: &[&str]| {
+        let settings = Settings {
+            enabled: true,
+            listen: listen.iter().map(|ip| ip.parse().unwrap()).collect(),
+            names: names.iter().map(|n| (*n).to_owned()).collect(),
+        };
+        let out = urls(&settings, PORT).into_iter();
+        out.map(|u| u["url"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let names = ["ranch", "ranch:7429", "ranch:8443", FRONT];
+    assert_eq!(
+        given(&[TAILSCALE], &names),
+        [
+            "http://ranch:7429",
+            "http://ranch:7429",
+            "https://ranch:8443",
+            "http://ranch.tail1.ts.net:7429",
+            "https://ranch.tail1.ts.net",
+        ]
+    );
+    assert_eq!(given(&[], &["ranch"]), ["https://ranch"]);
 }

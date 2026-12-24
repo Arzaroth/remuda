@@ -53,7 +53,8 @@ pub fn bind(port: u16) -> Result<(TcpListener, u16)> {
 struct Pools {
     busy: Arc<AtomicUsize>,
     turning: Arc<AtomicUsize>,
-    streams: Arc<AtomicUsize>,
+    /// Pages open on this machine, and those open on others.
+    streams: [Arc<AtomicUsize>; 2],
 }
 
 impl Pools {
@@ -63,7 +64,7 @@ impl Pools {
             return;
         };
         let app = Arc::clone(app);
-        let streams = Arc::clone(&self.streams);
+        let streams = self.streams.clone();
         // A thread that cannot be started is a refused connection, not a
         // stopped server.
         let _ = std::thread::Builder::new().spawn(move || {
@@ -159,7 +160,12 @@ fn request<'a>(head: &'a Head, body: &'a str, from: (Door, Option<IpAddr>)) -> R
         door: from.0,
         peer: from.1,
         cookie: head.header("Cookie"),
-        forwarded_for: head.header("X-Forwarded-For"),
+        // A front end that adds a line of its own puts it after the client's.
+        forwarded_for: head
+            .headers
+            .iter()
+            .rfind(|(k, _)| k.eq_ignore_ascii_case("X-Forwarded-For"))
+            .map(|(_, v)| v.as_str()),
         forwarded_proto: head.header("X-Forwarded-Proto"),
         method: &head.method,
         path: &head.path,
@@ -175,7 +181,7 @@ fn answer(
     mut stream: TcpStream,
     door: Door,
     limits: Limits,
-    streams: &Arc<AtomicUsize>,
+    streams: &[Arc<AtomicUsize>; 2],
 ) {
     let from = (door, stream.peer_addr().ok().map(|a| a.ip()));
     let deadline = Instant::now() + limits.read_for;
@@ -190,7 +196,10 @@ fn answer(
     }
     let asked = request(&head, "", from);
     if app.streams(&asked) {
-        match Slot::take(streams, limits.streams) {
+        match Slot::take(
+            &streams[usize::from(app.comes_from_afar(&asked))],
+            limits.streams,
+        ) {
             Some(_slot) => follow(app, stream, &asked, limits),
             None => close_with(stream, &error(503, "too many pages open"), LINGER),
         }
@@ -647,5 +656,69 @@ mod tests {
         second.s.write_all(b"x").unwrap();
         assert!(second.ended());
         Events::open_when_free(port);
+    }
+
+    fn head_of(headers: &[(&str, &str)]) -> Head {
+        Head {
+            method: "GET".into(),
+            path: "/".into(),
+            headers: headers
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            rest: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_front_ends_own_forwarded_line_is_the_one_read() {
+        let head = head_of(&[
+            ("X-Forwarded-For", "203.0.113.1"),
+            ("x-forwarded-for", "100.64.0.5"),
+        ]);
+        let asked = request(&head, "", (Door::Loopback, None));
+        assert_eq!(asked.forwarded_for, Some("100.64.0.5"));
+    }
+
+    #[test]
+    fn pages_open_on_other_machines_leave_this_one_its_streams() {
+        const NAME: &str = "ranch.example.net";
+        let e = env(&OFFLINE);
+        let auth = crate::remote::auth::File::at(e.store.root());
+        auth.set_password("correct horse battery").unwrap();
+        crate::remote::change(
+            e.store.root(),
+            crate::remote::Change {
+                enabled: Some(true),
+                names: Some(vec![NAME.into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let verified = auth.verify("correct horse battery").unwrap().unwrap();
+        let secret = auth.open_session(&verified, || true).unwrap();
+        let port = start(
+            &e,
+            Limits {
+                streams: 1,
+                ..Limits::default()
+            },
+        );
+        let open = |headers: String| {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            write!(s, "GET /api/events HTTP/1.1\r\n{headers}\r\n").unwrap();
+            let mut status = [0u8; 12];
+            s.read_exact(&mut status).unwrap();
+            (s, String::from_utf8_lossy(&status).into_owned())
+        };
+        let afar = || format!("Host: {NAME}\r\nCookie: remuda-{port}={secret}\r\n");
+        let here = || format!("Host: 127.0.0.1:{port}\r\nX-Remuda-Token: {TOKEN}\r\n");
+        let (_first, status) = open(afar());
+        assert_eq!(status, "HTTP/1.1 200");
+        assert_eq!(open(afar()).1, "HTTP/1.1 503");
+        let (_mine, status) = open(here());
+        assert_eq!(status, "HTTP/1.1 200");
+        assert_eq!(open(here()).1, "HTTP/1.1 503");
     }
 }

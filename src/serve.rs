@@ -976,7 +976,9 @@ impl App {
         let _lock = if path.starts_with("/api/login") {
             None
         } else {
-            Some(store.lock()?)
+            let lock = store.lock()?;
+            self.recheck(caller)?;
+            Some(lock)
         };
 
         match (method, path) {
@@ -1345,6 +1347,7 @@ impl App {
                 if !claimed {
                     bail!("the sign-in was cancelled");
                 }
+                self.recheck(caller)?;
                 let p = commands::find(&providers, provider)?;
                 let entry = remuda_core::capture::save_login(store, p, &name, force, done)?;
                 Ok(json!({"message": remuda_core::capture::stored_message(p, &entry)}))

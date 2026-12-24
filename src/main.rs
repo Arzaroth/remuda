@@ -399,7 +399,7 @@ fn remote_access(store: &Store, what: Option<&RemoteCmd>, out: &mut dyn Write) -
         }
         Some(RemoteCmd::Password) => {
             let password = seal::new_password()?;
-            remote::auth::File::at(store.root()).set_password(&password, None)?;
+            remote::auth::File::at(store.root()).set_password(&password)?;
             writeln!(out, "password saved; every browser is signed out")?;
         }
         Some(RemoteCmd::On {

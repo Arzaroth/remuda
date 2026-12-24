@@ -263,7 +263,7 @@ fn remote_vital(c: &Checkup, settings: anyhow::Result<crate::remote::Settings>) 
         Ok(s) => s,
         Err(e) => {
             return Some(
-                vital(Level::Bad, format!("{e:#}")).fix("`remuda remote on` once the file is gone"),
+                vital(Level::Bad, format!("{e:#}")).fix("delete the file, then `remuda remote on --name HOST`, with `--listen` again if it had one"),
             );
         }
     };
@@ -881,7 +881,7 @@ mod tests {
         save(&settings);
         assert!(vital().unwrap().detail.contains("set a password"));
         remote::auth::File::at(root)
-            .set_password("correct horse battery", None)
+            .set_password("correct horse battery")
             .unwrap();
         assert!(vital().unwrap().detail.contains("host name"));
         settings.names = vec!["ranch".into()];

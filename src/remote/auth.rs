@@ -52,6 +52,15 @@ pub struct File {
 /// opened for the password still in force.
 pub struct Verified(String);
 
+impl Verified {
+    fn still(&self, stored: &Stored) -> Result<()> {
+        if stored.password.as_ref() != Some(&self.0) {
+            bail!("the password has just changed; use the new one");
+        }
+        Ok(())
+    }
+}
+
 fn hasher() -> Argon2<'static> {
     Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::DEFAULT)
 }
@@ -103,14 +112,36 @@ impl File {
         Ok(self.read()?.password.is_some())
     }
 
-    /// Replaces the password and ends every session but `keep`.
-    pub fn set_password(&self, password: &str, keep: Option<&str>) -> Result<()> {
+    /// Replaces the password whatever it was, and ends every session.
+    pub fn set_password(&self, password: &str) -> Result<()> {
+        // A file that cannot be read holds nothing a new password needs, and
+        // setting one is how its owner gets back in.
+        self.replace(password, None, |_| Ok(()))
+    }
+
+    /// Replaces the password `verified` proved, and ends every session but
+    /// `keep`. Refused once the password is another one, which its owner set
+    /// meanwhile.
+    pub fn change_password(
+        &self,
+        password: &str,
+        verified: &Verified,
+        keep: Option<&str>,
+    ) -> Result<()> {
+        self.replace(password, keep, |stored| verified.still(stored))
+    }
+
+    fn replace(
+        &self,
+        password: &str,
+        keep: Option<&str>,
+        may: impl FnOnce(&Stored) -> Result<()>,
+    ) -> Result<()> {
         acceptable(password)?;
         let hash = hash(password)?;
         let _lock = fsx::lock_file(&self.lock)?;
-        // A file that cannot be read holds nothing a new password needs, and
-        // setting one is how its owner gets back in.
         let mut stored = self.read().unwrap_or_default();
+        may(&stored)?;
         stored.password = Some(hash);
         stored.sessions.retain(|s| Some(s.hash.as_str()) == keep);
         self.write(&stored)
@@ -131,16 +162,19 @@ impl File {
         Ok(matches.then(|| Verified(hash.clone())))
     }
 
-    /// The new session's secret, for the browser's cookie.
-    pub fn open_session(&self, verified: &Verified) -> Result<String> {
+    /// The new session's secret, for the browser's cookie. `on` is asked under
+    /// the lock that turning remote access off ends the sessions under, so
+    /// none is opened after that.
+    pub fn open_session(&self, verified: &Verified, on: impl FnOnce() -> bool) -> Result<String> {
         let secret = pkce::random()?;
         let session = Session {
             hash: pkce::challenge(&secret),
             renewed: fsx::now_ms(),
         };
         self.edit(|s| {
-            if s.password.as_ref() != Some(&verified.0) {
-                bail!("the password has just changed; sign in with the new one");
+            verified.still(s)?;
+            if !on() {
+                bail!("remote access has just been turned off");
             }
             s.sessions.push(session);
             let extra = s.sessions.len().saturating_sub(MOST_SESSIONS);
@@ -153,14 +187,18 @@ impl File {
     /// The live session a cookie's secret opens, by its hash.
     pub fn session(&self, secret: &str) -> Option<String> {
         let hash = pkce::challenge(secret);
+        self.is_open(&hash).then_some(hash)
+    }
+
+    pub fn is_open(&self, hash: &str) -> bool {
         let now = fsx::now_ms();
-        let stored = self.read().ok()?;
-        stored.password.as_ref()?;
-        stored
-            .sessions
-            .iter()
-            .any(|s| s.hash == hash && s.lives(now))
-            .then_some(hash)
+        self.read().is_ok_and(|stored| {
+            stored.password.is_some()
+                && stored
+                    .sessions
+                    .iter()
+                    .any(|s| s.hash == hash && s.lives(now))
+        })
     }
 
     pub fn sessions(&self) -> usize {
@@ -178,10 +216,12 @@ impl File {
             return Ok(false);
         }
         self.edit(|s| {
-            for session in s.sessions.iter_mut().filter(|s| s.hash == hash) {
+            let mut renewed = false;
+            for session in s.sessions.iter_mut().filter(|s| due(s)) {
                 session.renewed = now;
+                renewed = true;
             }
-            Ok(true)
+            Ok(renewed)
         })
     }
 
@@ -193,7 +233,7 @@ impl File {
     }
 
     pub fn end_sessions(&self) -> Result<()> {
-        if self.read()?.sessions.is_empty() {
+        if !self.path.exists() {
             return Ok(());
         }
         self.edit(|s| {
@@ -220,9 +260,12 @@ pub enum Source {
     From(Option<IpAddr>),
 }
 
-/// An IPv6 network hands each machine a /64 to pick addresses from.
+/// A provider hands each site an IPv6 /64 to pick addresses from. Private
+/// addresses, Tailscale's among them, are many machines to a /64, and one of
+/// them must not use up the others' tries.
 fn network(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
+        IpAddr::V6(v6) if v6.is_unique_local() || v6.is_unicast_link_local() => IpAddr::V6(v6),
         IpAddr::V6(v6) => {
             let mut octets = v6.octets();
             octets[8..].fill(0);
@@ -338,11 +381,11 @@ mod tests {
         let (tmp, f) = file();
         assert!(!f.has_password().unwrap());
         assert!(f.verify("").unwrap().is_none());
-        f.set_password(PASSWORD, None).unwrap();
+        f.set_password(PASSWORD).unwrap();
         let first = text(&tmp);
         assert!(first.contains("$argon2id$"), "{first}");
         assert!(!first.contains(PASSWORD));
-        f.set_password(PASSWORD, None).unwrap();
+        f.set_password(PASSWORD).unwrap();
         assert_ne!(first, text(&tmp), "the salt is reused");
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(tmp.path().join(".remote-auth.json"))
@@ -359,21 +402,21 @@ mod tests {
     #[test]
     fn a_short_or_endless_password_is_refused() {
         let (_tmp, f) = file();
-        let e = f.set_password("elevenchars", None).unwrap_err().to_string();
+        let e = f.set_password("elevenchars").unwrap_err().to_string();
         assert!(
             e.contains("12 characters") && !e.contains("elevenchars"),
             "{e}"
         );
-        assert!(f.set_password(&"x".repeat(1025), None).is_err());
+        assert!(f.set_password(&"x".repeat(1025)).is_err());
         assert!(!f.has_password().unwrap());
     }
 
     #[test]
     fn a_session_outlives_the_process_and_its_secret_is_not_on_disk() {
         let (tmp, f) = file();
-        f.set_password(PASSWORD, None).unwrap();
+        f.set_password(PASSWORD).unwrap();
         let secret = f
-            .open_session(&f.verify(PASSWORD).unwrap().unwrap())
+            .open_session(&f.verify(PASSWORD).unwrap().unwrap(), || true)
             .unwrap();
         assert!(!text(&tmp).contains(&secret));
 
@@ -388,15 +431,18 @@ mod tests {
     #[test]
     fn a_new_password_ends_every_session_but_the_one_that_set_it() {
         let (_tmp, f) = file();
-        f.set_password(PASSWORD, None).unwrap();
+        f.set_password(PASSWORD).unwrap();
         let v = f.verify(PASSWORD).unwrap().unwrap();
-        let (mine, other) = (f.open_session(&v).unwrap(), f.open_session(&v).unwrap());
+        let (mine, other) = (
+            f.open_session(&v, || true).unwrap(),
+            f.open_session(&v, || true).unwrap(),
+        );
         let keep = f.session(&mine).unwrap();
-        f.set_password("another long password", Some(&keep))
+        f.change_password("another long password", &v, Some(&keep))
             .unwrap();
         assert!(f.session(&mine).is_some());
         assert_eq!(f.session(&other), None);
-        let e = f.open_session(&v).unwrap_err().to_string();
+        let e = f.open_session(&v, || true).unwrap_err().to_string();
         assert!(e.contains("just changed"), "{e}");
         f.end_sessions().unwrap();
         assert_eq!(f.session(&mine), None);
@@ -405,9 +451,9 @@ mod tests {
     #[test]
     fn a_session_ends_when_its_browser_stays_away_and_is_renewed_when_it_does_not() {
         let (tmp, f) = file();
-        f.set_password(PASSWORD, None).unwrap();
+        f.set_password(PASSWORD).unwrap();
         let secret = f
-            .open_session(&f.verify(PASSWORD).unwrap().unwrap())
+            .open_session(&f.verify(PASSWORD).unwrap().unwrap(), || true)
             .unwrap();
         let hash = f.session(&secret).unwrap();
         assert!(!f.renew(&hash).unwrap());
@@ -439,7 +485,7 @@ mod tests {
             "{e}"
         );
         assert_eq!(f.session("x"), None);
-        f.set_password(PASSWORD, None).unwrap();
+        f.set_password(PASSWORD).unwrap();
         assert!(f.verify(PASSWORD).unwrap().is_some());
     }
 
@@ -472,6 +518,13 @@ mod tests {
         }
         assert!(t.wait(from("2001:db8::ffff:2"), now).is_some());
         assert_eq!(t.wait(from("2001:db8:0:1::1"), now), None);
+
+        let node = from("fd7a:115c:a1e0::1");
+        for _ in 0..FREE {
+            t.wrong(node, now);
+        }
+        assert!(t.wait(node, now).is_some());
+        assert_eq!(t.wait(from("fd7a:115c:a1e0::2"), now), None);
     }
 
     #[test]
@@ -487,5 +540,34 @@ mod tests {
         assert_eq!(t.wait(Source::Owner, now), None);
         t.wrong(Source::Owner, now);
         assert_eq!(t.wait(Source::Owner, now), None);
+    }
+
+    #[test]
+    fn a_password_replaced_meanwhile_proves_nothing() {
+        let (_tmp, f) = file();
+        f.set_password(PASSWORD).unwrap();
+        let stale = f.verify(PASSWORD).unwrap().unwrap();
+        f.set_password("the owner's new one").unwrap();
+        assert!(
+            f.change_password("someone else's one", &stale, None)
+                .is_err()
+        );
+        assert!(f.open_session(&stale, || true).is_err());
+        assert!(f.verify("the owner's new one").unwrap().is_some());
+    }
+
+    #[test]
+    fn no_session_opens_or_is_renewed_once_it_was_ended() {
+        let (_tmp, f) = file();
+        f.end_sessions().unwrap();
+        assert!(!f.path.exists());
+        f.set_password(PASSWORD).unwrap();
+        let v = f.verify(PASSWORD).unwrap().unwrap();
+        assert!(f.open_session(&v, || false).is_err());
+        assert_eq!(f.sessions(), 0);
+        let hash = f.session(&f.open_session(&v, || true).unwrap()).unwrap();
+        f.end_session(&hash).unwrap();
+        assert!(!f.is_open(&hash));
+        assert!(!f.renew(&hash).unwrap());
     }
 }

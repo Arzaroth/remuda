@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use super::{App, Door, Request, Response};
@@ -86,7 +86,7 @@ impl App {
     pub(super) fn admit(&self, req: &Request) -> Result<Caller, Response> {
         let host = req.host.unwrap_or_default();
         let local = req.door == Door::Loopback && self.is_local(host);
-        let on = std::cell::LazyCell::new(|| self.remote_on());
+        let on = (!local).then(|| self.remote_on()).flatten();
         if !local && !on.as_ref().is_some_and(|s| s.answers_to(host, self.port)) {
             return Err(refusal(
                 403,
@@ -118,16 +118,14 @@ impl App {
             .is_some_and(|t| same(t.as_bytes(), self.token.as_bytes()));
         let who = if token {
             Who::Token
-        } else if on.is_some()
-            && let Some(signed) = self.sessions_sent(req).into_iter().next()
-        {
+        } else if !local && let Some(signed) = self.sessions_sent(req).into_iter().next() {
             Who::Session(signed)
         } else {
             Who::Nobody
         };
         if req.path.starts_with("/api/") {
             match who {
-                Who::Nobody if on.is_some() => {
+                Who::Nobody if !local => {
                     return Err(Response::json(
                         401,
                         json!({"error": "sign in to use this page", "signIn": true}),
@@ -146,6 +144,22 @@ impl App {
             remote: !local,
             who,
         })
+    }
+
+    /// Whether an admitted caller would still be admitted: a request can wait
+    /// long after its check, while its session is ended.
+    pub(super) fn recheck(&self, caller: &Caller) -> Result<()> {
+        match &caller.who {
+            Who::Session(s) if self.remote_on().is_none() || !self.auth_file().is_open(&s.hash) => {
+                bail!("this browser was signed out before that could be done")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether an admitted request comes from another machine.
+    pub fn comes_from_afar(&self, req: &Request) -> bool {
+        self.admit(req).is_ok_and(|caller| caller.remote)
     }
 
     /// A browser refuses to replace a `Secure` cookie over http, so each
@@ -233,7 +247,7 @@ impl App {
     pub(super) fn session_route(&self, req: &Request, caller: &Caller) -> Option<Response> {
         let body = || serde_json::from_str::<Value>(req.body).unwrap_or(Value::Null);
         let answer = match (req.method, req.path, &caller.who) {
-            ("POST", "/sign-in", _) if self.remote_on().is_some() => {
+            ("POST", "/sign-in", _) if caller.remote => {
                 self.sign_in(req, caller, text(&body(), "password"))
             }
             ("GET", "/api/token", Who::Session(s)) => self.auth_file().renew(&s.hash).map(|due| {
@@ -263,7 +277,9 @@ impl App {
             Ok(verified) => verified,
             Err(refused) => return Ok(refused),
         };
-        let secret = self.auth_file().open_session(&verified)?;
+        let secret = self
+            .auth_file()
+            .open_session(&verified, || self.remote_on().is_some())?;
         Ok(Response::json(200, json!({})).with(
             "Set-Cookie",
             self.cookie(&secret, over_tls(req), SESSION_FOR),
@@ -272,9 +288,9 @@ impl App {
 
     fn change_password(&self, req: &Request, caller: &Caller, body: &Value) -> Result<Response> {
         let auth = self.auth_file();
-        if auth.has_password()? {
+        let verified = if auth.has_password()? {
             match self.try_password(self.source(req, caller), text(body, "current")) {
-                Ok(_) => {}
+                Ok(verified) => Some(verified),
                 Err(refused) if refused.status == 401 => {
                     return Ok(refusal(403, "the current password is wrong"));
                 }
@@ -285,12 +301,18 @@ impl App {
                 403,
                 "only this machine can set the first password: `remuda remote password`",
             ));
-        }
+        } else {
+            None
+        };
         let keep = match &caller.who {
             Who::Session(s) => Some(s.hash.as_str()),
             _ => None,
         };
-        auth.set_password(text(body, "password"), keep)?;
+        let next = text(body, "password");
+        match &verified {
+            Some(verified) => auth.change_password(next, verified, keep)?,
+            None => auth.set_password(next)?,
+        }
         eprintln!("remote access: the password was changed from the page");
         Ok(Response::json(
             200,
@@ -447,11 +469,17 @@ impl App {
 fn urls(s: &Settings, port: u16) -> Vec<Value> {
     let mut out = Vec::new();
     for name in &s.names {
-        let own_port = port_of(name).is_some();
-        if !s.listen.is_empty() && !own_port {
-            out.push(json!({"url": format!("http://{name}:{port}"), "front": false}));
+        let given = port_of(name);
+        let ours = given.is_some_and(|p| p.parse() == Ok(port));
+        if !s.listen.is_empty() && (given.is_none() || ours) {
+            let port = if ours {
+                String::new()
+            } else {
+                format!(":{port}")
+            };
+            out.push(json!({"url": format!("http://{name}{port}"), "front": false}));
         }
-        if s.listen.is_empty() || own_port || name.ends_with(".ts.net") {
+        if s.listen.is_empty() || (given.is_some() && !ours) || name.ends_with(".ts.net") {
             out.push(json!({"url": format!("https://{name}"), "front": true}));
         }
     }

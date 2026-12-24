@@ -233,7 +233,10 @@ pub fn host_name(raw: &str) -> Result<String> {
     if ip.is_none() && !labels(host) {
         return Err(wrong());
     }
-    Ok(name)
+    Ok(match ip {
+        Some(IpAddr::V6(v6)) => format!("[{v6}]{}", &name[host.len()..]),
+        _ => name,
+    })
 }
 
 #[cfg(test)]
@@ -363,5 +366,16 @@ mod tests {
         );
         assert!(names(&[]).refused(true).unwrap().contains("host name"));
         assert_eq!(names(&["ranch"]).refused(true), None);
+    }
+
+    #[test]
+    fn an_ipv6_name_is_kept_as_a_browser_writes_it() {
+        for (given, kept) in [
+            ("[FD7A:0:0:0:0:0:0:1]", "[fd7a::1]"),
+            ("[fd7a:0:0::1]:8443", "[fd7a::1]:8443"),
+            ("fd7a:0::1", "[fd7a::1]"),
+        ] {
+            assert_eq!(host_name(given).unwrap(), kept);
+        }
     }
 }
