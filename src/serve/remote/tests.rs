@@ -338,6 +338,26 @@ fn signing_out_ends_that_browsers_session_alone() {
 }
 
 #[test]
+fn signing_out_ends_the_sessions_of_both_schemes() {
+    let e = env(&OFFLINE);
+    let app = app(&e);
+    turn_on(&app);
+    let plain = sign_in(&app);
+    let body = password(PASSWORD);
+    let secure = cookie_of(&app.handle(&front("POST", "/sign-in", &body, "")));
+    let both = format!("{plain}; {secure}");
+    let r = app.handle(&front("POST", "/api/session/end", "{}", &both));
+    let cleared = r.headers.iter().filter(|(k, _)| *k == "Set-Cookie");
+    assert_eq!((r.status, cleared.count()), (200, 2));
+    for cookie in [&plain, &secure, &both] {
+        assert_eq!(
+            app.handle(&front("GET", "/api/state", "", cookie)).status,
+            401
+        );
+    }
+}
+
+#[test]
 fn a_new_password_ends_every_other_session() {
     let e = env(&OFFLINE);
     let app = app(&e);

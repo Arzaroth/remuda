@@ -201,8 +201,7 @@ pub fn host_name(raw: &str) -> Result<String> {
     if let Ok(IpAddr::V6(v6)) = name.parse::<IpAddr>() {
         return host_name(&format!("[{v6}]"));
     }
-    let wrong =
-        || anyhow!("{raw:?} is not a host name; write it as ranch or ranch.example.net");
+    let wrong = || anyhow!("{raw:?} is not a host name; write it as ranch or ranch.example.net");
     let host = match port_of(&name) {
         Some(port) => {
             if port.parse::<u16>().ok().filter(|p| *p > 0).is_none() {
@@ -253,12 +252,7 @@ mod tests {
 
     #[test]
     fn only_the_names_given_are_answered_with_no_port_or_the_pages_own() {
-        let s = names(&[
-            "Ranch",
-            "ranch.tail1.ts.net",
-            "fd7a::1",
-            "edge.test:8443",
-        ]);
+        let s = names(&["Ranch", "ranch.tail1.ts.net", "fd7a::1", "edge.test:8443"]);
         for host in [
             "ranch:7429",
             "RANCH:7429",

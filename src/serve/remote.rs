@@ -119,7 +119,7 @@ impl App {
         let who = if token {
             Who::Token
         } else if on.is_some()
-            && let Some(signed) = self.signed_in(req)
+            && let Some(signed) = self.sessions_sent(req).into_iter().next()
         {
             Who::Session(signed)
         } else {
@@ -164,22 +164,24 @@ impl App {
         )
     }
 
-    fn signed_in(&self, req: &Request) -> Option<Signed> {
+    /// Every session the request carries. A browser that signed in over http
+    /// and over https sends both cookies to the https page.
+    fn sessions_sent(&self, req: &Request) -> Vec<Signed> {
         let auth = self.auth_file();
-        let sent = req.cookie?.split(';');
-        for (name, secret) in sent.filter_map(|c| c.trim().split_once('=')) {
-            let secure = name == self.cookie_name(true);
-            if (secure || name == self.cookie_name(false))
-                && let Some(hash) = auth.session(secret)
-            {
-                return Some(Signed {
-                    hash,
+        let sent = req.cookie.unwrap_or_default().split(';');
+        sent.filter_map(|c| c.trim().split_once('='))
+            .filter_map(|(name, secret)| {
+                let secure = name == self.cookie_name(true);
+                if !secure && name != self.cookie_name(false) {
+                    return None;
+                }
+                Some(Signed {
+                    hash: auth.session(secret)?,
                     secret: secret.to_owned(),
                     secure,
-                });
-            }
-        }
-        None
+                })
+            })
+            .collect()
     }
 
     /// The machine a password comes from. A front end on this machine says
@@ -243,12 +245,13 @@ impl App {
                     false => answer,
                 }
             }),
-            ("POST", "/api/session/end", Who::Session(s)) => {
-                self.auth_file().end_session(&s.hash).map(|()| {
-                    Response::json(200, json!({}))
-                        .with("Set-Cookie", self.cookie("", s.secure, Duration::ZERO))
-                })
-            }
+            ("POST", "/api/session/end", Who::Session(_)) => self
+                .sessions_sent(req)
+                .iter()
+                .try_fold(Response::json(200, json!({})), |answer, s| {
+                    self.auth_file().end_session(&s.hash)?;
+                    Ok(answer.with("Set-Cookie", self.cookie("", s.secure, Duration::ZERO)))
+                }),
             ("POST", "/api/remote/password", _) => self.change_password(req, caller, &body()),
             _ => return None,
         };
