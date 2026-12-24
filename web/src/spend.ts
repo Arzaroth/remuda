@@ -97,6 +97,12 @@ export function since(days: number, today = new Date()): string {
   return iso(d);
 }
 
+/** The dates of a range `days` long, ending on the day of `at`. */
+export function lastDays(days: number, at: number): string[] {
+  const today = new Date(at);
+  return dates(since(days, today), iso(today));
+}
+
 /** One value per date per series, for a chart over `days`. */
 export function daily(
   rows: SpendRow[],

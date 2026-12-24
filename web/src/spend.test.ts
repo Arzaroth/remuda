@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisMoney, by, cacheHit, compact, daily, dates, loginName, money, since, sum, total, type SpendRow } from './spend';
+import { axisMoney, by, cacheHit, compact, daily, dates, lastDays, loginName, money, since, sum, total, type SpendRow } from './spend';
 
 const row = (over: Partial<SpendRow>): SpendRow => ({
   date: '2026-10-30',
@@ -38,6 +38,12 @@ describe('spend', () => {
   it('starts a range so it ends today', () => {
     expect(since(7, new Date('2026-11-01T09:00:00'))).toBe('2026-10-26');
     expect(since(1, new Date('2026-11-01T23:00:00'))).toBe('2026-11-01');
+  });
+
+  it('moves a range on when the day turns while the page is open', () => {
+    const late = new Date('2026-11-01T23:59:00').getTime();
+    expect(lastDays(2, late)).toEqual(['2026-10-31', '2026-11-01']);
+    expect(lastDays(2, late + 120_000)).toEqual(['2026-11-01', '2026-11-02']);
   });
 
   it('reads the cache hit off the prompt tokens', () => {

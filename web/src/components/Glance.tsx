@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { api } from '../api';
 import { GLANCES, REACH, asked, changeText, periods, requestFigure, spendFigures, type Figure } from '../compare';
 import type { Measure } from '../insight';
@@ -61,6 +61,7 @@ const between = (days: string[]): JSX.Element =>
 
 export function Glance() {
   const [spend, setSpend] = createSignal<SpendAnswer | null>(null);
+  const [answered, setAnswered] = createSignal(0);
   const [requests, setRequests] = createSignal<RequestsAnswer | null>(null);
   const [failed, setFailed] = createSignal(false);
   const [beat, setBeat] = createSignal(0);
@@ -79,9 +80,10 @@ export function Glance() {
     on([range, beat], ([n]) => {
       const mine = ++seq;
       fetched = Date.now();
+      const land = (r: SpendAnswer) => mine === seq && batch(() => (setAnswered(n), setSpend(r)));
       api<SpendAnswer>('/api/usage/spend', { days: asked(n) }).then(
-        (r) => mine === seq && setSpend(r),
-        () => mine === seq && setSpend({ unavailable: 'no answer' }),
+        (r) => land(r),
+        () => land({ unavailable: 'no answer' }),
       );
       api<RequestsAnswer>('/api/usage/requests', { days: REACH }).then(
         (r) => mine === seq && (setRequests(r), setFailed(false)),
@@ -93,26 +95,26 @@ export function Glance() {
   const today = createMemo(() => new Date(now()).toDateString());
   const p = createMemo(() => periods(range(), new Date(today())));
   const within = () => GLANCES.find(([n]) => n === range())![1];
+  const asking = () => !spend() || answered() < range();
   const spent = createMemo(() => {
-    const e = spend()?.export;
+    const e = asking() ? undefined : spend()?.export;
     return e ? spendFigures(e.rows, e.coversFrom, p()) : null;
   });
-  const asking = () => !spend();
   const none = () => !!spent() && spent()!.tokens.value === 0 && spent()!.spend.value === 0;
   const missing = () => (asking() ? 'asking TokenGauge' : !spent() ? 'no answer from TokenGauge' : none() ? `no use in ${within()}` : undefined);
   const said = (text: () => string) => (none() ? 'None' : missing() ? '-' : text());
   const figure = (k: 'spend' | 'tokens' | 'cache') => (missing() ? undefined : spent()![k]);
 
-  const answered = createMemo(() => (requests() ? requestFigure(requests()!.rows, p()) : null));
+  const asks = createMemo(() => (requests() ? requestFigure(requests()!.rows, p()) : null));
   const never = () => requests()?.rows.length === 0;
   const proxyNote = () => {
     if (failed()) return 'no answer';
     if (!requests()) return 'reading the log';
     if (never()) return store.s?.proxy?.enabled ? 'nothing has asked it yet' : 'the proxy is not in use';
-    return answered()!.value === 0 ? `none in ${within()}` : undefined;
+    return asks()!.value === 0 ? `none in ${within()}` : undefined;
   };
   const compared = () => {
-    const f = [figure('spend'), figure('tokens'), figure('cache'), proxyNote() ? undefined : answered()];
+    const f = [figure('spend'), figure('tokens'), figure('cache'), proxyNote() ? undefined : asks()];
     return f.some((x) => x && 'by' in x.change);
   };
   return (
@@ -141,8 +143,8 @@ export function Glance() {
         />
         <Tell
           label="Proxy requests"
-          figure={proxyNote() ? undefined : answered()!}
-          value={failed() || !requests() ? '-' : never() || answered()!.value === 0 ? 'None' : compact(answered()!.value!)}
+          figure={proxyNote() ? undefined : asks()!}
+          value={failed() || !requests() ? '-' : never() || asks()!.value === 0 ? 'None' : compact(asks()!.value!)}
           note={proxyNote()}
           to={{ page: 'usage', tab: 'requests' }}
         />

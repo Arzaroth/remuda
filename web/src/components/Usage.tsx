@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onMount, Show } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, For, on, onMount, Show } from 'solid-js';
 import { api } from '../api';
 import { plural } from '../format';
 import {
@@ -23,12 +23,10 @@ import {
   cacheHit,
   compact,
   daily,
-  dates,
-  iso,
+  lastDays,
   loginName,
   money,
   percent,
-  since,
   sum,
   total,
   usdOf,
@@ -182,7 +180,7 @@ function Figures(props: { sum: Sum; measure: Measure; sessions: boolean; clis: n
 function Spend(props: { answer: SpendAnswer; days: number; provider: string | null; login: string | null }) {
   const [model, setModel] = createSignal<string | null>(null);
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
-  const range = createMemo(() => dates(since(props.days), iso(new Date())));
+  const range = createMemo(() => lastDays(props.days, now()));
   const all = createMemo(() => {
     const wanted = new Set(range());
     return (props.answer.export?.rows ?? []).filter((r) => wanted.has(r.date));
@@ -358,7 +356,7 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
 
 function Requests(props: { answer: RequestsAnswer; days: number; provider: string | null; login: string | null; key: string | null }) {
   const key = () => props.key;
-  const range = createMemo(() => dates(since(props.days), iso(new Date())));
+  const range = createMemo(() => lastDays(props.days, now()));
   const rows = createMemo(() =>
     props.answer.rows.filter(
       (r) =>
@@ -516,6 +514,7 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
   const [key, setKey] = createSignal<string | null>(null);
   const [spend, setSpend] = createSignal<SpendAnswer | null>(null);
   const [requests, setRequests] = createSignal<RequestsAnswer | null>(null);
+  const [answered, setAnswered] = createSignal({ spend: days(), requests: days() });
   const [value, setValue] = createSignal<ValueAnswer | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let fetches = 0;
@@ -523,14 +522,19 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
   createEffect(
     on([now, days, () => props.tab], ([, d, tab]) => {
       const seq = ++fetches;
+      const land = (put: () => void) => seq === fetches && batch(() => (put(), setError(null)));
       const done = (e: unknown) => seq === fetches && setError((e as Error).message);
       if (tab === 'spend')
-        api<SpendAnswer>('/api/usage/spend', { days: d }).then((r) => seq === fetches && (setSpend(r), setError(null)), done);
-      else if (tab === 'value') api<ValueAnswer>('/api/usage/value', {}).then((r) => seq === fetches && (setValue(r), setError(null)), done);
+        api<SpendAnswer>('/api/usage/spend', { days: d }).then((r) => land(() => (setSpend(r), setAnswered((a) => ({ ...a, spend: d })))), done);
+      else if (tab === 'value') api<ValueAnswer>('/api/usage/value', {}).then((r) => land(() => setValue(r)), done);
       else
-        api<RequestsAnswer>('/api/usage/requests', { days: d }).then((r) => seq === fetches && (setRequests(r), setError(null)), done);
+        api<RequestsAnswer>('/api/usage/requests', { days: d }).then((r) => land(() => (setRequests(r), setAnswered((a) => ({ ...a, requests: d })))), done);
     }),
   );
+  const waiting = () =>
+    !error() &&
+    ((props.tab === 'spend' && !!spend() && answered().spend !== days()) ||
+      (props.tab === 'requests' && !!requests() && answered().requests !== days()));
   const providerIds = createMemo(() => {
     const ids = new Set<string>();
     for (const r of spend()?.export?.rows ?? []) ids.add(r.provider);
@@ -572,6 +576,11 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
       <div class="u-filters">
         <Show when={props.tab !== 'value'}>
           <Chips label="Range" value={days()} options={RANGES} onPick={setDays} />
+          <Show when={waiting()}>
+            <span class="note" role="status">
+              Asking for {RANGES.find(([n]) => n === days())?.[1]}…
+            </span>
+          </Show>
         </Show>
         <Show when={providerIds().length > 1}>
           <Chips
@@ -605,13 +614,13 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
         <Show when={spend()} fallback={<p class="note">Asking TokenGauge…</p>}>
           {(a) => (
             <Show when={a().export} fallback={<p class="note">No spend to show: {a().unavailable}.</p>}>
-              <Spend answer={a()} days={days()} provider={provider()} login={login()} />
+              <Spend answer={a()} days={answered().spend} provider={provider()} login={login()} />
             </Show>
           )}
         </Show>
       </Show>
       <Show when={props.tab === 'requests'}>
-        <Show when={requests()}>{(a) => <Requests answer={a()} days={days()} provider={provider()} login={login()} key={key()} />}</Show>
+        <Show when={requests()}>{(a) => <Requests answer={a()} days={answered().requests} provider={provider()} login={login()} key={key()} />}</Show>
       </Show>
       <Show when={props.tab === 'value'}>
         <Show when={value()} fallback={<p class="note">Asking TokenGauge…</p>}>
