@@ -17,6 +17,10 @@
     "crates/remuda-proxy/src/*.rs",
     "src/proxy/*.rs"
   ],
+  "brain/features/proxy.md": [
+    "src/proxy/traffic.rs",
+    "src/serve/traffic.rs"
+  ],
   "brain/architecture/web.md": [
     "web/src/api.ts",
     "src/value.rs"
@@ -36,6 +40,7 @@
     "web/src/components/Value.tsx",
     "web/src/looks.ts",
     "web/src/compare.ts",
-    "web/src/insight.ts"
+    "web/src/insight.ts",
+    "web/src/traffic.ts"
   ]
 }

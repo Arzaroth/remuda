@@ -16,6 +16,11 @@
   per day and rank what it went to, by model, CLI or login. A click in the
   legend hides a series and rescales the chart. Tokens and cost are also shown
   by kind: new input, cache write, cache read and output.
+- The Overview shows requests through the API proxy as they come in: a light
+  goes from the key to the model to the login and comes back with how it went.
+  A refusal and the next target the proxy tried show as they happened. Below
+  are counts for the last 15 minutes and the logins the proxy lets rest, with
+  the time left. The panel folds away and stands still under reduced motion.
 
 ### Changed
 
