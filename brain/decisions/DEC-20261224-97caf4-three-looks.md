@@ -14,7 +14,7 @@
 
 **Where** `web/src/looks.ts#LOOKS` `web/src/components/SkinSwitch.tsx#SkinSwitch` `web/src/components/ThemeSwitch.tsx#ThemeSwitch` `web/src/components/Choice.tsx#Choice` `web/src/styles.css` `web/serve.html`
 
-**Tests** No automated test covers the switches or the colours. `web/package.json` type-checks the components in its build script.
+**Tests** `web/src/looks.test.ts` runs the head script for every look and for stored values it does not know, checks Slate's text and surface pairs at 4.5:1 in light and dark, and checks that its greys have no tint. `web/vitest.config.ts` lets it read the stylesheet. No automated test covers the switches or the colours of Sage and Instrument.
 
 **Evidence** brain/features/web-page.md describes the looks and the storage keys. The branch feature/slate-look added Slate on 2026-12-24.
 
