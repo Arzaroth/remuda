@@ -9,6 +9,7 @@ import { closeSheet, openSheet, sheet } from './sheet';
 import { AutoMode, dirty } from './components/AutoMode';
 import { Logins } from './components/Group';
 import { Glance, GlanceRange } from './components/Glance';
+import { Live } from './components/Live';
 import { Health } from './components/Health';
 import { Log } from './components/Log';
 import { Routing } from './components/Routing';
@@ -173,6 +174,7 @@ export function App() {
                       <GlanceRange />
                     </header>
                     <Glance />
+                    <Live />
                     <Strip />
                   </div>
                 </Match>

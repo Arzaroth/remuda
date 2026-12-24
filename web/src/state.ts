@@ -7,6 +7,11 @@ const [now, setNow] = createSignal(Date.now());
 export { now };
 export const tick = () => setNow(Date.now());
 
+const [changes, setChanges] = createSignal(0);
+/** Moves each time remuda says that something changed. */
+export { changes };
+export const pulse = () => setChanges((n) => n + 1);
+
 const [store, setStore] = createStore<{ s: State | null; error: string | null; loaded: boolean }>({
   s: null,
   error: null,

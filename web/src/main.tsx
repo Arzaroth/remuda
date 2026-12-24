@@ -2,13 +2,14 @@ import { render } from 'solid-js/web';
 import { follow } from './api';
 import { App } from './App';
 import { loadConfig } from './components/AutoMode';
-import { load, reload, tick } from './state';
+import { load, pulse, reload, tick } from './state';
 import './styles.css';
 
 render(() => <App />, document.getElementById('root')!);
 
 const changes = new BroadcastChannel('remuda-changes');
 const refresh = () => {
+  pulse();
   reload();
   loadConfig();
 };
