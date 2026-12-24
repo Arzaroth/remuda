@@ -13,6 +13,7 @@ import {
   fresh,
   line,
   loginId,
+  lookout,
   merged,
   nextTurn,
   plan,
@@ -213,18 +214,14 @@ export function Live() {
     });
   }
 
-  let watching = false;
+  const sight = lookout();
   let asking = false;
   let again = false;
-  let gap = gaps();
   async function look() {
     if (document.hidden || !running()) return;
     if (asking) return void (again = true);
     asking = true;
-    if (gap !== gaps()) {
-      gap = gaps();
-      watching = false;
-    }
+    const mine = sight.ask();
     try {
       const held = tries();
       const last = held.length ? held[held.length - 1].n : 0;
@@ -232,15 +229,15 @@ export function Live() {
       const same = !began() || answer.since === began();
       if (!same && last) answer = await api<TrafficAnswer>('/api/proxy/traffic', { after: 0 });
       const at = performance.now();
-      const live = fresh(answer.tries, same ? last : 0, answer.now, watching && !document.hidden);
+      const live = fresh(answer.tries, same ? last : 0, answer.now, mine.draws() && !document.hidden);
       setBegan(answer.since);
       setAhead(answer.now - Date.now());
       setRests(answer.rests.map((r) => ({ ...r, until: at + r.ms })));
       setTries(merged(held, answer.tries, same));
-      watching = true;
+      mine.done();
       draw(live);
     } catch {
-      watching = false;
+      sight.lose();
     } finally {
       asking = false;
       if (again) {
@@ -250,13 +247,14 @@ export function Live() {
     }
   }
 
+  createEffect(on(gaps, sight.lose, { defer: true }));
   createEffect(on([changes, running], () => void look()));
   createEffect(on(ground, () => air.forEach((a) => a.place()), { defer: true }));
   createEffect(on(shown, (s) => s || land(), { defer: true }));
   onMount(() => {
     const seen = () => {
       if (document.hidden) {
-        watching = false;
+        sight.lose();
         land();
       } else {
         setBeat(beat() + 1);

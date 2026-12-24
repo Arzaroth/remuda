@@ -12,7 +12,7 @@
 
 **Why** The proxy records a try once it has ended, so a light is a replay and must not read as work in progress. A queue of lights would fall behind the proxy and show a burst long after it. Six cross a map this size without hiding each other. One try takes three seconds to cross, so two fit in the six seconds. The last two are drawn rather than the first, so that a light ends on the answer. A name can be given to another account, and a map by name alone would show one account's requests beside the quota of the other. The order of a column does not follow its counts, or stops would trade places as requests come in. Animations run in the browser and end by themselves, so an idle page does nothing but count a rest down.
 
-**Where** `web/src/components/Live.tsx#Live` `web/src/components/Live.tsx#fly` `web/src/traffic.ts#flights` `web/src/traffic.ts#fresh` `web/src/traffic.ts#stale` `web/src/traffic.ts#loginId` `web/src/traffic.ts#merged` `web/src/traffic.ts#cast` `web/src/traffic.ts#tally` `web/src/traffic.ts#LIGHTS` `web/src/state.ts#pulse` `web/src/api.ts#follow`
+**Where** `web/src/components/Live.tsx#Live` `web/src/components/Live.tsx#fly` `web/src/traffic.ts#flights` `web/src/traffic.ts#fresh` `web/src/traffic.ts#stale` `web/src/traffic.ts#lookout` `web/src/traffic.ts#loginId` `web/src/traffic.ts#merged` `web/src/traffic.ts#cast` `web/src/traffic.ts#tally` `web/src/traffic.ts#LIGHTS` `web/src/state.ts#pulse` `web/src/api.ts#follow`
 
 **Tests** `web/src/traffic.test.ts` covers grouping, a burst of 500, a page that was not watching, a restart, choosing what to show, names shared by two accounts, counts and rests. `web/src/api.test.ts` covers a stream that was down.
 

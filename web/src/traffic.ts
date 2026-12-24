@@ -40,6 +40,22 @@ export const stale = (t: Try, now: number) => now - t.at > FRESH;
 export const fresh = (tries: Try[], after: number, now: number, watching: boolean) =>
   watching ? tries.filter((t) => t.n > after && !stale(t, now)) : [];
 
+/**
+ * Whether an answer's tries may be drawn. Not after the page lost sight of the
+ * proxy, even while that answer was on its way: the next one catches up first.
+ */
+export function lookout() {
+  let lost = 1;
+  let caught = 0;
+  return {
+    lose: () => void lost++,
+    ask() {
+      const seen = lost;
+      return { draws: () => caught === seen && lost === seen, done: () => void (caught = seen) };
+    },
+  };
+}
+
 export type Ask = { call: number; key: string | null; tries: Try[]; last: Try };
 
 /** One entry per client request, by when it was last heard of. */

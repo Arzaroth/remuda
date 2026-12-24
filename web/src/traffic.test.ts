@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEPT, LEGS, LIGHTS, asks, cast, flights, fresh, line, loginId, merged, nextTurn, plan, reach, restFor, roomFor, since, stale, tally, took, way, type Rest, type Try } from './traffic';
+import { KEPT, LEGS, LIGHTS, asks, cast, flights, fresh, line, loginId, lookout, merged, nextTurn, plan, reach, restFor, roomFor, since, stale, tally, took, way, type Rest, type Try } from './traffic';
 
 const NOW = 1_000_000_000;
 const one = (n: number, call: number, more: Partial<Try> = {}): Try => ({
@@ -41,6 +41,31 @@ describe('what is drawn', () => {
     const tries = [one(1, 1), one(2, 2, { at: NOW - 60_000 }), one(3, 3, { at: NOW - 2000 })];
     expect(fresh(tries, 1, NOW, true).map((t) => t.n)).toEqual([3]);
     expect(fresh(tries, 0, NOW, false)).toEqual([]);
+  });
+  it('draws nothing of the first answer, nor of the next after a loss', () => {
+    const sight = lookout();
+    const drawn = () => {
+      const mine = sight.ask();
+      const draws = mine.draws();
+      mine.done();
+      return draws;
+    };
+    expect([drawn(), drawn(), drawn()]).toEqual([false, true, true]);
+    sight.lose();
+    expect([drawn(), drawn()]).toEqual([false, true]);
+  });
+  it('draws neither an answer that was on its way during a loss nor the one that catches up', () => {
+    const sight = lookout();
+    sight.ask().done();
+    const mine = sight.ask();
+    expect(mine.draws()).toBe(true);
+    sight.lose();
+    expect(mine.draws()).toBe(false);
+    mine.done();
+    const next = sight.ask();
+    expect(next.draws()).toBe(false);
+    next.done();
+    expect(sight.ask().draws()).toBe(true);
   });
   it('lets a try wait six seconds and no more', () => {
     expect([5999, 6000, 6001].map((ms) => stale(one(1, 1), NOW + ms))).toEqual([false, false, true]);
