@@ -8,6 +8,7 @@ mod doctor;
 mod export;
 mod gauge;
 mod http;
+mod interfaces;
 mod launchd;
 mod paths;
 mod pins;

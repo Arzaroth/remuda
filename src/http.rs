@@ -225,6 +225,7 @@ mod tests {
                 etc: e.tmp.path().join("etc"),
                 route: e.tmp.path().join("route"),
                 lan_address: || None,
+                interfaces: Vec::new,
             },
             providers,
             TOKEN.into(),

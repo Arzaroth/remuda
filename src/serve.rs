@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -15,6 +15,7 @@ use crate::config;
 use crate::doctor;
 use crate::fsx;
 use crate::gauge;
+use crate::interfaces;
 use crate::logbook::{self, By, Event, Kind};
 use crate::ops;
 use crate::paths;
@@ -59,6 +60,8 @@ pub struct Places {
     pub route: PathBuf,
     /// The address other machines reach this one at.
     pub lan_address: fn() -> Option<std::net::IpAddr>,
+    /// Every address other machines could use, with its interface.
+    pub interfaces: fn() -> Vec<(String, std::net::IpAddr)>,
 }
 
 impl Places {
@@ -75,6 +78,7 @@ impl Places {
             etc: PathBuf::from("/etc"),
             route: PathBuf::from("/proc/net/route"),
             lan_address: proxy::lan_address,
+            interfaces: interfaces::here,
         }
     }
 }
@@ -89,13 +93,17 @@ const VERSIONS_FRESH: Duration = Duration::from_secs(15 * 60);
 /// firewall-cmd is a Python program, too slow to run on every state.
 const FIREWALL_FRESH: Duration = Duration::from_secs(10);
 
-/// The last firewall verdict, asked on a thread of its own so that no
+/// A port, and the address of this machine others reach it at: none for the
+/// one the default route leaves from.
+type Facing = (u16, Option<std::net::IpAddr>);
+
+/// The last firewall verdicts, asked on a thread of its own so that no
 /// request waits on firewall-cmd under the store's lock.
 #[derive(Default)]
 struct FirewallSeen {
-    verdict: Option<(Instant, u16, Option<proxy::firewall::Verdict>)>,
-    asking: bool,
-    /// Moves when the verdict does, so the page hears of it.
+    verdicts: HashMap<Facing, (Instant, Option<proxy::firewall::Verdict>)>,
+    asking: HashSet<Facing>,
+    /// Moves when a verdict does, so the page hears of it.
     changes: u64,
 }
 
@@ -521,27 +529,35 @@ impl App {
 
     /// The firewall in front of the proxy's port, while other machines are
     /// meant to reach it.
-    fn firewall(&self, s: &proxy::settings::Settings) -> Option<proxy::firewall::Verdict> {
+    fn proxy_firewall(&self, s: &proxy::settings::Settings) -> Option<proxy::firewall::Verdict> {
         if !(s.enabled && s.lan) {
             return None;
         }
         let port = self.proxy.status().0.map_or(s.port, |a| a.port());
+        self.firewall((port, None))
+    }
+
+    fn firewall(&self, facing: Facing) -> Option<proxy::firewall::Verdict> {
         let mut seen = self.firewall.lock().ok()?;
-        let known = seen.verdict.as_ref().filter(|(_, p, _)| *p == port);
-        let fresh = known.is_some_and(|(at, _, _)| at.elapsed() < FIREWALL_FRESH);
-        let verdict = known.and_then(|(_, _, v)| v.clone());
+        let known = seen.verdicts.get(&facing);
+        let fresh = known.is_some_and(|(at, _)| at.elapsed() < FIREWALL_FRESH);
+        let verdict = known.and_then(|(_, v)| v.clone());
         if !fresh
-            && !seen.asking
+            && !seen.asking.contains(&facing)
             && let Some(me) = self.me.get().and_then(Weak::upgrade)
         {
-            seen.asking = true;
-            std::thread::spawn(move || me.ask_firewall(port));
+            seen.asking.insert(facing);
+            std::thread::spawn(move || me.ask_firewall(facing));
         }
         verdict
     }
 
-    fn ask_firewall(&self, port: u16) {
-        let interface = proxy::default_interface(&self.places.route);
+    fn ask_firewall(&self, facing: Facing) {
+        let (port, address) = facing;
+        let interface = match address {
+            None => proxy::default_interface(&self.places.route),
+            Some(ip) => interfaces::of(&(self.places.interfaces)(), ip).map(str::to_owned),
+        };
         let verdict = proxy::firewall::check(
             &self.places.etc,
             self.places.search.as_deref(),
@@ -549,12 +565,13 @@ impl App {
             port,
         );
         if let Ok(mut seen) = self.firewall.lock() {
-            let before = seen.verdict.as_ref().map(|(_, p, v)| (*p, v.clone()));
-            if before != Some((port, verdict.clone())) {
+            let before = seen
+                .verdicts
+                .insert(facing, (Instant::now(), verdict.clone()));
+            if before.map(|(_, v)| v) != Some(verdict) {
                 seen.changes += 1;
             }
-            seen.verdict = Some((Instant::now(), port, verdict));
-            seen.asking = false;
+            seen.asking.remove(&facing);
         }
     }
 
@@ -599,7 +616,7 @@ impl App {
             "port": s.port,
             "lan": s.lan,
             "host": host,
-            "firewall": self.firewall(&s),
+            "firewall": self.proxy_firewall(&s),
             "running": running.map(|a| a.port()),
             "error": error,
             "routes": providers,
@@ -1429,6 +1446,7 @@ mod tests {
             etc: e.tmp.path().join("etc"),
             route: e.tmp.path().join("route"),
             lan_address: || None,
+            interfaces: Vec::new,
         }
     }
 
