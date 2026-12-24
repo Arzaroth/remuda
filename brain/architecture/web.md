@@ -102,7 +102,8 @@ next round, while loopback is served all along; the journal gets one line when
 the reason changes. `0.0.0.0` and `::` stand for each address the
 machine has, so `127.0.0.1` keeps its own listener. Loopback and link-local
 addresses are refused as `listen`. Remote connections have their own 32
-slots and 8 event streams, so they never take the local page's.
+slots, and pages open on other machines have 8 event streams of their own,
+whichever listener they came by, so they never take the local page's.
 
 **Which rules apply** (`App::admit`). A request carries the door it came in by:
 
@@ -133,20 +134,26 @@ first line of stdin; a signed-in browser changing it gives the current one.
 Signing out ends every session the browser sent, since one signed in over
 http and https sends both cookies to the https page. A new password ends every session but that of the browser that set it, and the
 command ends them all. Turning remote access off ends them too and keeps the
-password. An open event stream asks again on each 2 s round, so it closes with
+password. A request can wait long after its check, on the store's lock or on
+a sign-in at the provider, so its session is checked again before it changes
+anything, and a password or a sign-in that rests on a password replaced
+meanwhile is refused. An open event stream asks again on each 2 s round, so it closes with
 its session.
 
-**Wrong passwords**. After five from one address (one /64 for IPv6) the next
+**Wrong passwords**. After five from one address (one /64 for a public IPv6
+one) the next
 try waits 5 s, doubling to 15 minutes, answered 429 with `Retry-After` and
-without looking at the password. After 50 from everywhere each waits up to
-30 s. Guesses against the local page's own form are counted apart, so
-neither limit reaches whoever holds the token. Counts are in memory. One
+without looking at the password. After 50 from everywhere the next from
+anyone waits up to 30 s, and every further wrong one starts that over, so
+someone with many addresses can keep other machines from signing in. Whoever
+holds the token is counted apart and never waits for them. Behind a front end the
+address is the last one in the last `X-Forwarded-For` line. Counts are in memory. One
 password is hashed at a time.
 
 **On the page.** A 401 with `signIn: true` draws the sign-in form in place of
 the page. Over plain http from another machine a browser offers neither the clipboard
 API nor Web Locks: `copy.ts` falls back to a selection, and `lead.ts` elects
-the tab that follows the event stream over a BroadcastChannel.
+the tab that follows the event stream by a lease in `localStorage`.
 
 The firewall verdict is the proxy's check ([proxy.md](proxy.md#reaching-it-from-other-machines-modrs-firewallrs))
 asked for the page's port and the interface that holds the address.
