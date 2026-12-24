@@ -108,7 +108,7 @@ only a holder of the token gets one), it takes one of 8 stream slots, inside
 the 32 connections, or gets a 503. It sends the head and `: connected`, then
 every 2 s compares `App::fingerprint`, the path, modification time and size
 of the store's `*.json` and `*.jsonl` files (the log included, so a new line also starts a round of auto mode and keep-warm), one directory level down, of TokenGauge's
-snapshot and its two window histories (a fleet sync cycle rewrites the view without the snapshot) and of `config.toml`, links followed, and sends `data: changed` when it moved. Other files
+snapshot and its two window histories (a fleet sync cycle rewrites the view without the snapshot) and of `config.toml`, links followed, with the counts of firewall changes and of proxy attempts, and sends `data: changed` when it moved. Other files
 in the store are left out: the temp files writes go through, and the redirect
 pages kept there when `$XDG_RUNTIME_DIR` is unset. `App::streams` names the
 route; the listener serves it itself, since it outlives one `Response`. After 15 s with nothing
@@ -310,7 +310,7 @@ and their licences, is in `THIRD-PARTY.md`. It reads `/api/events` through `fetc
 cannot send the token header). A browser allows only about 6 connections per
 host across all its tabs, so one tab follows the stream, holding the Web Lock
 `remuda-events`, and passes each change to the others over the
-BroadcastChannel `remuda-changes`; when it closes, the next tab takes the lock.
+BroadcastChannel `remuda-changes`, saying whether the stream had been down; when it closes, the next tab takes the lock.
 Every tab reloads the state on each `changed`, on the stream reconnecting, and
 every minute, which keeps the relative times current and catches what the
 stream does not watch: the CLIs' own files (a sign-in made in the CLI) and the

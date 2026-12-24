@@ -133,9 +133,13 @@ ended) and `ms` (how long it took alone). `outcome` is `ok`, `refused` (4xx,
 `serve` began, `now`, and `rests`, the logins the router's cooldowns hold back
 at that moment, each with its model and the milliseconds left.
 
-An attempt is noted before its log line is written, and the line is what makes
-`/api/events` wake the page, within two seconds. A page asks when it wants to,
-so one that is slow or gone holds nothing up. A restart empties the list. It
+`at` is the arrival of the client request plus the record's duration, so an
+attempt held while the router looked for another target is not told as newer
+than it is. The number of attempts is part of `App::fingerprint`, so
+`/api/events` wakes the page within two seconds even if the log cannot be
+written. A page asks when it wants to, so one that is slow or gone holds
+nothing up. Only copying the rows it has not seen, 512 short ones at most,
+takes the list's lock. A restart empties the list. It
 never holds a key, a token or anything a request said.
 
 ## Sources

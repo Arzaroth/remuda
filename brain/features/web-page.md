@@ -52,11 +52,13 @@ Add a login.
   picked, as the feed tells it ([proxy.md](proxy.md#what-the-page-watches)).
   A try is recorded once it has ended, so a light is a replay and the page says
   so, as it says that a CLI talking to its provider is not here. At most six
-  requests are drawn at once, with the last four tries of each. The others are
+  requests are drawn at once, with the last two tries of each, and no try
+  sets out over six seconds after it ended. The others are
   counted and never queued. A page that was hidden, folded, reconnecting or
   just opened draws nothing of what it missed. A column shows up to six stops,
   the most used, with logins at rest first, and one for the others. A login
-  shows its window closest to full, and while at rest the model it rests for
+  is known by its account and its name, since a name can pass to another
+  account. It shows its window closest to full, and while at rest the model it rests for
   and the time left. Counts and the last two requests are written out, which
   is also what a screen reader gets. Under 520 pixels of width the last three
   requests take the place of the map, and under reduced motion no light moves.
