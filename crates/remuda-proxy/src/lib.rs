@@ -17,6 +17,7 @@ pub use ping::ping;
 pub use provider::{Format, Provider, Upstream};
 use std::net::SocketAddr;
 use std::sync::{Mutex, Weak};
+use std::time::Duration;
 
 pub use forward::Refusal;
 
@@ -71,6 +72,19 @@ pub struct Selection<'a, P: Provider + ?Sized> {
     pub feedback: Box<dyn FnOnce(Feedback) + 'a>,
 }
 
+/// Where one forwarding attempt stands in the client request it belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Attempt {
+    /// Shared by the attempts of one client request, and by no other request
+    /// in this process.
+    pub call: u64,
+    /// The attempt was refused and the host picked another target after it.
+    pub moved_on: bool,
+    /// This attempt alone. The record's own duration runs from the arrival of
+    /// the client request.
+    pub took: Duration,
+}
+
 /// The host supplies a stable set of providers. Authentication runs on
 /// every request and returns a key identifier suitable for the journal.
 pub trait Backend: Send + Sync {
@@ -111,6 +125,12 @@ pub trait Backend: Send + Sync {
     /// if the login is refused. Token counts, model listings and requests
     /// rejected before provider selection do not produce records.
     fn record(&self, _request: inferfolio::usage::requests::Request) {}
+    /// `record`, for hosts which tie the attempts of one client request
+    /// together. Called instead of it, once the host has answered whether
+    /// another target follows.
+    fn attempted(&self, _attempt: Attempt, request: inferfolio::usage::requests::Request) {
+        self.record(request);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

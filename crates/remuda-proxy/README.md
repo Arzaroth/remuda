@@ -30,6 +30,10 @@ Remuda opts in. Standard Messages translation works with the feature off.
    callbacks to attribute requests and record usage. `Backend::record`
    covers inference requests that reach a supported provider, including
    login refusals. It skips token counts, model listings and earlier rejections.
+   To tie the attempts of one client request together, implement
+   `Backend::attempted` instead: it receives the same record with a number the
+   attempts share, whether another target was picked after this one, and how
+   long it took on its own. The [attempt tests](tests/attempts.rs) show it.
 3. Keep the host in an `Arc`. Pass `Arc::downgrade(&host)` and
    `Some(Bind { port: 0, lan: false })` to `Control::apply`. Read the assigned
    address from `Control::status`. Keep the host alive while serving. If its
