@@ -83,7 +83,8 @@ answers the last verdict for the port and the address asked about (none for the
 proxy; the page's [remote access](web.md#remote-access) asks for its own) and, once that is 10 s old, starts
 `App::ask_firewall` on its own thread (one at a time). A verdict that changes
 moves an entry of `App::fingerprint`, so `/api/events` tells the page to load
-again. It asks only while the proxy is on with `lan`. The places are
+again. For the proxy it asks only while that is on with `lan`; for the page, for
+each address it listens on besides loopback. The places are
 `Places::etc`, `Places::search`, `Places::route` and `Places::lan_address`:
 a temporary directory, none, a missing file and no address in tests.
 

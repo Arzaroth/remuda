@@ -74,8 +74,9 @@ browser it starts.
   remote (`browser::remote`: `SSH_CONNECTION` or `SSH_TTY` set, or on Linux
   neither `DISPLAY` nor `WAYLAND_DISPLAY`), where a callback would never
   arrive; `--no-paste` asks for the callback anyway, over SSH or against
-  `paste = true`. The page decides by its checkbox alone, since the server's
-  environment says nothing about where the page is viewed. Either way the code is exchanged, the profile
+  `paste = true`. The page decides by its checkbox, since the server's
+  environment says nothing about where the page is viewed, and always pastes
+  when it is opened on another machine (below). Either way the code is exchanged, the profile
   fetched, and the credential is built the way Claude Code builds its own
   (`subscriptionType`, `rateLimitTier`, the `oauthAccount` block).
 - **Codex**: the browser calls back to `localhost:1455` by itself, so the
