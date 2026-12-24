@@ -769,15 +769,42 @@ fn a_login_finished_after_its_session_ended_is_not_stored() {
     let url = reqwest::Url::parse(begun["url"].as_str().unwrap()).unwrap();
     let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1;
     let code = json!({"id": begun["id"], "code": format!("c#{state}")}).to_string();
+    let id = begun["id"].as_str().unwrap();
     let finish = direct("POST", "/api/login/finish", &code, &cookie);
-    let Ok(waiting) = app.admit(&finish) else {
+    let refused = std::thread::scope(|scope| {
+        let busy = e.store.lock().unwrap();
+        let finishing = scope.spawn(|| app.handle(&finish));
+        let start = std::time::Instant::now();
+        while app.pending.lock().unwrap().contains_key(id) {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        app.handle(&direct("POST", "/api/session/end", "{}", &cookie));
+        drop(busy);
+        finishing.join().unwrap()
+    });
+    assert!(json_of(&refused).to_string().contains("signed out"));
+    let state = json_of(&app.handle(&local("GET", "/api/state", "")));
+    assert!(!state.to_string().contains("u-late"));
+}
+
+#[test]
+fn a_password_change_from_a_browser_signed_out_meanwhile_is_refused() {
+    let e = env("http://127.0.0.1:9");
+    let app = app(&e);
+    turn_on(&app);
+    let cookie = sign_in(&app);
+    let next = "somebody else's";
+    let body = json!({"current": PASSWORD, "password": next}).to_string();
+    let change = direct("POST", "/api/remote/password", &body, &cookie);
+    let Ok(waiting) = app.admit(&change) else {
         panic!("the session was refused");
     };
     app.handle(&direct("POST", "/api/session/end", "{}", &cookie));
-    let refused = app.api(finish.method, finish.path, finish.body, &waiting);
-    assert!(refused.unwrap_err().to_string().contains("signed out"));
-    let state = json_of(&app.handle(&local("GET", "/api/state", "")));
-    assert!(!state.to_string().contains("u-late"));
+    let refused = app.session_route(&change, &waiting).unwrap();
+    assert!(json_of(&refused).to_string().contains("signed out"));
+    assert!(app.auth_file().verify(PASSWORD).unwrap().is_some());
 }
 
 #[test]

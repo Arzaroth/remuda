@@ -119,16 +119,30 @@ impl File {
         self.replace(password, None, |_| Ok(()))
     }
 
+    /// Sets a password unless there is one already.
+    pub fn set_first_password(&self, password: &str) -> Result<()> {
+        self.replace(password, None, |stored| {
+            if stored.password.is_some() {
+                bail!("a password has just been set; use that one");
+            }
+            Ok(())
+        })
+    }
+
     /// Replaces the password `verified` proved, and ends every session but
     /// `keep`. Refused once the password is another one, which its owner set
-    /// meanwhile.
+    /// meanwhile, or when `may`, asked under the lock, refuses.
     pub fn change_password(
         &self,
         password: &str,
         verified: &Verified,
         keep: Option<&str>,
+        may: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        self.replace(password, keep, |stored| verified.still(stored))
+        self.replace(password, keep, |stored| {
+            verified.still(stored)?;
+            may()
+        })
     }
 
     fn replace(
@@ -438,7 +452,7 @@ mod tests {
             f.open_session(&v, || true).unwrap(),
         );
         let keep = f.session(&mine).unwrap();
-        f.change_password("another long password", &v, Some(&keep))
+        f.change_password("another long password", &v, Some(&keep), || Ok(()))
             .unwrap();
         assert!(f.session(&mine).is_some());
         assert_eq!(f.session(&other), None);
@@ -549,9 +563,10 @@ mod tests {
         let stale = f.verify(PASSWORD).unwrap().unwrap();
         f.set_password("the owner's new one").unwrap();
         assert!(
-            f.change_password("someone else's one", &stale, None)
+            f.change_password("someone else's one", &stale, None, || Ok(()))
                 .is_err()
         );
+        assert!(f.set_first_password("someone else's one").is_err());
         assert!(f.open_session(&stale, || true).is_err());
         assert!(f.verify("the owner's new one").unwrap().is_some());
     }

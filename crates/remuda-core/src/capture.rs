@@ -84,8 +84,21 @@ pub fn save_login(
     force: bool,
     done: crate::provider::Login,
 ) -> Result<Entry> {
+    save_login_if(store, p, name, force, done, || Ok(()))
+}
+
+/// `save_login`, unless `may` refuses it once the store is locked.
+pub fn save_login_if(
+    store: &Store,
+    p: &dyn Provider,
+    name: &str,
+    force: bool,
+    done: crate::provider::Login,
+    may: impl FnOnce() -> Result<()>,
+) -> Result<Entry> {
     let mut entry = Entry::new(p.id(), name, done.creds, done.identity, now_ms());
     let _lock = store.lock()?;
+    may()?;
     refuse_in_use(store, p, name)?;
     let replaced = store.get(p.id(), name)?;
     if !force && replaced.is_some() {

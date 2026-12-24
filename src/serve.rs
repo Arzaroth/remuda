@@ -1347,9 +1347,9 @@ impl App {
                 if !claimed {
                     bail!("the sign-in was cancelled");
                 }
-                self.recheck(caller)?;
                 let p = commands::find(&providers, provider)?;
-                let entry = remuda_core::capture::save_login(store, p, &name, force, done)?;
+                let may = || self.recheck(caller);
+                let entry = remuda_core::capture::save_login_if(store, p, &name, force, done, may)?;
                 Ok(json!({"message": remuda_core::capture::stored_message(p, &entry)}))
             }
             ("POST", "/api/login/cancel") => {

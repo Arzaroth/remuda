@@ -309,8 +309,10 @@ impl App {
         };
         let next = text(body, "password");
         match &verified {
-            Some(verified) => auth.change_password(next, verified, keep)?,
-            None => auth.set_password(next)?,
+            Some(verified) => {
+                auth.change_password(next, verified, keep, || self.recheck(caller))?;
+            }
+            None => auth.set_first_password(next)?,
         }
         eprintln!("remote access: the password was changed from the page");
         Ok(Response::json(
