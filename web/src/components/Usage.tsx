@@ -356,7 +356,7 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
       <div class="u-two">
         <section class="u-card">
           <h3>Token trend</h3>
-          <StackedBars dates={range()} series={trend()} format={compact} label="Tokens per day per model" />
+          <StackedBars dates={range()} series={trend()} format={compact} label="Tokens per day per model" whole />
           <Legend series={trend()} />
         </section>
         <section class="u-card">
@@ -400,7 +400,7 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
       </div>
       <section class="u-card">
         <h3>Request activity</h3>
-        <StackedBars dates={range()} series={activity()} format={compact} label="Requests per day by outcome" />
+        <StackedBars dates={range()} series={activity()} format={compact} label="Requests per day by outcome" whole />
         <Legend series={activity()} />
       </section>
       <div class="u-two">
