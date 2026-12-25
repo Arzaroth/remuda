@@ -1025,7 +1025,11 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
     .unwrap_or_default();
     for var in spec.unset {
         let outer = paths::outer(var);
-        if let Some(outside) = std::env::var_os(&outer).or_else(|| std::env::var_os(var)) {
+        let outside = match *var {
+            "GROK_AUTH_PATH" => paths::var_dir(var).map(std::path::PathBuf::into_os_string),
+            _ => std::env::var_os(&outer).or_else(|| std::env::var_os(var)),
+        };
+        if let Some(outside) = outside {
             cmd.env(&outer, outside).env_remove(var);
         }
     }

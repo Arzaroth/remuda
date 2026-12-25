@@ -2790,6 +2790,7 @@ touch "$HOME/started"
 [ "$PWD" -ef "$HOME/company" ]
 [ -z "${XAI_API_KEY-}${GROK_AUTH_PROVIDER_COMMAND-}${GROK_CONFIG-}" ]
 cp "$GROK_HOME/auth.json" "$HOME/session-auth"
+printf %s "$REMUDA_OUTER_GROK_AUTH_PATH" > "$HOME/outer-auth"
 "#,
     );
     let shims = home.ok(&["shims"]);
@@ -2804,6 +2805,7 @@ cp "$GROK_HOME/auth.json" "$HOME/session-auth"
             .env("XAI_API_KEY", "wrong")
             .env("GROK_AUTH_PROVIDER_COMMAND", "wrong")
             .env("GROK_CONFIG", "{}")
+            .env("GROK_AUTH_PATH", ".grok/auth.json")
             .current_dir(home.dir.path())
             .output()
             .unwrap()
@@ -2826,6 +2828,9 @@ cp "$GROK_HOME/auth.json" "$HOME/session-auth"
     let entry = &read(&home.path("session-auth"))["https://auth.x.ai::client"];
     assert_eq!(entry["user_id"], "u-work");
     assert_eq!(entry.get("refresh_token"), None);
+    let outer = std::fs::read_to_string(home.path("outer-auth")).unwrap();
+    assert!(Path::new(&outer).is_absolute(), "{outer}");
+    assert_eq!(read(Path::new(&outer)), live);
     assert_eq!(read(&home.path(".grok/auth.json")), live);
     home.ok(&["shims", "--remove"]);
     assert!(!shim.exists());
