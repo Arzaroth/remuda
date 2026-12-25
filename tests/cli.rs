@@ -141,6 +141,8 @@ impl Home {
             .env("REMUDA_TEST_XAI_API", self.api.borrow().url())
             .env("REMUDA_TEST_KIMI_API", self.api.borrow().url())
             .env("REMUDA_TEST_CURSOR_API", self.api.borrow().url())
+            .env("REMUDA_TEST_GOOGLE_API", self.api.borrow().url())
+            .env("REMUDA_TEST_AGY", self.path("bin/agy"))
             .env("REMUDA_TEST_GH", self.path("bin/gh"))
             .env("REMUDA_TEST_SECURITY", self.path("bin/security"))
             .env("REMUDA_TEST_SYSTEMCTL", "/bin/false");
@@ -2222,6 +2224,143 @@ fn type_into(home: &Home, args: &[&str], input: &str) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8(out.stdout).unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_antigravity_login_is_signed_in_switched_renewed_and_signed_out() {
+    antigravity_round(true);
+}
+
+#[test]
+fn an_antigravity_login_in_a_mac_s_keychain_makes_the_same_round() {
+    antigravity_round(false);
+}
+
+fn antigravity_round(secret_service: bool) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let home = Home::new();
+    let script = |name: &str, body: &str| {
+        use std::os::unix::fs::PermissionsExt;
+        let path = home.path(name);
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    script(
+        "bin/agy",
+        r#"#!/bin/sh
+f="$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+save() {
+    mkdir -p "${f%/*}"
+    printf '{"token":{"access_token":"%s","refresh_token":"1//%s","expiry":"%s"},"id_token_email":"%s@example.com","tier_display_name":"g1-pro-tier"}' "$1" "$2" "$3" "$2" > "$f.new"
+    mv "$f.new" "$f"
+}
+case "$1" in
+login)
+    printf 'Open:\n  https://accounts.example/auth\n'
+    read -r code
+    printf 'Select a plan for %s:\n  1. g1-pro-tier\nEnter plan number (1-1): ' "$code"
+    read -r n
+    save "ya29.$code" "$code" 2030-01-01T00:00:00Z ;;
+*)  who=$(sed -n 's/.*1\/\/\([a-z]*\).*/\1/p' "$f")
+    save "ya29.renewed-$who" "$who" 2031-01-01T00:00:00Z ;;
+esac
+"#,
+    );
+    let tool = script(
+        "bin/secret-tool",
+        r#"#!/bin/sh
+i="$HOME/ring"
+case "$1" in
+lookup) [ -e "$i" ] && cat "$i" ;;
+store) cat > "$i" ;;
+clear) rm -f "$i" ;;
+esac
+"#,
+    );
+    let command = |args: &[&str]| {
+        let mut command = home.command(args);
+        if secret_service {
+            command
+                .env_remove("REMUDA_TEST_SECURITY")
+                .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere")
+                .env("REMUDA_TEST_SECRET_TOOL", &tool);
+        }
+        command
+    };
+    let item = home.path(if secret_service {
+        "ring"
+    } else {
+        "keychain/gemini"
+    });
+    let ring = || {
+        use base64::Engine;
+        let held = std::fs::read_to_string(&item).unwrap();
+        let text = match held.strip_prefix("go-keyring-base64:") {
+            None => held,
+            Some(encoded) => String::from_utf8(
+                base64::engine::general_purpose::STANDARD
+                    .decode(encoded.trim())
+                    .unwrap(),
+            )
+            .unwrap(),
+        };
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    let ok = |args: &[&str]| {
+        let out = command(args).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{args:?}: {err}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for name in ["work", "perso"] {
+        let mut login = command(&["login", name, "-p", "antigravity", "--no-browser"]);
+        let mut child = login
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{name}").unwrap();
+        let out = child.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(said.contains("https://accounts.example/auth"), "{said}");
+    }
+    let file = home.path(".gemini/antigravity-cli/antigravity-oauth-token-unified");
+    assert!(!file.exists() && !item.exists());
+
+    ok(&["use", "antigravity/work"]);
+    assert_eq!(read(&file)["token"]["refresh_token"], "1//work");
+    assert_eq!(ring(), read(&file));
+    let listed = ok(&["ls"]);
+    assert!(listed.contains("* work"), "{listed}");
+    assert!(listed.contains("g1-pro-tier"), "{listed}");
+
+    ok(&["refresh", "--force", "antigravity/perso"]);
+    let stored = read(&home.path(".local/share/remuda/credentials/antigravity/perso.json"));
+    assert_eq!(stored["token"]["access_token"], "ya29.renewed-perso");
+    assert_eq!(read(&file)["token"]["refresh_token"], "1//work");
+
+    ok(&["use", "antigravity/perso"]);
+    assert_eq!(ring(), stored);
+    let over_ssh = command(&["ls"])
+        .env("SSH_TTY", "/dev/pts/0")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&over_ssh.stdout).contains("* perso"));
+
+    let refused = command(&["run", "antigravity/work"]).output().unwrap();
+    assert!(!refused.status.success());
+
+    ok(&["signout", "antigravity"]);
+    assert!(!file.exists() && !item.exists());
 }
 
 #[test]

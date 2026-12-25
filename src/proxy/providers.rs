@@ -2,6 +2,7 @@
 use anyhow::{Result, bail};
 use remuda_core::{
     Provider,
+    antigravity::Antigravity,
     apikey::ApiKey,
     claude::{CLI_USER_AGENT, Claude},
     codex::Codex,
@@ -30,6 +31,8 @@ pub trait Inference: Provider {
 }
 
 impl Inference for Cursor {}
+
+impl Inference for Antigravity {}
 
 impl Inference for Claude {
     fn formats(&self, _model: &str) -> Vec<Format> {

@@ -37,10 +37,11 @@ use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand};
 
 use remuda_core::{
-    apikey, attribution, child, claude, codex, cursor, fsx, grok, kimi, logbook, oauth, ops,
-    pidstart, pkce, provider, session, store,
+    antigravity, apikey, attribution, child, claude, codex, cursor, fsx, grok, kimi, logbook,
+    oauth, ops, pidstart, pkce, provider, session, store,
 };
 
+use crate::antigravity::Antigravity;
 use crate::apikey::ApiKey;
 use crate::claude::Claude;
 use crate::codex::Codex;
@@ -70,7 +71,8 @@ struct Cli {
     command: Option<Cmd>,
 }
 
-const PROVIDERS: [&str; 11] = [
+const PROVIDERS: [&str; 12] = [
+    "antigravity",
     "claude",
     "codex",
     "copilot",
@@ -1146,6 +1148,7 @@ fn main() -> Result<()> {
     if let Cmd::Shims { remove } = command {
         return shims::install(&store, remove);
     }
+    let antigravity = Antigravity::from_env()?;
     let claude = Claude::from_env()?;
     let codex = Codex::from_env()?;
     let grok = Grok::from_env()?;
@@ -1157,7 +1160,8 @@ fn main() -> Result<()> {
     let minimax = ApiKey::minimax();
     let opencode = ApiKey::opencode();
     let openrouter = ApiKey::openrouter();
-    let providers: [&dyn Provider; 11] = [
+    let providers: [&dyn Provider; 12] = [
+        &antigravity,
         &claude,
         &codex,
         &copilot,
@@ -1245,6 +1249,7 @@ fn main() -> Result<()> {
             eprintln!("{line}");
         }
         let mut providers: Vec<Box<dyn crate::proxy::Inference>> = vec![
+            Box::new(antigravity),
             Box::new(claude),
             Box::new(codex),
             Box::new(copilot),
