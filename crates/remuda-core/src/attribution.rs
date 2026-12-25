@@ -108,8 +108,9 @@ impl RunWatch {
         home: &Path,
         pid: u32,
     ) -> Option<RunWatch> {
-        let session_of = p.run_sessions()?;
+        let sessions_of = p.run_sessions()?;
         let start = crate::pidstart::start_time(pid)?;
+        let since = std::time::SystemTime::now() - Duration::from_secs(2);
         let root = store.root().to_owned();
         let home = home.to_owned();
         let provider = p.id().to_owned();
@@ -117,16 +118,17 @@ impl RunWatch {
         let name = entry.name.clone();
         let (stop, stopped) = mpsc::channel();
         let thread = thread::spawn(move || {
-            let mut last: Option<String> = None;
+            let mut seen = std::collections::HashSet::new();
             let mut wait = FIRST_LOOK;
             loop {
                 let finished = !matches!(
                     stopped.recv_timeout(std::mem::replace(&mut wait, RUN_POLL)),
                     Err(mpsc::RecvTimeoutError::Timeout)
                 );
-                if let Some(session) = session_of(&home, pid, start)
-                    && last.as_ref() != Some(&session)
-                {
+                for session in sessions_of(&home, pid, start, since) {
+                    if !seen.insert(session.clone()) {
+                        continue;
+                    }
                     let claimed = Ledger::load(&root).is_ok_and(|l| l.claims(&provider, &session));
                     if !claimed {
                         let _ = ledger::append(
@@ -134,13 +136,12 @@ impl RunWatch {
                             &Line::Run {
                                 at: now_ms(),
                                 provider: provider.clone(),
-                                session: session.clone(),
+                                session,
                                 account_id: account_id.clone(),
                                 name: Some(name.clone()),
                             },
                         );
                     }
-                    last = Some(session);
                 }
                 if finished {
                     break;

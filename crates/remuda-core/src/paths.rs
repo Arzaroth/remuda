@@ -63,9 +63,12 @@ pub fn grok_auth() -> PathBuf {
     if let Some(file) = var_dir("GROK_AUTH_PATH") {
         return file;
     }
-    var_dir("GROK_HOME")
-        .unwrap_or_else(|| home().join(".grok"))
-        .join("auth.json")
+    grok_home().join("auth.json")
+}
+
+/// The grok CLI's own directory, which `GROK_AUTH_PATH` does not move.
+pub fn grok_home() -> PathBuf {
+    var_dir("GROK_HOME").unwrap_or_else(|| home().join(".grok"))
 }
 
 /// The Kimi Code CLI's home: `KIMI_CODE_HOME`, else `~/.kimi-code`.

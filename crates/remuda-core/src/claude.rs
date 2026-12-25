@@ -711,8 +711,8 @@ impl Provider for Claude {
             .unwrap_or_default()
     }
 
-    fn run_sessions(&self) -> Option<crate::provider::SessionOf> {
-        Some(session_of)
+    fn run_sessions(&self) -> Option<crate::provider::SessionsOf> {
+        Some(|home, pid, start, _| session_of(home, pid, start).into_iter().collect())
     }
 
     fn live_file(&self) -> Option<PathBuf> {

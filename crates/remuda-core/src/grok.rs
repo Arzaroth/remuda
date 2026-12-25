@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
@@ -7,7 +8,7 @@ use crate::device::DeviceFlow;
 use crate::fsx::{Changed, lock_file, now_ms, read_json, rfc3339, update_json};
 use crate::oauth::{self, claims};
 use crate::paths;
-use crate::provider::{Identity, Login, PendingLogin, Provider};
+use crate::provider::{Identity, Login, PendingLogin, Provider, RunSpec};
 use crate::store::Entry;
 
 // Mirrors xai-org/grok-build's `xai-grok-login`.
@@ -134,9 +135,61 @@ fn auth_json(answer: &Value, now: &str) -> Result<Value> {
     Ok(json!({ format!("{OIDC_SCOPE}{CLIENT_ID}"): entry }))
 }
 
+/// The sessions a grok process has run: the ones the CLI's registry has open
+/// for it, and those whose summary says they were started in `home`. Only a
+/// terminal is in the registry, and only a session `home` started, a
+/// subagent's included, is named by its summary.
+fn sessions_of(home: &Path, pid: u32, start: u64, since: SystemTime) -> Vec<String> {
+    let mut found = Vec::new();
+    if crate::pidstart::start_time(pid) == Some(start) {
+        found.extend(open_in(home, pid));
+    }
+    let real = home.canonicalize();
+    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for item in entries(&home.join("sessions")).flat_map(|folder| entries(&folder.path())) {
+        let path = item.path().join("summary.json");
+        let news = path
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| at >= since);
+        if !news {
+            continue;
+        }
+        let Ok(Some(summary)) = read_json(&path) else {
+            continue;
+        };
+        let here = text(&summary, "grok_home").is_some_and(|h| {
+            let h = Path::new(h);
+            h == home || real.as_ref().is_ok_and(|real| h == real)
+        });
+        if here && let Some(id) = summary.pointer("/info/id").and_then(Value::as_str) {
+            found.push(id.to_owned());
+        }
+    }
+    found.retain(|id| !id.is_empty());
+    found
+}
+
+fn open_in(home: &Path, pid: u32) -> Vec<String> {
+    #[derive(serde::Deserialize)]
+    struct Open {
+        session_id: String,
+        pid: u32,
+    }
+    std::fs::read(home.join("active_sessions.json"))
+        .ok()
+        .and_then(|file| serde_json::from_slice::<Vec<Open>>(&file).ok())
+        .into_iter()
+        .flatten()
+        .filter(|open| open.pid == pid)
+        .map(|open| open.session_id)
+        .collect()
+}
+
 /// Grok: the whole of `auth.json` belongs to the login.
 pub struct Grok {
     auth_path: PathBuf,
+    dir: PathBuf,
     api: Api,
 }
 
@@ -148,14 +201,20 @@ impl Grok {
     pub fn from_env() -> Result<Self> {
         Ok(Grok {
             auth_path: paths::grok_auth(),
+            dir: paths::grok_home(),
             api: Api::xai()?,
         })
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn at(dir: &std::path::Path, api: Api) -> Self {
+    pub fn at(dir: &Path, api: Api) -> Self {
+        Self::under(dir, api)
+    }
+
+    fn under(dir: &Path, api: Api) -> Self {
         Grok {
             auth_path: dir.join("auth.json"),
+            dir: dir.to_owned(),
             api,
         }
     }
@@ -293,6 +352,40 @@ impl Provider for Grok {
         lock_file(&self.auth_path.with_file_name("auth.json.lock")).map(Some)
     }
 
+    fn run_sessions(&self) -> Option<crate::provider::SessionsOf> {
+        Some(sessions_of)
+    }
+
+    fn run_spec(&self) -> Option<RunSpec> {
+        Some(RunSpec {
+            command: "grok",
+            var: "GROK_HOME",
+            dir: self.dir.clone(),
+            unset: &["GROK_AUTH", "GROK_AUTH_PATH", "GROK_LEADER_SOCKET"],
+            copied: Vec::new(),
+            // The CLI refuses a linked auth lock, and a shared leader would
+            // answer on the login it was started with.
+            private: &[
+                "auth.json*",
+                "auth-xai-subscription-token.json*",
+                "active_sessions.*",
+                "leader*",
+            ],
+        })
+    }
+
+    fn access_only(&self, creds: &mut Value) -> bool {
+        let Some(entry) = oidc_mut(creds) else {
+            return false;
+        };
+        entry.remove("refresh_token");
+        true
+    }
+
+    fn relocated(&self, dir: &Path) -> Option<Box<dyn Provider>> {
+        Some(Box::new(Self::under(dir, self.api.clone())))
+    }
+
     fn begin_login(&self, _paste: bool) -> Result<Box<dyn PendingLogin>> {
         DeviceFlow {
             client: self.api.client.clone(),
@@ -341,7 +434,7 @@ mod tests {
         })
     }
 
-    fn grok(dir: &std::path::Path, base: &str) -> Grok {
+    fn grok(dir: &Path, base: &str) -> Grok {
         Grok::at(dir, Api::local(base))
     }
 
@@ -596,5 +689,161 @@ mod tests {
             "{err}"
         );
         assert_eq!(creds, before);
+    }
+
+    fn stored(store: &Store, name: &str, creds: &Value) {
+        let identity = identity_of(creds).unwrap();
+        store
+            .save(&Entry::new("grok", name, creds.clone(), identity, 0))
+            .unwrap();
+    }
+
+    fn lasting(user: &str, access: &str, refresh: &str) -> Value {
+        auth(user, access, refresh, now_ms() / 1000 + 7200)
+    }
+
+    #[test]
+    fn a_session_shares_grok_s_files_but_no_login_lock_or_leader() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("grok");
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        for own in [
+            "auth.json.lock",
+            "auth.json.commit.lock",
+            "auth-xai-subscription-token.json",
+            "active_sessions.json",
+            "active_sessions.lock",
+            "leader-1a2b.sock",
+            "leader.lock",
+        ] {
+            std::fs::write(dir.join(own), "the live login's").unwrap();
+        }
+        std::fs::write(dir.join("config.toml"), "").unwrap();
+        let live = lasting("u-1", "live", "r-live");
+        write_json(&dir.join("auth.json"), &live).unwrap();
+        let g = grok(&dir, &OFFLINE);
+        let store = Store::open(&tmp.path().join("store"));
+        let _lock = store.lock().unwrap();
+        stored(&store, "perso", &lasting("u-2", "a", "r"));
+
+        let (lease, spec, home) = crate::session::start(&store, &g, "perso").unwrap();
+        assert_eq!((spec.command, spec.var), ("grok", "GROK_HOME"));
+        let mut names: Vec<_> = std::fs::read_dir(&home)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["auth.json", "config.toml", "sessions"]);
+        assert!(home.join("sessions").is_symlink());
+        assert_eq!(
+            g.relocated(&home)
+                .unwrap()
+                .live_identity(&read_json(&home.join("auth.json")).unwrap().unwrap())
+                .unwrap()
+                .unwrap()
+                .account_id,
+            "u-2"
+        );
+
+        write_json(&home.join("auth.json"), &lasting("u-2", "a2", "r2")).unwrap();
+        std::fs::write(home.join("leader.sock"), "").unwrap();
+        std::fs::write(home.join("active_sessions.json"), "[]").unwrap();
+        crate::session::leave(&store, &g, lease);
+        assert!(!home.exists());
+        let kept = store.get("grok", "perso").unwrap().unwrap();
+        assert_eq!(g.refresh_token(&kept.creds), Some("r2"));
+        assert_eq!(read_json(&dir.join("auth.json")).unwrap().unwrap(), live);
+        assert!(!dir.join("leader.sock").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("active_sessions.json")).unwrap(),
+            "the live login's"
+        );
+    }
+
+    #[test]
+    fn a_session_links_grok_s_home_when_the_login_is_kept_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("grok");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), "").unwrap();
+        let elsewhere = tmp.path().join("secrets");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("other"), "").unwrap();
+        let g = Grok {
+            auth_path: elsewhere.join("login.json"),
+            dir: dir.clone(),
+            api: Api::local(&OFFLINE),
+        };
+        let store = Store::open(&tmp.path().join("store"));
+        let _lock = store.lock().unwrap();
+        stored(&store, "perso", &lasting("u-2", "a", "r"));
+        let (lease, spec, home) = crate::session::start(&store, &g, "perso").unwrap();
+        assert!(spec.unset.contains(&"GROK_AUTH_PATH"));
+        assert!(home.join("config.toml").exists());
+        assert!(home.join("auth.json").exists());
+        assert!(!home.join("other").exists());
+        std::fs::write(home.join("new.json"), "{}").unwrap();
+        crate::session::leave(&store, &g, lease);
+        assert!(dir.join("new.json").exists());
+        assert!(!elsewhere.join("new.json").exists());
+    }
+
+    #[test]
+    fn a_managed_session_on_the_live_login_cannot_renew_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("grok");
+        let live = lasting("u-1", "a", "r");
+        write_json(&dir.join("auth.json"), &live).unwrap();
+        let g = grok(&dir, &OFFLINE);
+        let store = Store::open(&tmp.path().join("store"));
+        let _lock = store.lock().unwrap();
+        stored(&store, "work", &live);
+        let (lease, _, home) = crate::session::start_managed(&store, &g, "work").unwrap();
+        assert!(lease.access_only());
+        let creds = read_json(&home.join("auth.json")).unwrap().unwrap();
+        assert!(g.access_token(&creds).is_some());
+        assert_eq!(oidc(&creds).unwrap().get("refresh_token"), None);
+        crate::session::leave(&store, &g, lease);
+        assert_eq!(read_json(&dir.join("auth.json")).unwrap().unwrap(), live);
+        let kept = store.get("grok", "work").unwrap().unwrap();
+        assert_eq!(g.refresh_token(&kept.creds), Some("r"));
+        assert!(!g.access_only(&mut json!({"xai::api": {"key": "k"}})));
+    }
+
+    #[test]
+    fn a_run_s_sessions_are_its_open_ones_and_those_started_in_its_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+        let me = std::process::id();
+        let start = crate::pidstart::start_time(me).unwrap();
+        let past = SystemTime::now() - std::time::Duration::from_secs(60);
+        assert!(sessions_of(&home, me, start, past).is_empty());
+
+        let open = |pid: u32, id: &str| json!({"session_id": id, "pid": pid, "cwd": "/w", "opened_at": "2026-12-25T00:00:00Z"});
+        write_json(
+            &home.join("active_sessions.json"),
+            &json!([open(me, "terminal"), open(1, "other")]),
+        )
+        .unwrap();
+        let session = |id: &str, grok_home: &Path| {
+            let dir = home.join("sessions").join("%2Fw").join(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            let summary = json!({"info": {"id": id, "cwd": "/w"}, "grok_home": grok_home});
+            write_json(&dir.join("summary.json"), &summary).unwrap();
+        };
+        session("headless", &home);
+        session("live", &tmp.path().join("grok"));
+        std::fs::create_dir_all(home.join("sessions/%2Fw/unfinished")).unwrap();
+
+        assert_eq!(
+            sessions_of(&home, me, start, past),
+            ["terminal", "headless"]
+        );
+        assert_eq!(sessions_of(&link, me, start + 1, past), ["headless"]);
+        let later = SystemTime::now() + std::time::Duration::from_secs(60);
+        assert_eq!(sessions_of(&home, me, start, later), ["terminal"]);
     }
 }

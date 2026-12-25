@@ -3,9 +3,10 @@ use serde_json::Value;
 
 use crate::store::Entry;
 
-/// The session id a CLI process (`pid`, started at `start` clock ticks) is
-/// running, read from the CLI's directory.
-pub type SessionOf = fn(&std::path::Path, u32, u64) -> Option<String>;
+/// The session ids a CLI process (`pid`, started at `start` clock ticks) has
+/// run in the directory it was given, as far as its files say now. Only files
+/// written after the last argument can hold news.
+pub type SessionsOf = fn(&std::path::Path, u32, u64, std::time::SystemTime) -> Vec<String>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Identity {
@@ -199,10 +200,10 @@ pub trait Provider: Send + Sync {
     fn replan(&self, _creds: &mut Value) -> Result<Option<Identity>> {
         Ok(None)
     }
-    /// How to read which session a CLI process started at a start time is
-    /// running, from the directory a `remuda run` gave it, for a CLI whose
+    /// How to read which sessions a CLI process started at a start time is
+    /// has run, from the directory a `remuda run` gave it, for a CLI whose
     /// transcripts name a session but no login.
-    fn run_sessions(&self) -> Option<SessionOf> {
+    fn run_sessions(&self) -> Option<SessionsOf> {
         None
     }
     /// None for a CLI `remuda run` cannot point at a directory of its own.
