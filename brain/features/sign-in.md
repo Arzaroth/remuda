@@ -19,8 +19,9 @@ account's, its label is kept (`capture::save_login`).
 and `--browser` and `--window` override it for one run (`browser::choose`):
 
 - **browser**: one of the browsers remuda knows (`browser::BROWSERS`, by id:
-  `brave`, `chrome`, `chromium`, `vivaldi`, `edge`, `firefox`, `librewolf` and
-  their beta, dev, nightly, ESR or developer channels), when it is on `PATH`.
+  `brave`, `chrome`, `chromium`, `vivaldi`, `edge`, `opera`, `helium`, `ardia`,
+  `firefox`, `librewolf`, `zen` and the beta, dev, nightly, snapshot, ESR or
+  developer channels the table lists), when it is on `PATH`.
   Otherwise the desktop's default browser, which `xdg-settings get
   default-web-browser` names (waited for two seconds at most); its desktop
   entry must match one of the table's exactly, so each release channel runs
@@ -35,9 +36,10 @@ and `--browser` and `--window` override it for one run (`browser::choose`):
   - `profile`: the login's own browser profile,
     `<store>/.browser/<cli>/<name>/` (`browser::profile_dir`), created 0700,
     passed as `--user-data-dir=` with `--no-first-run
-    --no-default-browser-check` (Chromium family) or `--new-instance
-    --profile` (Firefox family). The profile keeps that account signed in, so
-    signing it in again later can take a click rather than an emailed link.
+    --no-default-browser-check` (Chromium family), `--data-dir=` with the
+    same two (Ardia, DEC-20261225-28a1e5) or `--new-instance --profile`
+    (Firefox family). The profile keeps that account signed in, so signing it
+    in again later can take a click rather than an emailed link.
     It holds the account's web session, so it stays under the store; `rename`
     moves it and `rm` deletes it.
   - `normal`: the browser as it is, in its own profile.

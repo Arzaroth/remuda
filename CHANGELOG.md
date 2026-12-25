@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Sign-ins open in Helium, Ardia, Opera and Zen as they do in the other known
+  browsers: in a private window by default, or in the login's own profile.
+
 ## [0.52.1] - 2026-12-25
 
 ### Added
