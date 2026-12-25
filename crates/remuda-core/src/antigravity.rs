@@ -1085,6 +1085,31 @@ esac
     }
 
     #[test]
+    fn a_sign_out_that_uncovers_another_login_names_and_records_it() {
+        let desk = Desk::new();
+        let a = desk.on_ring();
+        let store = Store::open(&desk.tmp.path().join("store"));
+        for name in ["work", "other"] {
+            store.save(&entry(name)).unwrap();
+        }
+        a.install(&entry("work"), None).unwrap();
+        write_json(&a.file(), &login("other")).unwrap();
+        let said = ops::sign_out(&store, &a, false, crate::logbook::By::Cli).unwrap();
+        assert!(said.contains("out of work"), "{said}");
+        assert!(said.contains("goes on with other"), "{said}");
+        assert_eq!(a.live().unwrap(), Some(login("other")));
+        let last = inferfolio::usage::ledger::read(store.root())
+            .unwrap()
+            .into_iter()
+            .rev()
+            .find_map(|line| match line {
+                inferfolio::usage::ledger::Entry::Live { account_id, .. } => Some(account_id),
+                _ => None,
+            });
+        assert_eq!(last, Some(Some("other@example.com".to_owned())));
+    }
+
+    #[test]
     fn a_file_without_a_refresh_token_is_not_taken_for_the_same_login() {
         let desk = Desk::new();
         let a = desk.on_ring();

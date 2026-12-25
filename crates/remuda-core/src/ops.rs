@@ -623,11 +623,15 @@ pub fn sign_out(store: &Store, p: &dyn Provider, discard: bool, by: By) -> Resul
         }
     };
     crate::switches::switched(store, p.id(), now_ms());
-    crate::attribution::noticed(store, p, &LiveState::SignedOut);
-    let message = match &was {
+    let left = sync_live(store, p).unwrap_or(LiveState::SignedOut);
+    crate::attribution::noticed(store, p, &left);
+    let mut message = match &was {
         Some(name) => format!("signed {} out of {name}", p.name()),
         None => format!("signed {} out, dropping its login", p.name()),
     };
+    if let Some(name) = left.active_name() {
+        message.push_str(&format!("; it goes on with {name}, which it also held"));
+    }
     logbook::note(
         store,
         Event::new(Kind::Switch, true, &message)
