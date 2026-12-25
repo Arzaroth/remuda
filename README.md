@@ -644,6 +644,9 @@ copilot/<name>.json       {"key": ...}, a GitHub token
 .routing-enabled          remembers that the rules are required
 .shims/                   optional private Claude and Codex links
 .pins.json                the .remuda.toml files allowed, with their digests
+.remote.json              remote access: on or off, addresses and names
+.remote-auth.json         the page password's hash and the hashes of signed-in
+                          sessions, never exported
 .log.jsonl                what remuda did, one event per line, for
                           `remuda log` and the page's Log; it moves to
                           .log.1.jsonl at 1 MiB, .log.lock guards both

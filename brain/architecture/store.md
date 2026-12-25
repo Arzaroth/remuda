@@ -14,6 +14,8 @@
 <store>/.routing/rules.json       local permissions and mappings, never exported
 <store>/.shims/{claude,codex}     optional links to remuda
 <store>/.lock
+<store>/.remote.json              remote access settings: described in web.md
+<store>/.remote-auth.json         password hash and session hashes, under .remote-auth.lock, never exported
 <store>/.codex-recovery-<seat digest>.json   last early attempt or confirmed recovery
 <store>/.codex-install-<seat digest>         pending save or install with no expiry increase
 <store>/claude/<name>.json        {"claudeAiOauth": {...}}, the login only
