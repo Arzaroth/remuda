@@ -13,6 +13,8 @@ find the store where they look. What differs is below.
   ([providers.md](providers.md#claude-code)).
 - **cursor-agent**: two Keychain items, `cursor-access-token` and
   `cursor-refresh-token` ([providers.md](providers.md#cursor)).
+- **agy**: a Keychain item and a file, both written
+  ([providers.md](providers.md#antigravity)). Over SSH it uses the file only.
 - **Codex, Grok, Kimi**: the same files as on Linux.
 
 Over SSH the login Keychain is locked. `security` then reads nothing, and

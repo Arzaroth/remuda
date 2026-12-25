@@ -48,7 +48,7 @@ output token (Responses has no such cap, so its reasoning is set low), the
 provider's `shape` and `upstream`, a 60 s deadline. It succeeds on a 2xx whose
 stream reaches its end (`translate::finished`). Then TokenGauge is nudged so it
 sees the new window; a failed ping nudges nothing. A provider with no model to
-ping (Cursor) cannot be kept warm: the page offers it no chips and the config
+ping (Cursor, Antigravity) cannot be kept warm: the page offers it no chips and the config
 check refuses it.
 
 Which credentials (`warm::creds`):

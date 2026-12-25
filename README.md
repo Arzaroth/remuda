@@ -3,8 +3,8 @@
 # remuda
 
 A remuda is the herd of spare horses a rider picks a fresh mount from each day,
-while the rest recover. This one holds Claude Code, Codex, Grok, Kimi Code and
-Cursor logins, and GLM, opencode Go, DeepSeek, MiniMax, OpenRouter and Copilot
+while the rest recover. This one holds Claude Code, Codex, Grok, Kimi Code,
+Cursor and Antigravity (`agy`) logins, and GLM, opencode Go, DeepSeek, MiniMax, OpenRouter and Copilot
 API keys.
 
 Keep several accounts per CLI and switch the one it uses, without logging out
@@ -119,8 +119,9 @@ recreate the links if you used them before.
 
 A credential is addressed by its name when only one CLI has that name, and as
 `<cli>/<name>` (`claude/work`, `grok/perso`) otherwise. Commands that create one
-take `-p <cli>`: `claude` (the default), `codex`, `copilot`, `cursor`,
-`deepseek`, `glm`, `grok`, `kimi`, `minimax`, `opencode` or `openrouter`.
+take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
+`cursor`, `deepseek`, `glm`, `grok`, `kimi`, `minimax`, `opencode` or
+`openrouter`.
 
 | Command | Does |
 | --- | --- |
@@ -167,7 +168,9 @@ browser. Over SSH (`SSH_CONNECTION` or `SSH_TTY` set), or on Linux with
 neither `DISPLAY` nor `WAYLAND_DISPLAY`, both do so by default; `--no-paste`
 asks for the callback anyway, as when port forwarding brings it back. Grok and
 Kimi show a code to approve and Cursor a confirmation, and remuda waits for the
-provider to say it is done, from any machine's browser. The API key providers
+provider to say it is done, from any machine's browser. Antigravity shows a
+code to paste back, also from any browser; `agy` must be installed, since it is
+what signs in. The API key providers
 open their key page and ask for the key; Copilot asks for a GitHub token
 (`gh auth token` prints yours), MiniMax then for its region (`global` or
 `cn`), and OpenRouter for an optional management key, which TokenGauge needs
@@ -186,7 +189,7 @@ export prints a code and restore asks for it; otherwise `remuda export
 <file>` seals everything into a file in age's format, under a passphrase, and
 `remuda restore <file>` opens it.
 
-API keys and Cursor logins go across as they are. Claude Code, Codex, Grok and
+API keys, Cursor and Antigravity logins go across as they are. Claude Code, Codex, Grok and
 Kimi logins do not: their refresh tokens are single use, so two machines
 sharing one would sign each other out. restore signs each in again instead,
 the way `remuda login` does (from a browser on any machine over SSH or, on
@@ -586,6 +589,18 @@ file names nobody, so remuda asks kimi.com whose login it is; offline, it
 cannot tell which stored Kimi login is live, and `refresh` and `rm` leave Kimi
 alone until it can.
 
+For Antigravity, `agy` keeps one Google login both in the system keyring and in
+`~/.gemini/antigravity-cli/antigravity-oauth-token-unified`, and a switch
+writes both. On Linux that takes `secret-tool` (libsecret, or
+`libsecret-tools` on Debian) when the session has a keyring. Over SSH `agy`
+reads the file only, and so does remuda there: a switch made over SSH does not
+change the login the desktop's keyring holds. Only `agy` can renew its tokens,
+so remuda runs it for that, on a private copy of the login. An `agy` that is
+already open keeps its account until it is restarted. The Antigravity IDE keeps
+its own login, which remuda leaves alone. `remuda run`, pins and project
+routing do not cover Antigravity, because `agy` has no setting that moves its
+login, and neither does the proxy.
+
 An API key has no account behind it and never expires. opencode 2 keeps
 opencode Go's key in its database, `~/.local/share/opencode/opencode.db`
 (under `$XDG_DATA_HOME` when set, or the file `OPENCODE_DB` names), as one of
@@ -637,6 +652,7 @@ codex/<name>.json         same shape as auth.json
 grok/<name>.json          same shape as auth.json
 kimi/<name>.json          same shape as kimi-code.json
 cursor/<name>.json        same shape as cursor-agent's auth.json
+antigravity/<name>.json   same shape as agy's token file
 glm/<name>.json           {"key": ...}
 opencode/<name>.json      {"key": ...}
 deepseek/<name>.json      {"key": ...}
@@ -675,7 +691,8 @@ remuda talks to the same OAuth endpoints and clients as Claude Code 2.1.322,
 codex-cli 0.167.0, xAI's grok-build and MoonshotAI's kimi-code. They are not a
 public API, and a release of any of them can change them. cursor-agent is
 closed source: its refresh endpoint and sign-in are the ones the open-source
-Cursor clients agree on, and the first to break. Claude's banked resets are
+Cursor clients agree on, and the first to break. Antigravity goes through the
+installed `agy` (checked with 1.6.2). Claude's banked resets are
 listed only to a client sending Claude Code's own user agent, which remuda and
 TokenGauge do; Anthropic can stop that at any time.
 

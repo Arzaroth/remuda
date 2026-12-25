@@ -15,7 +15,8 @@ sorts every stored login:
 - **Carried as they are**: those whose `Provider::portable` holds, meaning their
   tokens work from two machines at once. That is the API keys (nothing to
   refresh) and Cursor (its refresh answers with an access token, and has not
-  been seen to return a new refresh token; one that does is kept). The
+  been seen to return a new refresh token; one that does is kept), and
+  Antigravity (Google keeps the refresh token). The
   credential file goes across byte for byte (`Store::files`,
   `Store::put_files`), so `credsDigest` matches there exactly when it matched
   here: a login `ops::heal` could not identify yet goes across unverified and

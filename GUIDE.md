@@ -1,6 +1,6 @@
 # remuda
 
-Keeps several Claude Code, Codex, Grok, Kimi and Cursor logins, and GLM,
+Keeps several Claude Code, Codex, Grok, Kimi, Cursor and Antigravity logins, and GLM,
 opencode Go, DeepSeek, MiniMax, OpenRouter and Copilot API keys, and switches
 the one each CLI uses.
 Start with `brain/BRAIN.md` to find how anything works.
@@ -44,7 +44,9 @@ follow, and each has tests:
 Tests never touch the developer's real files or the network: providers are
 built with `::at(dir, Api::local(url))`, and `tests/cli.rs` points the binary
 at a mock through `REMUDA_TEST_CLAUDE_API`, `REMUDA_TEST_OPENAI_API`,
-`REMUDA_TEST_XAI_API`, `REMUDA_TEST_KIMI_API` and `REMUDA_TEST_CURSOR_API`,
+`REMUDA_TEST_XAI_API`, `REMUDA_TEST_KIMI_API`, `REMUDA_TEST_CURSOR_API` and
+`REMUDA_TEST_GOOGLE_API`, at a stand-in `agy` through `REMUDA_TEST_AGY` and
+`secret-tool` through `REMUDA_TEST_SECRET_TOOL`,
 at a stand-in `gh` through `REMUDA_TEST_GH`, and at a stand-in `security`
 (the macOS Keychain) through `REMUDA_TEST_SECURITY` and a stand-in `launchctl`
 through `REMUDA_TEST_LAUNCHCTL`, and at a stand-in `systemctl` (the desktop session a service asks for its display) through `REMUDA_TEST_SYSTEMCTL`, which exist in debug builds only. A release build has no way to redirect an OAuth
@@ -90,4 +92,5 @@ that ADR too.
   guessing, and bump `MIRRORS` with them.
   Grok's and Kimi's come from their open-source CLIs (xai-org/grok-build,
   MoonshotAI/kimi-code); Cursor's from the open-source clients that talk to
-  it, since cursor-agent is closed.
+  it, since cursor-agent is closed. Antigravity has none here: `agy` itself
+  signs in and renews.

@@ -83,8 +83,8 @@ the first holding a key is the live login (`ApiKey::slots`). Avoid: entry
 `MINIMAX_REGION` or by the slot holding the key. Avoid: zone, locale.
 
 **Portable login**: one whose tokens work from two machines at once
-(`Provider::portable`): an API key, or Cursor's, whose refresh has not been
-seen to rotate the refresh token. `remuda export` copies those and lists the rest to sign in
+(`Provider::portable`): an API key, or Cursor's or Antigravity's, whose refresh
+has not been seen to rotate the refresh token. `remuda export` copies those and lists the rest to sign in
 again on the new machine.
 
 **Store**: the directory of credentials, `$REMUDA_STORE` or

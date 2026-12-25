@@ -25,6 +25,8 @@ own logins.
   that wants one writes a stand-in, so the developer's own `gh` login, which
   may live in the system keyring, is never read. `ApiKey::with` drops that
   lookup for unit tests (`falling_back_to` gives one back).
+  `REMUDA_TEST_AGY` names Antigravity's `agy` and `REMUDA_TEST_SECRET_TOOL`
+  libsecret's `secret-tool`, so no test reaches the desktop's keyring.
   `REMUDA_TEST_SECURITY` names the macOS `security` tool, and turns the
   Keychain on wherever it is set: `tests/cli.rs` gives every run a shell
   stand-in keeping items as files under the throwaway home, so the CLI tests

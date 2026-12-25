@@ -101,6 +101,11 @@ browser it starts.
 - **Cursor**: `cursor.com/loginDeepControl` with a PKCE challenge and a uuid;
   remuda polls `api2.cursor.sh/auth/poll` with the verifier until the tokens
   are there, backing off from 1 s to 10 s.
+- **Antigravity**: `agy login --no-browser` runs in a private temporary home and
+  remuda shows the link it prints. The pasted code, or the address the browser
+  ends on, goes to it. `agy` then asks for a plan: remuda takes the only one.
+  With several, or none, the sign-in stops and says so, and `agy login` followed
+  by `remuda import` stores that account.
 - **API keys** (GLM, opencode Go, DeepSeek, MiniMax, OpenRouter, Copilot):
   the key page opens and the pasted key is the login; Copilot's is a GitHub
   token, OAuth or personal, with no device flow. A sign-in that asks for more
@@ -133,4 +138,5 @@ The page offers the same flow in two calls; see [web-page.md](web-page.md).
 - [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs) `begin_login`, `CodexPending`, `CodexDevice`
 - [crates/remuda-core/src/device.rs](../../crates/remuda-core/src/device.rs) `DeviceFlow`, `DevicePending`
 - [crates/remuda-core/src/cursor.rs](../../crates/remuda-core/src/cursor.rs) `CursorPending`
+- [crates/remuda-core/src/antigravity.rs](../../crates/remuda-core/src/antigravity.rs) `AgyPending`, `Seat`, `Running`
 - [crates/remuda-core/src/apikey.rs](../../crates/remuda-core/src/apikey.rs) `KeyPending`

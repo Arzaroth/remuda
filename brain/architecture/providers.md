@@ -5,7 +5,7 @@ logins. The application adds [inference support](../../src/proxy/providers.rs). 
 
 | Method | Meaning |
 | --- | --- |
-| `id`, `name` | `claude` / "Claude Code", `codex` / "Codex", `grok`, `kimi`, `cursor`, and the key providers `glm`, `opencode`, `deepseek`, `minimax`, `openrouter`, `copilot` |
+| `id`, `name` | `claude` / "Claude Code", `codex` / "Codex", `grok`, `kimi`, `cursor`, `antigravity`, and the key providers `glm`, `opencode`, `deepseek`, `minimax`, `openrouter`, `copilot` |
 | `home` | The directory the CLI keeps its login in, as this process resolves it |
 | `access_token`, `refresh_token`, `expires_at`, `refresh_expires_at`, `plan` | Read from `creds` |
 | `live` | The login the CLI is signed into, in store shape, or none |
@@ -239,6 +239,43 @@ refresh token into "sign this credential in again".
   `cursor.com/loginDeepControl` with a PKCE challenge and a uuid and polls
   `api2.cursor.sh/auth/poll` until it returns the tokens.
 
+## Antigravity
+
+Antigravity's CLI is `agy`; the id is TokenGauge's, `antigravity`
+([decision](../decisions/DEC-20261225-2e549a-antigravity-goes-through-agy.md)).
+
+- One Google login, the same JSON in two places: `{token: {access_token,
+  token_type, refresh_token, expiry}, auth_method, unified, id_token_email,
+  tier_display_name}`, stored whole. `agy` reads the system keyring first and
+  copies what it finds to
+  `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`.
+- `agy` trusts neither without an empty marker file:
+  `~/.gemini/antigravity-unified-session` for the keyring, and the token file's
+  own name with `-session` for the file. A switch writes both copies and both
+  markers, and puts both copies back when the keyring refuses.
+- The keyring item is go-keyring's: service `gemini`, username
+  `antigravity-unified`. On Linux remuda reaches it with `secret-tool`, the
+  login on stdin. A desktop session without `secret-tool` refuses to switch,
+  since `agy` would go on with the keyring's login. With a session bus and no
+  keyring behind it, `agy` uses the file, and so does remuda.
+- On macOS the item is go-keyring's `go-keyring-base64:` form in the login
+  Keychain. That comes from the library `agy` links, and has not been tried on
+  a Mac.
+- With `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` set, `agy` leaves the keyring
+  alone. remuda follows the same rule, so both name the same live login in any
+  one session.
+- A file from an older `agy` (`antigravity-oauth-token`) is a foreign login.
+- Identity: the address in `id_token_email`, lower case, since the tokens are
+  opaque. A login without one is asked for at Google's `userinfo`.
+- Google's refresh token stays the same when it is used, so the login is
+  portable. `agy` keeps a client secret for its token requests, and remuda does
+  not carry it: `refresh` writes the login, marked expired, to a private
+  temporary home, runs `agy --no-server usage` there, and takes the renewed
+  login from the file. Its updater is off, because the run is ended as soon as
+  the login is saved.
+- An `agy` already running keeps its account in memory and renews that one. It
+  does not write over a login switched under it, so no switch waits for it.
+
 ## API keys
 
 `ApiKey` ([apikey.rs](../../crates/remuda-core/src/apikey.rs)) is GLM, opencode Go, DeepSeek,
@@ -325,6 +362,8 @@ as `PendingLogin::user_code`, which the prompt and the page show.
 - [crates/remuda-core/src/grok.rs](../../crates/remuda-core/src/grok.rs)
 - [crates/remuda-core/src/kimi.rs](../../crates/remuda-core/src/kimi.rs)
 - [crates/remuda-core/src/cursor.rs](../../crates/remuda-core/src/cursor.rs)
+- [crates/remuda-core/src/antigravity.rs](../../crates/remuda-core/src/antigravity.rs)
+- [crates/remuda-core/src/keyring.rs](../../crates/remuda-core/src/keyring.rs)
 - [crates/remuda-core/src/apikey.rs](../../crates/remuda-core/src/apikey.rs)
 - [crates/remuda-core/src/device.rs](../../crates/remuda-core/src/device.rs)
 - [crates/remuda-core/src/pkce.rs](../../crates/remuda-core/src/pkce.rs)

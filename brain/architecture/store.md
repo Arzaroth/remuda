@@ -25,6 +25,7 @@
 <store>/grok/<name>.json          auth.json, whole
 <store>/kimi/<name>.json          credentials/kimi-code.json, whole
 <store>/cursor/<name>.json        cursor-agent's auth.json, whole
+<store>/antigravity/<name>.json   agy's token file, whole
 <store>/glm/<name>.json           {"key": ...}
 <store>/opencode/<name>.json      {"key": ...}
 <store>/deepseek/<name>.json      {"key": ...}
@@ -53,8 +54,8 @@ written before that keeps the bare `accountUuid` until `Store::get` reads it
 under the joined id and `ops::heal`'s `Store::rekey` writes that into it), and for
 Codex the seat (`chatgpt_account_user_id`), not the workspace id in
 `auth.json`. For Grok it is the access token's `sub`, for Kimi the `user_id`
-kimi.com's `/me` answers, for Cursor the user id in the token's `sub`, and for
-an API key `key-` and the first 16 hex digits of the key's SHA-256
+kimi.com's `/me` answers, for Cursor the user id in the token's `sub`, for
+Antigravity the Google address in lower case, and for an API key `key-` and the first 16 hex digits of the key's SHA-256
 (`inferfolio::accounts::api_key`). Both applications use
 `inferfolio::credentials` to enumerate login names and compute sidecar digests.
 

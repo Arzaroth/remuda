@@ -36,7 +36,8 @@ The model's prefix picks the provider: `claude-*` Claude Code, `gpt-*` and
 `codex-*` Codex, `grok-*` Grok, `kimi-*` Kimi, `glm-*` GLM. `provider/model`
 names the provider outright and is taken off before the request goes on, which
 is the only way to reach opencode Go, whose models carry other makers' names
-(`opencode/glm-4.6`). Cursor's API is not one the proxy speaks.
+(`opencode/glm-4.6`). Cursor's and Antigravity's APIs are not ones the
+proxy speaks.
 
 An unrestricted request spends that provider's active login, the one `remuda use` made
 live, read again on every request, so a switch switches the proxy too. The

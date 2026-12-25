@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Antigravity logins from its `agy` command: store, sign in, switch, renew and
+  sign out several Google accounts, from the CLI and the page. A switch writes
+  the system keyring and `agy`'s file together. Signing in and renewing need
+  `agy` installed, and a Linux desktop also needs `secret-tool`. Per-login
+  usage, auto mode, `remuda run` and the proxy do not cover it yet.
+
 ## [0.53.0] - 2026-12-25
 
 ### Added

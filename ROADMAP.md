@@ -6,7 +6,7 @@ leaves this file and a doc for it lands in `brain/features/`.
 
 ## More providers, at parity with TokenGauge
 
-remuda keeps every provider TokenGauge reads but Muse and Antigravity.
+remuda keeps every provider TokenGauge reads but Muse.
 DeepSeek, MiniMax, OpenRouter and Copilot are API keys
 ([brain/architecture/providers.md](brain/architecture/providers.md#api-keys));
 OpenRouter's stored credential is the inference key, with the management key
@@ -15,9 +15,11 @@ beside it as an optional field. What is left:
 - Muse: a Meta sign-in through OAuth with dynamic client registration, so
   there is no fixed client id to sign in with, and the shape of the file the
   CLI keeps its login in is not known yet.
-- Antigravity: a Google OAuth login the IDE keeps in the system keyring, with
-  no file or documented way to write a login back, so a switch has nowhere to
-  go.
+- Usage of every stored Antigravity login. TokenGauge reads only the one `agy`
+  is signed in to, so auto mode has nothing to compare.
+- `remuda run` for Antigravity. `agy` has no variable that moves its files, and
+  giving a session another `HOME` would move it for everything else too (git, ssh, the
+  shell the agent runs).
 - `remuda run` for Kimi and Cursor through each CLI's override variable
   (`KIMI_CODE_HOME`, `CURSOR_CONFIG_DIR`), so `remuda run kimi/work` works as
   it does for Claude Code, Codex and Grok
