@@ -160,7 +160,7 @@ fn sessions_of(home: &Path, pid: u32, start: u64, since: SystemTime) -> Vec<Stri
         };
         let here = text(&summary, "grok_home").is_some_and(|h| {
             let h = Path::new(h);
-            h == home || real.as_ref().is_ok_and(|real| h == real)
+            h == home || matches!((h.canonicalize(), &real), (Ok(h), Ok(real)) if &h == real)
         });
         if here && let Some(id) = summary.pointer("/info/id").and_then(Value::as_str) {
             found.push(id.to_owned());
@@ -885,6 +885,13 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&home, &link).unwrap();
+        let alias = tmp.path().join("alias");
+        std::os::unix::fs::symlink(&home, &alias).unwrap();
+        let sorted = |home: &Path, start: u64, since: SystemTime| {
+            let mut found = sessions_of(home, std::process::id(), start, since);
+            found.sort();
+            found
+        };
         let me = std::process::id();
         let start = crate::pidstart::start_time(me).unwrap();
         let past = SystemTime::now() - std::time::Duration::from_secs(60);
@@ -903,14 +910,15 @@ mod tests {
             write_json(&dir.join("summary.json"), &summary).unwrap();
         };
         session("headless", &home);
+        session("aliased", &alias);
         session("live", &tmp.path().join("grok"));
         std::fs::create_dir_all(home.join("sessions/%2Fw/unfinished")).unwrap();
 
         assert_eq!(
-            sessions_of(&home, me, start, past),
-            ["terminal", "headless"]
+            sorted(&home, start, past),
+            ["aliased", "headless", "terminal"]
         );
-        assert_eq!(sessions_of(&link, me, start + 1, past), ["headless"]);
+        assert_eq!(sorted(&link, start + 1, past), ["aliased", "headless"]);
         let later = SystemTime::now() + std::time::Duration::from_secs(60);
         assert_eq!(sessions_of(&home, me, start, later), ["terminal"]);
     }
