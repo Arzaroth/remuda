@@ -71,6 +71,11 @@ pub fn grok_home() -> PathBuf {
     var_dir("GROK_HOME").unwrap_or_else(|| home().join(".grok"))
 }
 
+/// `agy` keeps its files here and reads no variable that moves them.
+pub fn gemini_home() -> PathBuf {
+    home().join(".gemini")
+}
+
 /// The Kimi Code CLI's home: `KIMI_CODE_HOME`, else `~/.kimi-code`.
 pub fn kimi_home() -> PathBuf {
     var_dir("KIMI_CODE_HOME").unwrap_or_else(|| home().join(".kimi-code"))

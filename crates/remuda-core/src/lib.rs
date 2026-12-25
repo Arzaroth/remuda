@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+pub mod antigravity;
 pub mod apikey;
 pub mod attribution;
 mod callback;
@@ -12,6 +13,7 @@ mod device;
 pub mod fsx;
 pub mod grok;
 mod keychain;
+mod keyring;
 pub mod kimi;
 pub mod logbook;
 pub mod oauth;

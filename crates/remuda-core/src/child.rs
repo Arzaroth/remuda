@@ -23,7 +23,7 @@ impl Ran {
 /// A program something still holds open for writing cannot be run until it
 /// lets go, which takes a moment: one upgraded in place, or a script written
 /// while another thread forked.
-fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+pub(crate) fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
     let until = Instant::now() + Duration::from_secs(1);
     loop {
         match command.spawn() {
