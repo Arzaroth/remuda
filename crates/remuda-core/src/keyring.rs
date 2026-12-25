@@ -7,6 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
 use crate::child::{self, Ran};
+use crate::fsx::Changed;
 use crate::keychain::{self, Item, Keychain};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -108,11 +109,24 @@ impl Keyring {
         })
     }
 
-    /// False, writing nothing, when no keyring answers.
-    pub fn write(&self, text: &str) -> Result<bool> {
+    /// What it holds now, or [`Changed`] when that is not `over`.
+    fn still(&self, over: Option<&Held>) -> Result<Held> {
+        let now = self.read()?;
+        if now != Held::Unavailable && over.is_some_and(|over| *over != now) {
+            return Err(Changed.into());
+        }
+        Ok(now)
+    }
+
+    /// False, writing nothing, when no keyring answers. Fails with [`Changed`]
+    /// when it no longer holds `over`.
+    pub fn write(&self, text: &str, over: Option<&Held>) -> Result<bool> {
         match self {
             Keyring::NoTool => Err(self.unreachable()),
             Keyring::Mac(keychain) => {
+                if over.is_some() {
+                    self.still(over)?;
+                }
                 match keychain.write(&format!("{ENCODED}{}", STANDARD.encode(text)))? {
                     true => Ok(true),
                     false => bail!("the login is too long to be passed to `security`"),
@@ -123,7 +137,7 @@ impl Keyring {
                 service,
                 user,
             } => {
-                if self.read()? == Held::Unavailable {
+                if self.still(over)? == Held::Unavailable {
                     return Ok(false);
                 }
                 let label = format!("--label=Password for '{user}' on '{service}'");
@@ -142,16 +156,22 @@ impl Keyring {
         }
     }
 
-    pub fn delete(&self) -> Result<()> {
+    /// Fails with [`Changed`] when it no longer holds `over`.
+    pub fn delete(&self, over: Option<&Held>) -> Result<()> {
         match self {
             Keyring::NoTool => Err(self.unreachable()),
-            Keyring::Mac(keychain) => keychain.delete(),
+            Keyring::Mac(keychain) => {
+                if over.is_some() {
+                    self.still(over)?;
+                }
+                keychain.delete()
+            }
             Keyring::SecretService {
                 tool,
                 service,
                 user,
             } => {
-                match self.read()? {
+                match self.still(over)? {
                     Held::Text(_) => {}
                     Held::Missing => return Ok(()),
                     Held::Unavailable => return Err(self.unreachable()),
@@ -206,6 +226,8 @@ pub mod testing {
         pub forgets: Mutex<bool>,
         /// Stops answering once it has stored.
         pub quits: Mutex<bool>,
+        /// What the item becomes once it has been read.
+        pub turns: Mutex<Option<String>>,
         pub calls: Mutex<Vec<Vec<String>>>,
     }
 
@@ -244,10 +266,16 @@ pub mod testing {
             }
             let mut item = self.item.lock().unwrap();
             Ok(match args[0] {
-                "lookup" => match item.as_deref() {
-                    Some(text) => ran(true, text, ""),
-                    None => ran(false, "", ""),
-                },
+                "lookup" => {
+                    let found = match item.as_deref() {
+                        Some(text) => ran(true, text, ""),
+                        None => ran(false, "", ""),
+                    };
+                    if let Some(next) = self.turns.lock().unwrap().take() {
+                        *item = Some(next);
+                    }
+                    found
+                }
                 _ if *self.refuses.lock().unwrap() => ran(false, "", "secret-tool: refused"),
                 "store" => {
                     if !*self.forgets.lock().unwrap() {
@@ -276,7 +304,7 @@ mod tests {
         let fake = Arc::new(Fake::default());
         let ring = fake.keyring();
         assert_eq!(ring.read().unwrap(), Held::Missing);
-        assert!(ring.write("synthetic-secret").unwrap());
+        assert!(ring.write("synthetic-secret", None).unwrap());
         assert_eq!(ring.read().unwrap(), Held::Text("synthetic-secret".into()));
         let calls = fake.calls.lock().unwrap().clone();
         assert!(calls.iter().flatten().all(|a| !a.contains("synthetic")));
@@ -289,9 +317,9 @@ mod tests {
                 "username",
                 "antigravity-unified",
             ]));
-        ring.delete().unwrap();
+        ring.delete(None).unwrap();
         assert_eq!(fake.get(), None);
-        ring.delete().unwrap();
+        ring.delete(None).unwrap();
     }
 
     #[test]
@@ -300,8 +328,8 @@ mod tests {
         *fake.absent.lock().unwrap() = true;
         let ring = fake.keyring();
         assert_eq!(ring.read().unwrap(), Held::Unavailable);
-        assert!(!ring.write("x").unwrap());
-        let err = ring.delete().unwrap_err().to_string();
+        assert!(!ring.write("x", None).unwrap());
+        let err = ring.delete(None).unwrap_err().to_string();
         assert!(err.contains("does not answer"), "{err}");
     }
 
@@ -310,21 +338,21 @@ mod tests {
         let fake = Arc::new(Fake::default());
         let ring = fake.keyring();
         *fake.forgets.lock().unwrap() = true;
-        let err = ring.write("x").unwrap_err().to_string();
+        let err = ring.write("x", None).unwrap_err().to_string();
         assert!(err.contains("did not keep"), "{err}");
         *fake.refuses.lock().unwrap() = true;
-        let err = ring.write("x").unwrap_err().to_string();
+        let err = ring.write("x", None).unwrap_err().to_string();
         assert!(err.contains("refused"), "{err}");
         fake.put("held");
-        let err = ring.delete().unwrap_err().to_string();
+        let err = ring.delete(None).unwrap_err().to_string();
         assert!(err.contains("kept the login"), "{err}");
     }
 
     #[test]
     fn a_session_with_a_keyring_and_no_tool_says_what_to_install() {
-        let err = Keyring::NoTool.write("x").unwrap_err().to_string();
+        let err = Keyring::NoTool.write("x", None).unwrap_err().to_string();
         assert!(err.contains("secret-tool"), "{err}");
-        assert!(Keyring::NoTool.delete().is_err());
+        assert!(Keyring::NoTool.delete(None).is_err());
         assert_eq!(Keyring::NoTool.read().unwrap(), Held::Unavailable);
     }
 
@@ -333,7 +361,7 @@ mod tests {
         let fake = Arc::new(crate::securestorage::testing::Fake::default());
         let ring = Keyring::Mac(fake.keychain("gemini"));
         assert_eq!(ring.read().unwrap(), Held::Missing);
-        assert!(ring.write(r#"{"a":"é"}"#).unwrap());
+        assert!(ring.write(r#"{"a":"é"}"#, None).unwrap());
         assert_eq!(
             fake.get("gemini").unwrap(),
             format!("{ENCODED}{}", STANDARD.encode(r#"{"a":"é"}"#))
@@ -343,9 +371,9 @@ mod tests {
         assert_eq!(ring.read().unwrap(), Held::Text(r#"{"b":1}"#.into()));
         fake.put("gemini", "go-keyring-base64:@@");
         assert!(ring.read().is_err());
-        let err = ring.write(&"x".repeat(4000)).unwrap_err().to_string();
+        let err = ring.write(&"x".repeat(4000), None).unwrap_err().to_string();
         assert!(err.contains("too long"), "{err}");
-        ring.delete().unwrap();
+        ring.delete(None).unwrap();
         assert_eq!(fake.get("gemini"), None);
     }
 
@@ -370,9 +398,9 @@ mod tests {
             user: "antigravity-unified",
         };
         assert_eq!(ring.read().unwrap(), Held::Missing);
-        assert!(ring.write("synthetic").unwrap());
+        assert!(ring.write("synthetic", None).unwrap());
         assert_eq!(std::fs::read_to_string(&item).unwrap(), "synthetic");
-        ring.delete().unwrap();
+        ring.delete(None).unwrap();
         assert!(!item.exists());
     }
 }

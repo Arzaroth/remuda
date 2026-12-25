@@ -2397,6 +2397,11 @@ fn a_renewal_cut_short_stops_agy_and_removes_its_copy_of_the_login() {
         .to_string(),
     )
     .unwrap();
+    std::fs::write(
+        home.path(".gemini/antigravity-cli/antigravity-oauth-token-unified-session"),
+        "",
+    )
+    .unwrap();
     let runtime = home.path("runtime");
     std::fs::create_dir_all(&runtime).unwrap();
     let command = |args: &[&str]| {

@@ -252,7 +252,9 @@ Antigravity's CLI is `agy`; the id is TokenGauge's, `antigravity`
 - `agy` trusts neither without an empty marker file:
   `~/.gemini/antigravity-unified-session` for the keyring, and the token file's
   own name with `-session` for the file. A switch writes both copies and both
-  markers, and puts both copies back when the keyring refuses.
+  markers. remuda takes a copy without its marker for no login, as `agy` does.
+  When the keyring refuses, both copies and the file's marker go back as they
+  were, except where `agy` has saved another login meanwhile.
 - The keyring item is go-keyring's: service `gemini`, username
   `antigravity-unified`. On Linux remuda reaches it with `secret-tool`, the
   login on stdin. A desktop session without `secret-tool` refuses to switch,
@@ -268,7 +270,8 @@ Antigravity's CLI is `agy`; the id is TokenGauge's, `antigravity`
   one session.
 - A file from an older `agy` (`antigravity-oauth-token`) is a foreign login.
 - Identity: the address in `id_token_email`, lower case, since the tokens are
-  opaque. A login without one is asked for at Google's `userinfo`.
+  opaque. `agy` saves it in one write with the tokens, so the two cannot be out
+  of step. A login without one is asked for at Google's `userinfo`.
 - Google's refresh token stays the same when it is used, so the login is
   portable. `agy` keeps a client secret for its token requests, and remuda does
   not carry it: `refresh` writes the login, marked expired, to a private

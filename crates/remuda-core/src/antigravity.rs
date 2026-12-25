@@ -168,23 +168,46 @@ impl Antigravity {
         self.gemini.join(RING_MARKER)
     }
 
+    fn ring(&self) -> Result<Option<Held>> {
+        self.keyring.as_ref().map(Keyring::read).transpose()
+    }
+
+    fn marked_ring(&self) -> Result<Option<Held>> {
+        match self.ring_marker().exists() {
+            true => self.ring(),
+            false => Ok(None),
+        }
+    }
+
     fn held(&self) -> Result<Option<(Value, Source)>> {
-        if let Some(ring) = &self.keyring
+        self.held_with(self.marked_ring()?.as_ref())
+    }
+
+    /// The login `agy` would use when the keyring holds `ring`.
+    fn held_with(&self, ring: Option<&Held>) -> Result<Option<(Value, Source)>> {
+        if let Some(Held::Text(found)) = ring
             && self.ring_marker().exists()
-            && let Held::Text(found) = ring.read()?
         {
-            let creds = serde_json::from_str(&found)
+            let creds = serde_json::from_str(found)
                 .context("the login agy keeps in the system keyring is not valid JSON")?;
             if let Some(creds) = signed_in(creds) {
                 return Ok(Some((creds, Source::Keyring)));
             }
+        }
+        if !self.file_marker().exists() {
+            return Ok(None);
         }
         Ok(read_json(&self.file())?
             .and_then(signed_in)
             .map(|creds| (creds, Source::File)))
     }
 
-    fn write_both(&self, creds: &Value, compare: Option<&Value>) -> Result<()> {
+    fn write_both(
+        &self,
+        creds: &Value,
+        compare: Option<&Value>,
+        over: Option<&Held>,
+    ) -> Result<()> {
         update_json(&self.file(), |file| {
             if compare.is_some_and(|c| c != file) {
                 return Err(Changed.into());
@@ -196,7 +219,7 @@ impl Antigravity {
         let Some(ring) = &self.keyring else {
             return Ok(());
         };
-        if ring.write(&serde_json::to_string(creds)?)? {
+        if ring.write(&serde_json::to_string(creds)?, over)? {
             return mark(&self.ring_marker());
         }
         match self.ring_marker().exists() {
@@ -205,10 +228,22 @@ impl Antigravity {
         }
     }
 
-    fn put_back(&self, file: Option<&str>, ring: Option<&Held>, ours: &Value) -> Result<()> {
-        match file {
-            Some(before) => write_private(&self.file(), before)?,
-            None => remove(&self.file())?,
+    /// Undoes [`Self::write_both`] wherever `ours` is still what is held.
+    fn put_back(
+        &self,
+        file: Option<&str>,
+        marked: bool,
+        ring: Option<&Held>,
+        ours: &Value,
+    ) -> Result<()> {
+        if read_json(&self.file())?.as_ref() == Some(ours) {
+            if !marked {
+                remove(&self.file_marker())?;
+            }
+            match file {
+                Some(before) => write_private(&self.file(), before)?,
+                None => remove(&self.file())?,
+            }
         }
         let (Some(keyring), Some(before)) = (&self.keyring, ring) else {
             return Ok(());
@@ -217,14 +252,14 @@ impl Antigravity {
         if now == Held::Unavailable && *before != Held::Unavailable {
             return Err(keyring.unreachable());
         }
-        let holds_ours = matches!(now, Held::Text(now)
-            if serde_json::from_str::<Value>(&now).is_ok_and(|now| &now == ours));
+        let holds_ours = matches!(&now, Held::Text(now)
+            if serde_json::from_str::<Value>(now).is_ok_and(|now| &now == ours));
         match before {
-            Held::Text(before) if holds_ours => match keyring.write(before)? {
+            Held::Text(before) if holds_ours => match keyring.write(before, Some(&now))? {
                 true => Ok(()),
                 false => Err(keyring.unreachable()),
             },
-            Held::Missing if holds_ours => keyring.delete(),
+            Held::Missing if holds_ours => keyring.delete(Some(&now)),
             _ => Ok(()),
         }
     }
@@ -325,7 +360,8 @@ impl Provider for Antigravity {
     }
 
     fn install(&self, entry: &Entry, outgoing: Option<&Value>) -> Result<()> {
-        let held = self.held()?;
+        let ring = self.ring()?;
+        let held = self.held_with(ring.as_ref())?;
         if outgoing.is_some_and(|o| held.as_ref().map(|(creds, _)| creds) != Some(o)) {
             return Err(Changed.into());
         }
@@ -337,14 +373,12 @@ impl Provider for Antigravity {
                 return Err(e).with_context(|| format!("failed to read {}", self.file().display()));
             }
         };
-        let ring = self.keyring.as_ref().map(Keyring::read).transpose()?;
-        let Err(e) = self.write_both(&entry.creds, compare) else {
+        let marked = self.file_marker().exists();
+        let over = ring.as_ref().filter(|_| outgoing.is_some());
+        let Err(e) = self.write_both(&entry.creds, compare, over) else {
             return Ok(());
         };
-        if e.is::<Changed>() {
-            return Err(e);
-        }
-        if let Err(back) = self.put_back(file.as_deref(), ring.as_ref(), &entry.creds) {
+        if let Err(back) = self.put_back(file.as_deref(), marked, ring.as_ref(), &entry.creds) {
             bail!(
                 "{e:#}; putting the previous login back failed too ({back:#}), so agy's file and \
                  the system keyring may hold two logins: switch again"
@@ -358,14 +392,14 @@ impl Provider for Antigravity {
     }
 
     fn sign_out(&self, outgoing: &Value) -> Result<()> {
-        let source = match self.held()? {
+        let before = self.marked_ring()?;
+        let source = match self.held_with(before.as_ref())? {
             Some((creds, source)) if &creds == outgoing => source,
             _ => return Err(Changed.into()),
         };
         if let Source::File = source {
             if let Some(ring) = &self.keyring
-                && self.ring_marker().exists()
-                && ring.read()? == Held::Unavailable
+                && before == Some(Held::Unavailable)
             {
                 return Err(ring.unreachable());
             }
@@ -373,8 +407,11 @@ impl Provider for Antigravity {
             return remove(&self.file_marker());
         }
         let ring = self.keyring.as_ref().context("no keyring")?;
-        ring.delete()?;
-        let same = |file: &Value| token(file, "refresh_token") == token(outgoing, "refresh_token");
+        ring.delete(before.as_ref())?;
+        let refresh = token(outgoing, "refresh_token");
+        let same = |file: &Value| {
+            file == outgoing || (refresh.is_some() && token(file, "refresh_token") == refresh)
+        };
         let cleared = match read_json(&self.file()) {
             Ok(Some(file)) if same(&file) => {
                 remove_json_if(&self.file(), &file).and_then(|()| remove(&self.file_marker()))
@@ -385,7 +422,7 @@ impl Provider for Antigravity {
         let Err(e) = cleared else {
             return remove(&self.ring_marker());
         };
-        let back = match ring.write(&serde_json::to_string(outgoing)?) {
+        let back = match ring.write(&serde_json::to_string(outgoing)?, Some(&Held::Missing)) {
             Ok(true) => return Err(e),
             Ok(false) => ring.unreachable(),
             Err(back) => back,
@@ -899,6 +936,8 @@ esac
         assert_eq!(a.live().unwrap(), None);
         write_json(&a.file(), &login("file")).unwrap();
         desk.ring.put(&login("ring").to_string());
+        assert_eq!(a.live().unwrap(), None);
+        mark(&a.file_marker()).unwrap();
         assert_eq!(a.live().unwrap(), Some(login("file")));
         assert!(desk.ring.calls.lock().unwrap().is_empty());
         mark(&a.ring_marker()).unwrap();
@@ -919,7 +958,7 @@ esac
         assert_eq!(a.foreign_login().unwrap(), None);
         write_json(&a.dir().join(LEGACY_TOKEN), &login("old")).unwrap();
         assert!(a.foreign_login().unwrap().unwrap().contains("older agy"));
-        write_json(&a.file(), &login("new")).unwrap();
+        a.install(&entry("new"), None).unwrap();
         assert_eq!(a.foreign_login().unwrap(), None);
     }
 
@@ -993,10 +1032,82 @@ esac
     }
 
     #[test]
+    fn a_file_agy_ignores_is_switched_to_like_any_other() {
+        let desk = Desk::new();
+        let a = desk.on_file();
+        let store = Store::open(&desk.tmp.path().join("store"));
+        store.save(&entry("work")).unwrap();
+        write_json(&a.file(), &login("work")).unwrap();
+        ops::switch(&store, &a, "work", false).unwrap();
+        assert!(a.file_marker().exists());
+        assert_eq!(a.live().unwrap(), Some(login("work")));
+    }
+
+    #[test]
+    fn a_switch_undone_leaves_the_file_as_untrusted_as_it_was() {
+        let desk = Desk::new();
+        let a = desk.on_ring();
+        write_json(&a.file(), &login("old")).unwrap();
+        *desk.ring.refuses.lock().unwrap() = true;
+        a.install(&entry("work"), None).unwrap_err();
+        assert_eq!(read_json(&a.file()).unwrap(), Some(login("old")));
+        assert!(!a.file_marker().exists());
+        assert_eq!(a.live().unwrap(), None);
+    }
+
+    #[test]
+    fn undoing_a_switch_spares_a_login_agy_saved_meanwhile() {
+        let a = Desk::new().on_file();
+        a.install(&entry("newer"), None).unwrap();
+        for before in [Some("{}"), None] {
+            a.put_back(before, false, None, &login("work")).unwrap();
+            assert_eq!(a.live().unwrap(), Some(login("newer")));
+        }
+    }
+
+    #[test]
+    fn a_keyring_login_that_changes_under_a_switch_or_a_sign_out_is_kept() {
+        let desk = Desk::new();
+        let a = desk.on_ring();
+        a.install(&entry("work"), None).unwrap();
+        for sign_out in [false, true] {
+            desk.ring.put(&login("work").to_string());
+            *desk.ring.turns.lock().unwrap() = Some(login("newer").to_string());
+            let err = match sign_out {
+                true => a.sign_out(&login("work")),
+                false => a.install(&entry("perso"), Some(&login("work"))),
+            }
+            .unwrap_err();
+            assert!(err.is::<Changed>(), "{err:#}");
+            assert_eq!(desk.in_ring(), Some(login("newer")));
+            assert_eq!(read_json(&a.file()).unwrap(), Some(login("work")));
+        }
+    }
+
+    #[test]
+    fn a_file_without_a_refresh_token_is_not_taken_for_the_same_login() {
+        let desk = Desk::new();
+        let a = desk.on_ring();
+        let brief = |name: &str| {
+            let mut creds = login(name);
+            creds["token"]
+                .as_object_mut()
+                .unwrap()
+                .remove("refresh_token");
+            creds
+        };
+        a.install(&entry("work"), None).unwrap();
+        desk.ring.put(&brief("work").to_string());
+        write_json(&a.file(), &brief("other")).unwrap();
+        a.sign_out(&brief("work")).unwrap();
+        assert_eq!(a.live().unwrap(), Some(brief("other")));
+    }
+
+    #[test]
     fn a_login_that_changed_meanwhile_is_not_written_over() {
         let desk = Desk::new();
         let file = desk.on_file();
-        write_json(&file.file(), &login("newer")).unwrap();
+        file.install(&entry("newer"), None).unwrap();
         let err = file
             .install(&entry("work"), Some(&login("older")))
             .unwrap_err();
