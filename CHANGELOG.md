@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.52.1] - 2026-12-25
+
 ### Added
 
 - `remuda doctor` and the page's Status warn when remote access is on but
