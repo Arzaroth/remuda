@@ -63,7 +63,8 @@ rotated it meanwhile:
   removed (`fsx::remove_json_if`).
 - **Antigravity**: clears the keyring item, then the token file when it holds
   the same login, and their markers. A token file on another login stays, and
-  `agy` then uses it.
+  `agy` then uses it. With the keyring's marker there and the keyring silent,
+  it refuses before removing anything.
 - **Grok**: removes the `auth.x.ai::` entries from `auth.json`, refusing
   when any of them differs from what sync read. An API key the
   file holds stays, so Grok keeps using it and remuda reports it as a login it

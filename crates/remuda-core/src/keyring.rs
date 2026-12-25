@@ -101,10 +101,17 @@ impl Keyring {
         }
     }
 
+    pub fn unreachable(&self) -> anyhow::Error {
+        anyhow::anyhow!(match self {
+            Keyring::NoTool => NO_TOOL,
+            _ => "the system keyring, which may hold the login too, does not answer: unlock it",
+        })
+    }
+
     /// False, writing nothing, when no keyring answers.
     pub fn write(&self, text: &str) -> Result<bool> {
         match self {
-            Keyring::NoTool => bail!(NO_TOOL),
+            Keyring::NoTool => Err(self.unreachable()),
             Keyring::Mac(keychain) => {
                 match keychain.write(&format!("{ENCODED}{}", STANDARD.encode(text)))? {
                     true => Ok(true),
@@ -137,20 +144,23 @@ impl Keyring {
 
     pub fn delete(&self) -> Result<()> {
         match self {
-            Keyring::NoTool => bail!(NO_TOOL),
+            Keyring::NoTool => Err(self.unreachable()),
             Keyring::Mac(keychain) => keychain.delete(),
             Keyring::SecretService {
                 tool,
                 service,
                 user,
             } => {
-                if !matches!(self.read()?, Held::Text(_)) {
-                    return Ok(());
+                match self.read()? {
+                    Held::Text(_) => {}
+                    Held::Missing => return Ok(()),
+                    Held::Unavailable => return Err(self.unreachable()),
                 }
                 let ran = tool.run(&["clear", "service", service, "username", user], None)?;
                 match self.read()? {
                     Held::Text(_) => bail!("the system keyring kept the login: {}", ran.said()),
-                    _ => Ok(()),
+                    Held::Missing => Ok(()),
+                    Held::Unavailable => Err(self.unreachable()),
                 }
             }
         }
@@ -194,6 +204,8 @@ pub mod testing {
         pub absent: Mutex<bool>,
         pub refuses: Mutex<bool>,
         pub forgets: Mutex<bool>,
+        /// Stops answering once it has stored.
+        pub quits: Mutex<bool>,
         pub calls: Mutex<Vec<Vec<String>>>,
     }
 
@@ -241,6 +253,7 @@ pub mod testing {
                     if !*self.forgets.lock().unwrap() {
                         *item = Some(String::from_utf8(input.unwrap().to_vec()).unwrap());
                     }
+                    *self.absent.lock().unwrap() = *self.quits.lock().unwrap();
                     ran(true, "", "")
                 }
                 "clear" => {
@@ -288,7 +301,8 @@ mod tests {
         let ring = fake.keyring();
         assert_eq!(ring.read().unwrap(), Held::Unavailable);
         assert!(!ring.write("x").unwrap());
-        ring.delete().unwrap();
+        let err = ring.delete().unwrap_err().to_string();
+        assert!(err.contains("does not answer"), "{err}");
     }
 
     #[test]

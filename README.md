@@ -592,7 +592,9 @@ alone until it can.
 For Antigravity, `agy` keeps one Google login both in the system keyring and in
 `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`, and a switch
 writes both. On Linux that takes `secret-tool` (libsecret, or
-`libsecret-tools` on Debian) when the session has a keyring. Over SSH `agy`
+`libsecret-tools` on Debian) when the session has a keyring. If `agy` has kept
+a login in the keyring and it does not answer, remuda refuses to switch or sign
+out, since that login would come back. Over SSH `agy`
 reads the file only, and so does remuda there: a switch made over SSH does not
 change the login the desktop's keyring holds. Only `agy` can renew its tokens,
 so remuda runs it for that, on a private copy of the login. An `agy` that is

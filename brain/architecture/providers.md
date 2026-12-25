@@ -257,7 +257,9 @@ Antigravity's CLI is `agy`; the id is TokenGauge's, `antigravity`
   `antigravity-unified`. On Linux remuda reaches it with `secret-tool`, the
   login on stdin. A desktop session without `secret-tool` refuses to switch,
   since `agy` would go on with the keyring's login. With a session bus and no
-  keyring behind it, `agy` uses the file, and so does remuda.
+  keyring behind it, `agy` uses the file, and so does remuda, unless the
+  keyring's marker is there: a login may then be waiting in it, so a switch and
+  a sign-out refuse.
 - On macOS the item is go-keyring's `go-keyring-base64:` form in the login
   Keychain. That comes from the library `agy` links, and has not been tried on
   a Mac.

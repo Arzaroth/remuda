@@ -193,12 +193,16 @@ impl Antigravity {
             Ok(())
         })?;
         mark(&self.file_marker())?;
-        if let Some(ring) = &self.keyring
-            && ring.write(&serde_json::to_string(creds)?)?
-        {
-            mark(&self.ring_marker())?;
+        let Some(ring) = &self.keyring else {
+            return Ok(());
+        };
+        if ring.write(&serde_json::to_string(creds)?)? {
+            return mark(&self.ring_marker());
         }
-        Ok(())
+        match self.ring_marker().exists() {
+            true => Err(ring.unreachable()),
+            false => Ok(()),
+        }
     }
 
     fn put_back(&self, file: Option<&str>, ring: Option<&Held>, ours: &Value) -> Result<()> {
@@ -209,10 +213,17 @@ impl Antigravity {
         let (Some(keyring), Some(before)) = (&self.keyring, ring) else {
             return Ok(());
         };
-        let holds_ours = matches!(keyring.read()?, Held::Text(now)
+        let now = keyring.read()?;
+        if now == Held::Unavailable && *before != Held::Unavailable {
+            return Err(keyring.unreachable());
+        }
+        let holds_ours = matches!(now, Held::Text(now)
             if serde_json::from_str::<Value>(&now).is_ok_and(|now| &now == ours));
         match before {
-            Held::Text(before) if holds_ours => keyring.write(before).map(|_| ()),
+            Held::Text(before) if holds_ours => match keyring.write(before)? {
+                true => Ok(()),
+                false => Err(keyring.unreachable()),
+            },
             Held::Missing if holds_ours => keyring.delete(),
             _ => Ok(()),
         }
@@ -352,6 +363,12 @@ impl Provider for Antigravity {
             _ => return Err(Changed.into()),
         };
         if let Source::File = source {
+            if let Some(ring) = &self.keyring
+                && self.ring_marker().exists()
+                && ring.read()? == Held::Unavailable
+            {
+                return Err(ring.unreachable());
+            }
             remove_json_if(&self.file(), outgoing)?;
             return remove(&self.file_marker());
         }
@@ -368,10 +385,12 @@ impl Provider for Antigravity {
         let Err(e) = cleared else {
             return remove(&self.ring_marker());
         };
-        if let Err(back) = ring.write(&serde_json::to_string(outgoing)?) {
-            bail!("{e:#}; putting the login back in the system keyring failed too ({back:#})");
-        }
-        Err(e)
+        let back = match ring.write(&serde_json::to_string(outgoing)?) {
+            Ok(true) => return Err(e),
+            Ok(false) => ring.unreachable(),
+            Err(back) => back,
+        };
+        bail!("{e:#}; putting the login back in the system keyring failed too ({back:#})")
     }
 
     /// `agy` holds the client secret Google asks for, so it does the renewal:
@@ -897,6 +916,41 @@ esac
         assert_eq!(a.live().unwrap(), Some(login("work")));
         assert!(a.file_marker().exists());
         assert!(!a.ring_marker().exists());
+    }
+
+    #[test]
+    fn a_keyring_agy_reads_and_remuda_cannot_reach_refuses_a_switch_and_a_sign_out() {
+        let desk = Desk::new();
+        let mut a = desk.on_ring();
+        a.install(&entry("work"), None).unwrap();
+        *desk.ring.absent.lock().unwrap() = true;
+        for (keyring, why) in [
+            (desk.ring.keyring(), "does not answer"),
+            (Keyring::NoTool, "secret-tool"),
+        ] {
+            a.keyring = Some(keyring);
+            let err = a
+                .install(&entry("perso"), Some(&login("work")))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(why), "{err}");
+            let err = a.sign_out(&login("work")).unwrap_err().to_string();
+            assert!(err.contains(why), "{err}");
+            assert_eq!(read_json(&a.file()).unwrap(), Some(login("work")));
+            assert!(a.file_marker().exists() && a.ring_marker().exists());
+        }
+        assert_eq!(desk.in_ring(), Some(login("work")));
+    }
+
+    #[test]
+    fn a_keyring_that_stops_answering_mid_switch_is_said_to_hold_another_login() {
+        let desk = Desk::new();
+        let a = desk.on_ring();
+        a.install(&entry("work"), None).unwrap();
+        *desk.ring.quits.lock().unwrap() = true;
+        let err = a.install(&entry("perso"), None).unwrap_err().to_string();
+        assert!(err.contains("may hold two logins"), "{err}");
+        assert_eq!(read_json(&a.file()).unwrap(), Some(login("work")));
     }
 
     #[test]
