@@ -865,6 +865,8 @@ impl Provider for Claude {
         Some(RunSpec {
             command: "claude",
             var: "CLAUDE_CONFIG_DIR",
+            dir: self.home(),
+            unset: &[],
             copied: vec![
                 Copied {
                     from: self.storage.file().to_owned(),
@@ -897,6 +899,14 @@ impl Provider for Claude {
 
     fn forget_outside(&self) -> Result<()> {
         self.storage.forget()
+    }
+
+    fn access_only(&self, creds: &mut Value) -> bool {
+        let Some(oauth) = creds.get_mut(OAUTH_KEY).and_then(Value::as_object_mut) else {
+            return false;
+        };
+        oauth.insert("refreshToken".into(), json!(""));
+        true
     }
 
     fn relocated(&self, dir: &std::path::Path) -> Option<Box<dyn Provider>> {

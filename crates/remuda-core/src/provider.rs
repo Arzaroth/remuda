@@ -36,10 +36,16 @@ pub struct Field {
 pub struct RunSpec {
     pub command: &'static str,
     pub var: &'static str,
+    /// The CLI's own directory, whose entries a session links to.
+    pub dir: std::path::PathBuf,
+    /// Variables that would send the CLI to a login outside `dir`. A session
+    /// runs without them.
+    pub unset: &'static [&'static str],
     /// Files a session starts from a copy of, without the login's keys, and
     /// whose other keys it merges back when it ends.
     pub copied: Vec<Copied>,
-    /// Names in the CLI's directory a session neither links nor copies.
+    /// Names in the CLI's directory a session neither links nor copies. One
+    /// ending in `*` covers every name it starts.
     pub private: &'static [&'static str],
 }
 
@@ -202,6 +208,12 @@ pub trait Provider: Send + Sync {
     /// None for a CLI `remuda run` cannot point at a directory of its own.
     fn run_spec(&self) -> Option<RunSpec> {
         None
+    }
+    /// Takes the refresh token out of `creds`, for a session that must leave
+    /// renewal to the CLI's own login. False when there is no login to take
+    /// it from.
+    fn access_only(&self, _creds: &mut Value) -> bool {
+        false
     }
     /// The release of the CLI its sign-in was read out of.
     fn mirrors(&self) -> Option<&'static str> {

@@ -309,9 +309,19 @@ impl Provider for Codex {
         Some(RunSpec {
             command: "codex",
             var: "CODEX_HOME",
+            dir: self.home(),
+            unset: &[],
             copied: Vec::new(),
             private: &["auth.json", "auth.json.lock"],
         })
+    }
+
+    fn access_only(&self, creds: &mut Value) -> bool {
+        let Some(tokens) = creds.get_mut("tokens").and_then(Value::as_object_mut) else {
+            return false;
+        };
+        tokens.insert("refresh_token".into(), json!(""));
+        true
     }
 
     fn relocated(&self, dir: &std::path::Path) -> Option<Box<dyn Provider>> {

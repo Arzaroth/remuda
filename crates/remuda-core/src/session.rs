@@ -207,6 +207,13 @@ fn own_names(spec: &RunSpec) -> Vec<&'static str> {
         .collect()
 }
 
+fn is_own(own: &[&str], name: &std::ffi::OsStr) -> bool {
+    own.iter().any(|o| match o.strip_suffix('*') {
+        Some(start) => name.as_encoded_bytes().starts_with(start.as_bytes()),
+        None => name == *o,
+    })
+}
+
 /// Builds the session's directory: every entry of the CLI's own linked to,
 /// the copied files without the login's keys, then the login installed into
 /// them as a switch would.
@@ -218,9 +225,9 @@ fn prepare(store: &Store, p: &dyn Provider, spec: &RunSpec, entry: &Entry) -> Re
     }
     fs::write(base.join(".started"), now_ms().to_string())?;
     let own = own_names(spec);
-    for item in fs::read_dir(p.home()).into_iter().flatten().flatten() {
+    for item in fs::read_dir(&spec.dir).into_iter().flatten().flatten() {
         let name = item.file_name();
-        if own.iter().any(|o| name == *o) {
+        if is_own(&own, &name) {
             continue;
         }
         std::os::unix::fs::symlink(item.path(), home.join(&name))
@@ -367,21 +374,20 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
 /// which replaced their link. They go into the CLI's own directory, a
 /// rewritten file only if nothing changed it there since the session
 /// started, and beside it as `<name>.remuda-run` otherwise.
-fn move_back(p: &dyn Provider, spec: &RunSpec, home: &Path, base: &Path) -> Result<Vec<PathBuf>> {
+fn move_back(spec: &RunSpec, home: &Path, base: &Path) -> Result<Vec<PathBuf>> {
     let started = fs::read_to_string(base.join(".started"))
         .ok()
         .and_then(|s| s.trim().parse::<u64>().ok())
         .map_or(UNIX_EPOCH, |ms| UNIX_EPOCH + Duration::from_millis(ms));
-    let real = p.home();
+    let real = &spec.dir;
     let own = own_names(spec);
     let mut kept = Vec::new();
     for item in fs::read_dir(home)?.flatten() {
         let name = item.file_name();
-        if own.iter().any(|o| name == *o) || item.file_type()?.is_symlink() {
+        if is_own(&own, &name) || item.file_type()?.is_symlink() {
             continue;
         }
-        create_private_dir(&real)
-            .with_context(|| format!("failed to create {}", real.display()))?;
+        create_private_dir(real).with_context(|| format!("failed to create {}", real.display()))?;
         let target = real.join(&name);
         match fs::symlink_metadata(&target) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -395,7 +401,7 @@ fn move_back(p: &dyn Provider, spec: &RunSpec, home: &Path, base: &Path) -> Resu
                 move_entry(&item.path(), &target)?;
             }
             _ => {
-                let aside = free_name(&real, &name.to_string_lossy());
+                let aside = free_name(real, &name.to_string_lossy());
                 move_entry(&item.path(), &aside)?;
                 kept.push(aside);
             }
@@ -553,7 +559,7 @@ fn finish(store: &Store, p: &dyn Provider, spec: &RunSpec, name: &str) -> Result
         } else {
             said.extend(sync_back(store, p, session.as_ref(), name)?);
         }
-        for aside in move_back(p, spec, &home, &base)? {
+        for aside in move_back(spec, &home, &base)? {
             said.push(format!(
                 "the session's copy of a file changed meanwhile is kept as {}",
                 aside.display()
@@ -713,10 +719,8 @@ fn start_with(
         {
             bail!("the global login needs a fresh access token before it can be isolated");
         }
-        match p.id() {
-            "claude" => entry.creds["claudeAiOauth"]["refreshToken"] = json!(""),
-            "codex" => entry.creds["tokens"]["refresh_token"] = json!(""),
-            _ => bail!("cannot isolate the active login"),
+        if !p.access_only(&mut entry.creds) {
+            bail!("cannot isolate the active login");
         }
     } else if p.renews()
         && ops::expires_in_ms(p, &entry).is_some_and(|ms| ms < ops::REFRESH_BEFORE_MS)
