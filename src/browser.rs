@@ -171,6 +171,21 @@ pub const BROWSERS: &[Browser] = &[
         &["librewolf"],
         Family::Firefox,
     ),
+    known(
+        "zen",
+        "Zen",
+        &["zen", "zen-browser"],
+        &["zen-browser", "zen"],
+        Family::Firefox,
+    ),
+    known(
+        "helium",
+        "Helium",
+        &["helium"],
+        &["helium-browser", "helium"],
+        Family::Chromium,
+    ),
+    known("opera", "Opera", &["opera"], &["opera"], Family::Chromium),
 ];
 
 /// A page that sends the browser on to `url`. The browser is handed this
@@ -629,6 +644,27 @@ mod tests {
         let p = dir.join(name);
         std::fs::write(&p, "").unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn helium_opera_and_zen_are_found_as_their_packages_install_them() {
+        let found = |desktop: &str, installed: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            bin(tmp.path(), installed, 0o755);
+            launcher(desktop, Some(tmp.path().as_os_str()))
+                .map(|(b, _)| (b.id, b.family.private_flag()))
+        };
+        let helium = Some(("helium", "--incognito"));
+        assert_eq!(found("helium.desktop", "helium"), helium);
+        assert_eq!(found("helium.desktop", "helium-browser"), helium);
+        assert_eq!(
+            found("opera.desktop", "opera"),
+            Some(("opera", "--incognito"))
+        );
+        let zen = Some(("zen", "--private-window"));
+        assert_eq!(found("zen.desktop", "zen-browser"), zen);
+        assert_eq!(found("zen-browser.desktop", "zen"), zen);
+        assert_eq!(found("opera-beta.desktop", "opera"), None);
     }
 
     #[test]
