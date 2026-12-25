@@ -214,6 +214,16 @@ fn is_own(own: &[&str], name: &std::ffi::OsStr) -> bool {
     })
 }
 
+/// `item` is the login file, or a directory it is in, links followed: a
+/// variable can put it under any name.
+fn holds(item: &Path, login: &Path) -> bool {
+    login.starts_with(item)
+        || matches!(
+            (item.canonicalize(), login.canonicalize()),
+            (Ok(item), Ok(login)) if login.starts_with(&item)
+        )
+}
+
 /// Builds the session's directory: every entry of the CLI's own linked to,
 /// the copied files without the login's keys, then the login installed into
 /// them as a switch would.
@@ -225,9 +235,10 @@ fn prepare(store: &Store, p: &dyn Provider, spec: &RunSpec, entry: &Entry) -> Re
     }
     fs::write(base.join(".started"), now_ms().to_string())?;
     let own = own_names(spec);
+    let login = p.live_file();
     for item in fs::read_dir(&spec.dir).into_iter().flatten().flatten() {
         let name = item.file_name();
-        if is_own(&own, &name) {
+        if is_own(&own, &name) || login.as_ref().is_some_and(|l| holds(&item.path(), l)) {
             continue;
         }
         std::os::unix::fs::symlink(item.path(), home.join(&name))
@@ -437,7 +448,7 @@ fn sync_back(
             kept.display()
         )));
     };
-    if entry.creds == creds {
+    if entry.creds == p.after_session(&entry.creds, creds.clone()) {
         return Ok(None);
     }
     let refresh = p.refresh_token(&creds);
@@ -498,7 +509,7 @@ fn sync_back(
             kept.display()
         )));
     }
-    entry.creds = creds;
+    entry.creds = p.after_session(&entry.creds, creds);
     store.save(&entry)?;
     Ok(None)
 }

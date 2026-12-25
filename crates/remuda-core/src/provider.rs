@@ -206,6 +206,11 @@ pub trait Provider: Send + Sync {
     fn run_sessions(&self) -> Option<SessionsOf> {
         None
     }
+    /// The stored credential once a `remuda run` session that ended with
+    /// `ended` is read back: what a session never held stays as stored.
+    fn after_session(&self, _stored: &Value, ended: Value) -> Value {
+        ended
+    }
     /// None for a CLI `remuda run` cannot point at a directory of its own.
     fn run_spec(&self) -> Option<RunSpec> {
         None

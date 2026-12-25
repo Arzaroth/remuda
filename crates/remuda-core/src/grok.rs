@@ -374,6 +374,16 @@ impl Provider for Grok {
         })
     }
 
+    /// `install` gives a session the x.ai sign-in alone.
+    fn after_session(&self, stored: &Value, ended: Value) -> Value {
+        let mut kept = stored.clone();
+        if let (Some(kept), Value::Object(ended)) = (kept.as_object_mut(), &ended) {
+            kept.retain(|k, _| !k.starts_with(OIDC_SCOPE));
+            kept.extend(ended.clone());
+        }
+        kept
+    }
+
     fn access_only(&self, creds: &mut Value) -> bool {
         let Some(entry) = oidc_mut(creds) else {
             return false;
@@ -786,6 +796,64 @@ mod tests {
         crate::session::leave(&store, &g, lease);
         assert!(dir.join("new.json").exists());
         assert!(!elsewhere.join("new.json").exists());
+    }
+
+    #[test]
+    fn a_session_never_links_the_login_whatever_its_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("grok");
+        std::fs::create_dir_all(dir.join("secrets")).unwrap();
+        std::fs::write(dir.join("config.toml"), "").unwrap();
+        let live = lasting("u-1", "live", "r-live");
+        write_json(&dir.join("login.json"), &live).unwrap();
+        write_json(&dir.join("secrets/login.json"), &live).unwrap();
+        std::os::unix::fs::symlink(dir.join("login.json"), dir.join("linked.json")).unwrap();
+        let store = Store::open(&tmp.path().join("store"));
+        let _lock = store.lock().unwrap();
+        stored(&store, "perso", &lasting("u-2", "a", "r"));
+        for (login, hidden) in [
+            ("login.json", &["login.json", "linked.json"][..]),
+            ("linked.json", &["login.json", "linked.json"]),
+            ("secrets/login.json", &["secrets"]),
+        ] {
+            let g = Grok {
+                auth_path: dir.join(login),
+                dir: dir.clone(),
+                api: Api::local(&OFFLINE),
+            };
+            let (lease, _, home) = crate::session::start(&store, &g, "perso").unwrap();
+            assert!(home.join("config.toml").exists());
+            for name in hidden {
+                assert!(!home.join(name).exists(), "{login}: {name}");
+            }
+            crate::session::leave(&store, &g, lease);
+            assert_eq!(read_json(&dir.join(login)).unwrap().unwrap(), live);
+        }
+    }
+
+    #[test]
+    fn a_session_s_end_keeps_the_other_keys_stored_with_the_login() {
+        let tmp = tempfile::tempdir().unwrap();
+        let g = grok(&tmp.path().join("grok"), &OFFLINE);
+        let store = Store::open(&tmp.path().join("store"));
+        let _lock = store.lock().unwrap();
+        let mut creds = lasting("u-2", "a", "r");
+        creds["https://api.x.ai"] = json!({"key": "xai-key"});
+        stored(&store, "perso", &creds);
+        for rotated in [None, Some(lasting("u-2", "a2", "r2"))] {
+            let (lease, _, home) = crate::session::start(&store, &g, "perso").unwrap();
+            let file = home.join("auth.json");
+            let given = read_json(&file).unwrap().unwrap();
+            assert_eq!(given.get("https://api.x.ai"), None);
+            if let Some(rotated) = &rotated {
+                write_json(&file, rotated).unwrap();
+            }
+            crate::session::leave(&store, &g, lease);
+            let kept = store.get("grok", "perso").unwrap().unwrap().creds;
+            assert_eq!(kept["https://api.x.ai"]["key"], "xai-key");
+            let refresh = if rotated.is_some() { "r2" } else { "r" };
+            assert_eq!(g.refresh_token(&kept), Some(refresh));
+        }
     }
 
     #[test]
