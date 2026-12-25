@@ -130,11 +130,11 @@ take `-p <cli>`: `claude` (the default), `codex`, `copilot`, `cursor`,
 | `remuda export [file] [--move <name>] [--without-s3-keys]` | Send this machine's logins and settings to another one, through wyrmyon or magic-wormhole, or sealed into a file under a passphrase |
 | `remuda restore [file] [--force] [--no-sign-in] [--paste\|--no-paste]` | Set this machine up from what `export` sent, then sign in again the logins that cannot be copied |
 | `remuda signout <cli>` | Sign the CLI out, keeping its login in the store, so remuda can refresh and sign in again every login |
-| `remuda run <name> [-- args]` | Start Claude Code or Codex on a stored login for this session only, without switching; `remuda claude <name>` is the same |
+| `remuda run <name> [-- args]` | Start Claude Code, Codex or Grok on a stored login for this session only, without switching; `remuda claude <name>` is the same |
 | `remuda route <cli> [path] [--repository host/owner/repo] [--login name]` | Explain a project decision without launching or refreshing |
-| `remuda shims [--remove]` | Create or remove private Claude and Codex links and print their directory |
+| `remuda shims [--remove]` | Create or remove private Claude, Codex and Grok links and print their directory |
 | `remuda pin [name] [--remove <cli>] [--allow]` | Pin a login to this directory in `.remuda.toml`, show the pins in force, or trust a `.remuda.toml` as it is |
-| `remuda shell-init <shell>` | Print functions that start `claude` and `codex` on the login pinned where they run |
+| `remuda shell-init <shell>` | Print functions that start `claude`, `codex` and `grok` on the login pinned where they run |
 | `remuda env <name>` | Print the `export` line that selects a stored API key in a shell |
 | `remuda` | Show every stored login, the one each CLI uses (`●`), and when its credential file was last written |
 | `remuda ls [--json]` | List stored credentials, marking the active ones |
@@ -256,8 +256,8 @@ pin migration, supported options and the limits of isolation.
 
 `remuda run work` starts Claude Code on `work` without switching what every
 other terminal uses; `remuda codex perso -- exec "..."` does the same for
-Codex. The session gets a `CLAUDE_CONFIG_DIR` (or `CODEX_HOME`) of its own
-under the store. Everything in your real one is linked into it, so history,
+Codex, and `remuda grok perso` for Grok. The session gets a
+`CLAUDE_CONFIG_DIR` (or `CODEX_HOME`, or `GROK_HOME`) of its own under the store. Everything in your real one is linked into it, so history,
 projects, settings and MCP servers stay shared. Only the files holding the
 login are its own: for Claude Code, copies of `.credentials.json` and
 `.claude.json` holding that login. A second terminal on the same login joins
@@ -654,7 +654,7 @@ copilot/<name>.json       {"key": ...}, a GitHub token
 .routing/rules.json       local project policies, account groups and aliases
 .routing-pending          blocks launches during first setup
 .routing-enabled          remembers that the rules are required
-.shims/                   optional private Claude and Codex links
+.shims/                   optional private Claude, Codex and Grok links
 .pins.json                the .remuda.toml files allowed, with their digests
 .remote.json              remote access: on or off, addresses and names
 .remote-auth.json         the page password's hash and the hashes of signed-in

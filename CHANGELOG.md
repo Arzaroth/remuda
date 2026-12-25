@@ -6,6 +6,10 @@
 
 - Sign-ins open in Helium, Ardia, Opera and Zen as they do in the other known
   browsers: in a private window by default, or in the login's own profile.
+- Grok runs on a login of its own, as Claude Code and Codex do: `remuda run
+  grok/work` or `remuda grok work` for one session, a pin in `.remuda.toml`,
+  the functions `remuda shell-init` prints, and project routing. Run
+  `remuda shims` again to add the `grok` shim.
 
 ## [0.52.1] - 2026-12-25
 

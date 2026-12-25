@@ -12,7 +12,7 @@
 <store>/.routing-pending          first activation in progress, launches blocked
 <store>/.routing-enabled          opt-in marker retained if the rules directory is lost
 <store>/.routing/rules.json       local permissions and mappings, never exported
-<store>/.shims/{claude,codex}     optional links to remuda
+<store>/.shims/{claude,codex,grok} optional links to remuda
 <store>/.lock
 <store>/.remote.json              remote access settings: described in web.md
 <store>/.remote-auth.json         password hash and session hashes, under .remote-auth.lock, never exported

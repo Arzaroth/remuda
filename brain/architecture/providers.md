@@ -25,7 +25,8 @@ logins. The application adds [inference support](../../src/proxy/providers.rs). 
 | `redeem_reset` | Spend one of the login's banked usage-limit resets (Claude only; the others refuse) |
 | `live_file` | The file the live login is read from, whose mtime dates a login changed outside remuda in the attribution ledger; none for a key the environment supplies or opencode 2's database, which every session writes ([../features/switching.md](../features/switching.md#whose-spend-it-is)) |
 | `run_sessions` | How to read the session id a running CLI process is in, for the ledger's `run` lines: Claude Code's `sessions/<pid>.json` (`claude::session_of`); none for the others |
-| `run_spec`, `relocated` | What `remuda run` starts, the variable that moves the CLI's files and the files a session copies; the provider reading a session's directory ([../features/run.md](../features/run.md)). Claude Code and Codex only |
+| `run_spec`, `relocated` | What `remuda run` starts, the variable that moves the CLI's files and the files a session copies; the provider reading a session's directory ([../features/run.md](../features/run.md)). Claude Code, Codex and Grok only |
+| `access_only`, `run_sessions` | Taking the refresh token out of a copy that must not renew; the sessions a `remuda run` process has run |
 | `formats`, `upstream`, `shape` | What the proxy may send a login's inference endpoint, where, and with what ([proxy.md](proxy.md)); none by default, as for Cursor |
 
 Another CLI is one more implementation plus a line in `main.rs` (the
@@ -179,6 +180,9 @@ refresh token into "sign this credential in again".
 - Identity: the access token's own `sub`. Email from the entry. Expiry: the
   token's `exp`.
 - `lock_live` takes `auth.json.lock`, the flock the CLI refreshes under.
+- Runs in a directory of its own through `GROK_HOME`, with what it leaves out
+  in [run.md](../features/run.md#the-sessions-directory). The CLI reads a
+  changed `auth.json` on its next call, so a switch waits for no session.
 - OAuth (xai-org/grok-build, `xai-grok-login`): issuer `auth.x.ai`, client id
   `b1a00492-073a-47ea-816f-4c329264a828`. Refresh is a form POST to
   `/oauth2/token`; the refresh token rotates and is single use. Sign-in is a

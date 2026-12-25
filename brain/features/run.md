@@ -3,7 +3,7 @@
 `remuda run` starts a CLI on one stored login for that session only. Every
 other session, the page and auto mode keep using the login the CLI is
 switched to. A `.remuda.toml` pins a login per directory, and `remuda
-shell-init` makes typing `claude` or `codex` there start the pinned one.
+shell-init` makes typing `claude`, `codex` or `grok` there start the pinned one.
 
 ## What a run starts
 
@@ -22,13 +22,13 @@ below describes unmanaged launches.
 | The login the CLI already uses | The CLI as it is: there is nothing to keep apart |
 
 `remuda claude work -- -p hi` is `remuda run claude/work -- -p hi`, and
-`remuda claude -p hi` is `remuda run claude -- -p hi`. The word after `claude`
-or `codex` is taken as a login only when that CLI has one stored by that name,
-so the CLI's own arguments reach it as typed. These two words are read before
+`remuda claude -p hi` is `remuda run claude -- -p hi`. The word after `claude`,
+`codex` or `grok` is taken as a login only when that CLI has one stored by that name,
+so the CLI's own arguments reach it as typed. These words are read before
 clap, which knows nothing of them.
 
-Claude Code and Codex can run, through `Provider::run_spec`. The other CLIs
-cannot yet ([ROADMAP.md](../../ROADMAP.md)).
+Claude Code, Codex and Grok can run, through `Provider::run_spec`. The other
+CLIs cannot yet ([ROADMAP.md](../../ROADMAP.md)).
 
 ## The session's directory
 
@@ -55,6 +55,16 @@ processes have all ended), then `session::start`:
    are kept in `base` beside `home`. Codex copies nothing: its `auth.json` is
    the login's alone. Then the login is installed with `Provider::install`,
    the same call a switch makes, so no other login's tokens are ever copied.
+
+Grok copies nothing either. A session links `GROK_HOME` (`RunSpec::dir`), not
+the directory `GROK_AUTH_PATH` names, and leaves out more than the login file:
+the locks beside it, since the CLI refuses a linked one, its short-lived xAI
+token, its registry of open sessions, and any `leader*` socket, lock and log,
+since a shared leader answers on the login it was started with
+([DEC-20261225-9e2f61](../decisions/DEC-20261225-9e2f61-grok-sessions-keep-their-own-locks-and-leader.md)).
+`GROK_AUTH`, `GROK_AUTH_PATH` and `GROK_LEADER_SOCKET` (`RunSpec::unset`) are
+taken out of the session's environment and kept under their `REMUDA_OUTER_`
+names, like the directory below.
 
 The store lock is then released, and the CLI runs with `CLAUDE_CONFIG_DIR` or
 `CODEX_HOME` set to `home`, its arguments passed through as bytes. Beside it,
@@ -83,7 +93,13 @@ taken for it, and writes a `run` line for each new session id to
 `<store>/.attribution.jsonl`. A `/clear` moves the CLI to a new id, which gets
 its own line. When a `run` line names a session, TokenGauge puts that
 session's spend on the run's login, whatever the CLI's files held meanwhile
-([switching.md](switching.md#whose-spend-it-is)). Codex needs none: its
+([switching.md](switching.md#whose-spend-it-is)). For Grok, `sessions_of` reads
+the terminal sessions the CLI's `active_sessions.json` has open for the
+process, and each `summary.json` written since the start whose `grok_home` is
+the session's directory. Those are the ones the run started, headless and
+subagent sessions included, which Grok 1.0.116 leaves out of the registry. A
+headless run that resumes a session started elsewhere stays with the login that
+started it. Codex needs none: its
 transcripts carry the seat they ran on, as `creator_user_id` and
 `creator_account_id` in `session_meta`, which joined by `__` make the stored
 `accountId`.
@@ -210,9 +226,9 @@ Strict mode refuses an unmatched launch.
 - [src/main.rs](../../src/main.rs) `run`, `shorthand`, `pin`, `shielded`, `exit_as`
 - [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs) `outer`
 - [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs) `RunSpec`, `run_spec`, `relocated`
-- [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs), [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs) `run_spec`
+- [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs), [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs), [crates/remuda-core/src/grok.rs](../../crates/remuda-core/src/grok.rs) `run_spec`
 - [src/commands.rs](../../src/commands.rs) `refresh`, `refuse_in_use`
 - [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `sync_live`, `REFRESH_BEFORE_MS`
 - [process.rs](../../crates/remuda-core/src/process.rs) `running`
 - [src/auto.rs](../../src/auto.rs) `Context::in_use`
-- [crates/remuda-core/src/attribution.rs](../../crates/remuda-core/src/attribution.rs) `RunWatch`, [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `session_of`
+- [crates/remuda-core/src/attribution.rs](../../crates/remuda-core/src/attribution.rs) `RunWatch`, [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `session_of`, [crates/remuda-core/src/grok.rs](../../crates/remuda-core/src/grok.rs) `sessions_of`

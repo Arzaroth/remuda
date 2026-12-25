@@ -18,9 +18,9 @@ beside it as an optional field. What is left:
 - Antigravity: a Google OAuth login the IDE keeps in the system keyring, with
   no file or documented way to write a login back, so a switch has nowhere to
   go.
-- `remuda run` for Grok, Kimi and Cursor through each CLI's override variable
-  (`GROK_HOME`, `KIMI_CODE_HOME`, `CURSOR_CONFIG_DIR`), so `remuda run
-  grok/work` works as it does for Claude Code and Codex
+- `remuda run` for Kimi and Cursor through each CLI's override variable
+  (`KIMI_CODE_HOME`, `CURSOR_CONFIG_DIR`), so `remuda run kimi/work` works as
+  it does for Claude Code, Codex and Grok
   ([brain/features/run.md](brain/features/run.md)), and an API key handed to
   its CLI in the environment.
 

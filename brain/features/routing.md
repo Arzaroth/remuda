@@ -104,11 +104,16 @@ the shim on PATH for a nested launch into a protected project. Remuda
 passes the absolute store directory to the child. Use trusted executable
 directories and keep the real CLI on PATH after the dispatchers.
 
-Codex `-C` and `--cd` are consumed once and the child starts in that
-directory. Multiple choices are refused. Managed launches reject known
+Codex `-C` and `--cd` and Grok `--cwd` are consumed once and the child starts
+in that directory. Multiple choices are refused. Managed launches reject known
 resume, background, extra-directory, worktree and auth/config overrides, clear known
 provider auth and endpoint variables, and request file-based Codex auth
-or disable Claude settings sources. Nested invocations reaching a shim
+or disable Claude settings sources. Grok has no option that sets its settings
+aside, so a managed launch reads `config.toml`, `managed_config.toml` and
+`requirements.toml` in `GROK_HOME` and `/etc/grok` and refuses to start when
+one sets a model's own key or URL, a credential helper, another identity
+provider or endpoint, or patches that could (`launch::check_grok`): Grok puts
+those before the login. Nested invocations reaching a shim
 resolve again. Starting a real binary directly, changing directory inside
 a session, another user's service, or arbitrary programs running as the same
 OS user are outside this boundary. Settings, history and tools can remain
@@ -118,7 +123,7 @@ calls sent elsewhere.
 Managed launches always use a [session directory](run.md). An inactive
 login retains the usual session lease, refresh, attribution and recovery
 rules. When the selected login is globally active, its CLI keeps ownership
-of renewal. The isolated copy has an empty refresh token and must start
+of renewal. The isolated copy has no refresh token and must start
 with at least five minutes of access remaining. Close its terminals and
 relaunch at expiry. Recovery recognizes the `.access-only` marker, never
 syncs that stripped copy back and sets aside any new renewable login found
@@ -194,6 +199,8 @@ A live Codex CLI 0.177.3 check used an access-only session with
 `--no-daemon exec --ephemeral`. Claude Code 2.1.346 accepted an access-only
 session against a local test endpoint. OCR 1.14.12 completed a native review
 against a local test provider after the first alias target returned 429.
+Grok 1.0.116 ran a session on a synthetic login against a local endpoint, with
+every request on the session's account.
 These checks cover the tested clients and protocols. Verify provider
 authorization and behavior separately before using a CI runner.
 
