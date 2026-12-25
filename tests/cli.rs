@@ -2720,7 +2720,8 @@ if [ -n "${REMUDA_OUTER_GROK_HOME+set}" ]; then
   printf '{"info":{"id":"s-2"},"grok_home":"%s"}' "$GROK_HOME" > "$GROK_HOME/sessions/w/s-2/summary.json"
   "$REMUDA" ls --json > "$HOME/nested-ls"
   "$REMUDA" run grok/perso -- nested
-  sed -i s/r-work/r-rotated/ "$GROK_HOME/auth.json"
+  sed s/r-work/r-rotated/ "$GROK_HOME/auth.json" > "$HOME/rotated"
+  cat "$HOME/rotated" > "$GROK_HOME/auth.json"
   sleep 0.6
 else
   printf '%s|%s|%s|%s' "${GROK_HOME-}" "$GROK_AUTH_PATH" "$GROK_AUTH" "$*" > "$HOME/nested-run"
