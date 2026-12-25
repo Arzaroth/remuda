@@ -164,7 +164,7 @@ pub fn vitals(c: &Checkup) -> Vec<Vital> {
     out.push(serve(c, &needs));
     out.extend(remote_vital(c, remote));
     if remote_on {
-        out.extend(linger(c));
+        out.extend(boot(c));
     }
     let timer = c.units.state(Unit::Timer);
     out.push(timer_vital(c.units, timer));
@@ -307,17 +307,32 @@ fn remote_vital(c: &Checkup, settings: anyhow::Result<crate::remote::Settings>) 
     })
 }
 
-/// Only once the service is enabled: `serve` has the fix for the rest.
-fn linger(c: &Checkup) -> Option<Vital> {
-    let lingers = c.linger?.try_exists().ok()?;
-    if lingers || c.units.state(Unit::Serve) != "enabled" {
+/// `serve` has the fix for a service that does not run.
+fn boot(c: &Checkup) -> Option<Vital> {
+    let vital = |detail: &str| Vital::new("boot", Level::Warn, "Start at boot", detail);
+    let flag = c.linger?;
+    match (c.units.state(Unit::Serve), &c.serving) {
+        ("enabled", _) => {}
+        ("disabled", Some((_, true))) => {
+            return Some(
+                vital(
+                    "remuda serve runs but is not enabled: after a reboot nothing starts it, \
+                     and other machines cannot open the page",
+                )
+                .fix(c.units.fix(Unit::Serve, Action::Enable)),
+            );
+        }
+        _ => return None,
+    }
+    if flag.try_exists().ok()? {
         return None;
     }
-    let detail = "remuda serve waits for you to log in after a reboot, and stops once you \
-                  are logged out: other machines cannot open the page meanwhile";
     Some(
-        Vital::new("linger", Level::Warn, "Start at boot", detail)
-            .fix("`sudo loginctl enable-linger \"$USER\"`"),
+        vital(
+            "remuda serve waits for you to log in after a reboot, and stops once you \
+             are logged out: other machines cannot open the page meanwhile",
+        )
+        .fix("`sudo loginctl enable-linger \"$USER\"`"),
     )
 }
 
@@ -923,14 +938,15 @@ mod tests {
     }
 
     #[test]
-    fn a_page_other_machines_open_is_warned_about_when_it_waits_for_a_login() {
+    fn a_page_other_machines_open_is_warned_about_when_it_would_not_start_at_boot() {
         use crate::remote::{File, Settings};
         let e = env(&OFFLINE);
         let s = setup(&e);
-        let vital = || {
-            let vitals = check(&e, &s, LiveState::SignedOut, Some(OURS));
-            vitals.into_iter().find(|v| v.id == "linger")
+        let served = |service| {
+            let vitals = check_with(&e, &s, LiveState::SignedOut, service);
+            vitals.into_iter().find(|v| v.id == "boot")
         };
+        let vital = || served(Some((OURS.to_owned(), true)));
         let turn = |enabled| {
             let settings = Settings {
                 enabled,
@@ -956,6 +972,15 @@ mod tests {
         std::fs::remove_file(&s.linger).unwrap();
         let wanted = s.units[0].join("default.target.wants");
         std::fs::remove_file(wanted.join(crate::units::SERVE)).unwrap();
+        let v = vital().unwrap();
+        assert_eq!(v.level, Level::Warn);
+        assert_eq!(
+            v.fix.as_deref(),
+            Some("`systemctl --user enable --now remuda-serve.service`")
+        );
+        assert_eq!(served(Some((OURS.to_owned(), false))), None);
+        assert_eq!(served(None), None);
+        std::fs::remove_file(s.units[0].join(crate::units::SERVE)).unwrap();
         assert_eq!(vital(), None);
     }
 
