@@ -60,16 +60,17 @@ Grok copies nothing either. A session links `GROK_HOME` (`RunSpec::dir`), not
 the directory `GROK_AUTH_PATH` names, and leaves out more than the login file:
 the locks beside it, since the CLI refuses a linked one, its short-lived xAI
 token, its registry of open sessions, and any `leader*` socket, lock and log,
-since a shared leader answers on the login it was started with
+since a shared leader answers on the login it was started with. Any entry that
+is the login file under another name, or a directory holding it, is left out too
 ([DEC-20261225-9e2f61](../decisions/DEC-20261225-9e2f61-grok-sessions-keep-their-own-locks-and-leader.md)).
 `GROK_AUTH`, `GROK_AUTH_PATH` and `GROK_LEADER_SOCKET` (`RunSpec::unset`) are
 taken out of the session's environment and kept under their `REMUDA_OUTER_`
 names, like the directory below.
 
-The store lock is then released, and the CLI runs with `CLAUDE_CONFIG_DIR` or
-`CODEX_HOME` set to `home`, its arguments passed through as bytes. Beside it,
-`REMUDA_OUTER_CLAUDE_CONFIG_DIR` or `REMUDA_OUTER_CODEX_HOME` holds what the
-variable was outside, and `paths` reads that first. So a remuda started from
+The store lock is then released, and the CLI runs with `CLAUDE_CONFIG_DIR`,
+`CODEX_HOME` or `GROK_HOME` set to `home`, its arguments passed through as
+bytes. Beside it, `REMUDA_OUTER_CLAUDE_CONFIG_DIR`, `REMUDA_OUTER_CODEX_HOME` or
+`REMUDA_OUTER_GROK_HOME` holds what the variable was outside, and `paths` reads that first. So a remuda started from
 inside the session (the CLI's Bash tool, a hook, a nested `claude`) acts on
 the CLI's own files, never the session's copy.
 
@@ -95,9 +96,11 @@ its own line. When a `run` line names a session, TokenGauge puts that
 session's spend on the run's login, whatever the CLI's files held meanwhile
 ([switching.md](switching.md#whose-spend-it-is)). For Grok, `sessions_of` reads
 the terminal sessions the CLI's `active_sessions.json` has open for the
-process, and each `summary.json` written since the start whose `grok_home` is
-the session's directory. Those are the ones the run started, headless and
-subagent sessions included, which Grok 1.0.116 leaves out of the registry. A
+process, and each `summary.json` whose `grok_home` is the session's directory
+and whose file changed since two seconds before the watch began. That finds the
+headless and subagent sessions Grok 1.0.116 leaves out of the registry. It goes
+by the directory and the time alone, so an older session of the same login that
+changes meanwhile counts too, unless a `run` line already names it. A
 headless run that resumes a session started elsewhere stays with the login that
 started it. Codex needs none: its
 transcripts carry the seat they ran on, as `creator_user_id` and
@@ -232,3 +235,4 @@ Strict mode refuses an unmatched launch.
 - [process.rs](../../crates/remuda-core/src/process.rs) `running`
 - [src/auto.rs](../../src/auto.rs) `Context::in_use`
 - [crates/remuda-core/src/attribution.rs](../../crates/remuda-core/src/attribution.rs) `RunWatch`, [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `session_of`, [crates/remuda-core/src/grok.rs](../../crates/remuda-core/src/grok.rs) `sessions_of`
+- Grok tests: [grok.rs](../../crates/remuda-core/src/grok.rs) `a_session_shares_grok_s_files_but_no_login_lock_or_leader`, `a_session_never_links_the_login_whatever_its_name`, `a_session_s_end_keeps_the_other_keys_stored_with_the_login`, `a_run_s_sessions_are_its_open_ones_and_those_started_in_its_directory`, and [tests/cli.rs](../../tests/cli.rs) `a_grok_session_and_a_nested_remuda_each_see_their_own_login`

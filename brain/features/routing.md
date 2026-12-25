@@ -108,7 +108,9 @@ Codex `-C` and `--cd` and Grok `--cwd` are consumed once and the child starts
 in that directory. Multiple choices are refused. Managed launches reject known
 resume, background, extra-directory, worktree and auth/config overrides, clear known
 provider auth and endpoint variables, and request file-based Codex auth
-or disable Claude settings sources. Grok has no option that sets its settings
+or disable Claude settings sources. Grok 1.0.116 also takes `--load`,
+`--workspace`, `--force-login` and `--header` without listing them in its
+help, and those are refused too (`launch::moves_grok`). Grok has no option that sets its settings
 aside, so a managed launch reads `config.toml`, `managed_config.toml` and
 `requirements.toml` in `GROK_HOME` and `/etc/grok` and refuses to start when
 one sets a model's own key or URL, a credential helper, another identity

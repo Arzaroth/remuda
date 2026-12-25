@@ -144,7 +144,8 @@ change to that ADR as well.
 TokenGauge also reads `.attribution.jsonl` to give each billed request a
 login. Its lines are declared in Inferfolio (`usage::ledger`), not here, so
 the writer and the reader share one definition: `live` lines (from when a CLI's
-files hold a login) and `run` lines (a Claude session a `remuda run` spent).
+files hold a login) and `run` lines (a Claude Code or Grok session a
+`remuda run` spent).
 It reads `.proxy-requests.jsonl` the same way (`usage::requests`).
 
 For [early Codex renewal](../features/refresh.md#early-codex-recovery),
@@ -184,5 +185,7 @@ The credential and sidecar formats read by TokenGauge are unchanged.
 - [Pending installation and sync](../../crates/remuda-core/src/ops.rs) `pending_rotation`, `renew_active`
 - [Early recovery and budget tests](../../src/recovery.rs)
 - [Scheduled rotation tests](../../tests/cli.rs)
+- [Shim links](../../src/shims.rs) `CLIS`, and [tests/cli.rs](../../tests/cli.rs) `a_routed_grok_starts_in_the_project_on_a_copy_that_cannot_renew`
+- [Run lines](../../crates/remuda-core/src/attribution.rs) `RunWatch`, and [tests/cli.rs](../../tests/cli.rs) `a_grok_session_and_a_nested_remuda_each_see_their_own_login`
 - [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)
 - [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)
