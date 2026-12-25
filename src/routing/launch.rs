@@ -56,16 +56,54 @@ pub fn directory(provider: &str, args: &[OsString]) -> Result<(PathBuf, Vec<OsSt
     Ok((dir, rest))
 }
 
+/// A Grok option whose value is the next argument, which can then be spelled
+/// like a subcommand.
+fn grok_value(arg: &str) -> bool {
+    matches!(
+        arg,
+        "-m" | "-p"
+            | "--agent"
+            | "--agents"
+            | "--allow"
+            | "--allowedTools"
+            | "--append-system-prompt"
+            | "--debug-file"
+            | "--deny"
+            | "--disallowed-tools"
+            | "--disallowedTools"
+            | "--json-schema"
+            | "--max-turns"
+            | "--model"
+            | "--output-format"
+            | "--permission-mode"
+            | "--print"
+            | "--prompt-file"
+            | "--prompt-json"
+            | "--reasoning-effort"
+            | "--rules"
+            | "--sandbox"
+            | "--single"
+            | "--system-prompt"
+            | "--system-prompt-file"
+            | "--system-prompt-override"
+            | "--tools"
+    )
+}
+
 /// What a Grok launch cannot route: another login, folder or process, or a
 /// conversation another login may have started.
 fn moves_grok(arg: &str, flag: &str) -> bool {
     matches!(
         flag,
         "--fork"
+            | "--force-login"
+            | "--header"
             | "--leader"
             | "--leader-socket"
+            | "--load"
             | "--oauth"
             | "--restore-code"
+            | "--workspace"
             | "--worktree-ref"
             | "agent"
             | "clone"
@@ -199,6 +237,7 @@ pub fn protect(cmd: &mut Command, provider: &str, args: &[OsString]) -> Result<(
                     | "--json-schema"
             );
         }
+        let value = provider == "grok" && std::mem::replace(&mut takes_value, grok_value(&s));
         ensure!(
             !matches!(
                 flag,
@@ -236,7 +275,7 @@ pub fn protect(cmd: &mut Command, provider: &str, args: &[OsString]) -> Result<(
                     | "--auth"
                     | "--permission-prompt-tool-name"
                     | "--dangerously-load-development-channels"
-            ) && !(provider == "grok" && moves_grok(&s, flag))
+            ) && !(provider == "grok" && !(value && !s.starts_with('-')) && moves_grok(&s, flag))
                 && !(provider == "codex"
                     && (s.starts_with("-c")
                         || s.starts_with("-p")
@@ -435,6 +474,8 @@ mod tests {
             &["--model=grok-4.7"],
             &["models"],
             &["-v"],
+            &["-p", "setup"],
+            &["--single", "login", "-m", "agent"],
         ] {
             assert!(check(args).is_ok(), "{args:?}");
         }
@@ -452,6 +493,14 @@ mod tests {
             &["--fork"],
             &["--worktree"],
             &["--leader-socket", "/tmp/x"],
+            &["--load", "id"],
+            &["--workspace=/"],
+            &["--force-login"],
+            &["--header", "authorization: x"],
+            &["setup"],
+            &["-p", "hi", "setup"],
+            &["-p", "-c"],
+            &["-pmodels", "setup"],
             &["--cwd", "/"],
         ] {
             assert!(check(args).is_err(), "{args:?}");
