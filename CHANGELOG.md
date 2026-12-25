@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-25
+
 ### Added
 
 - Antigravity logins from its `agy` command: store, sign in, switch, renew and
