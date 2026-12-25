@@ -16,6 +16,7 @@ title, a detail, and when there is one a `fix` and a list of `items`.
 | `config` | Only when `config.toml` cannot be read: bad, since the rest is then checked as if it were empty |
 | `serve` | Whether `remuda serve` runs, whether a remuda unit runs it, and whether its version is this binary's. Not running is bad when auto mode is on for a CLI, `[warm]` lists a login, the proxy or remote access is on, since they run only inside it; info otherwise. Running by hand is a warning in that case too, since it stops with its terminal. The fix restarts the service when it runs an older remuda, and points at `remuda --update` when this binary is the older one |
 | `remote` | Only once remote access is on, or its settings cannot be read: the names it answers to. Bad when a file cannot be read, or when no password or no name is set, so nothing is let in; a warning when an address it should listen on is not one of this machine's |
+| `linger` | Only once remote access is on, on Linux with systemd: a warning when `remuda-serve.service` is enabled but logind keeps no linger file for the user (`units::linger_flag`), so the page is down from a reboot to the next login. Nothing when the service is not enabled, since `serve` covers that, or when the file cannot be looked for |
 | `timer` | `remuda-refresh.timer`: enabled, disabled, masked or absent, from systemd's user unit search path (`units::state`), each but enabled a warning with the command that fixes it |
 | `refresh` | The last scheduled refresh (`<store>/.last-refresh.json`): bad when it reported problems, which are its items; a warning when the timer is on and it last ran over 75 minutes ago; info when it never ran |
 | `tokengauge` | TokenGauge's snapshot: not found (a warning when auto mode or keep-warm needs it, info otherwise), unreadable, over 30 minutes old (when auto mode holds), and the errors it carries per login as items |
@@ -49,7 +50,7 @@ a bad one ([web-page.md](web-page.md)).
 ## Sources
 
 - [src/doctor.rs](../../src/doctor.rs)
-- [src/units.rs](../../src/units.rs) `state`
+- [src/units.rs](../../src/units.rs) `state`, `linger_flag`
 - [src/served.rs](../../src/served.rs) `serving`
 - [src/pins.rs](../../src/pins.rs) `untrusted`
 - [src/doctor.rs](../../src/doctor.rs) `artifact_hook`

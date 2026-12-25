@@ -382,6 +382,18 @@ seconds, and one started before Tailscale is up listens as soon as the address
 appears. The page's Remote access view has the same settings, says whether the
 firewall lets others in, and gives the command that opens the port.
 
+On Linux, systemd starts a user's services when they log in and stops them
+after their last logout. On a server nobody logs in to, have the page start at
+boot and stay up:
+
+```sh
+sudo loginctl enable-linger "$USER"
+systemctl --user enable --now remuda-serve.service
+```
+
+`remuda doctor` warns when remote access is on and that first command is missing.
+The settings, the password and `tailscale serve --bg` are kept over a reboot.
+
 For https, let Tailscale carry it to loopback. `--loopback-only` drops the
 direct http address:
 

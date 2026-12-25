@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- `remuda doctor` and the page's Status warn when remote access is on but
+  `remuda serve` would wait for you to log in after a reboot, with the
+  `loginctl enable-linger` command that starts it at boot.
+
 ## [0.52.0] - 2026-12-25
 
 ### Added
