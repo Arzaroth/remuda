@@ -2371,6 +2371,14 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+/// Gone, or dead and waiting for a parent to notice, as the first process of a
+/// container may never do.
+fn stopped(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists.
+    let gone = unsafe { libc::kill(pid, 0) } != 0;
+    gone || std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| s.contains(") Z "))
+}
+
 #[test]
 fn a_renewal_cut_short_stops_agy_and_removes_its_copy_of_the_login() {
     use std::os::unix::fs::PermissionsExt;
@@ -2448,8 +2456,7 @@ fn a_renewal_cut_short_stops_agy_and_removes_its_copy_of_the_login() {
         unsafe { libc::kill(i32::try_from(renewal.id()).unwrap(), signal) };
         renewal.wait().unwrap();
         wait_until("the copy to go", || copies() == 0);
-        // SAFETY: signal 0 only asks whether the process exists.
-        wait_until("agy to stop", || unsafe { libc::kill(agy, 0) } != 0);
+        wait_until("agy to stop", || stopped(agy));
     }
 }
 
