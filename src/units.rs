@@ -49,6 +49,17 @@ pub fn env_hint() -> &'static str {
     }
 }
 
+/// The file logind keeps while this user's services run without a login.
+/// Nothing when systemd does not run this machine.
+pub fn linger_flag() -> Option<PathBuf> {
+    if !Path::new("/run/systemd/system").is_dir() {
+        return None;
+    }
+    let user = std::env::var("USER").ok()?;
+    let named = !user.is_empty() && !user.contains('/');
+    named.then(|| Path::new("/var/lib/systemd/linger").join(user))
+}
+
 fn systemctl(args: &[&str]) -> bool {
     std::process::Command::new("systemctl")
         .arg("--user")

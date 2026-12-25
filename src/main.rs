@@ -1497,6 +1497,7 @@ fn main() -> Result<()> {
                 store: &store,
                 lives: &lives,
                 units: &units::Manager::from_env(),
+                linger: units::linger_flag().as_deref(),
                 snapshot: &paths::tokengauge_snapshot(),
                 config: &paths::config_file(),
                 serving: served::serving(&paths::runtime_dir(), &units::Manager::from_env()),

@@ -47,6 +47,8 @@ struct Pending {
 
 pub struct Places {
     pub units: crate::units::Manager,
+    /// `units::linger_flag`.
+    pub linger: Option<PathBuf>,
     pub snapshot: PathBuf,
     pub config: PathBuf,
     /// Claude Code's `settings.json`, for the artifact hook's vital.
@@ -77,6 +79,7 @@ impl Places {
             units: crate::units::Manager::from_env(),
             snapshot: paths::tokengauge_snapshot(),
             config: paths::config_file(),
+            linger: crate::units::linger_flag(),
             claude_settings: paths::claude_settings(),
             tokengauge: selvedge::proc::installed("tokengauge"),
             github: crate::versions::GITHUB.to_owned(),
@@ -661,6 +664,7 @@ impl App {
             store: &self.store,
             lives,
             units: &self.places.units,
+            linger: self.places.linger.as_deref(),
             snapshot: &self.places.snapshot,
             config: &self.places.config,
             serving: Some((
@@ -1473,6 +1477,7 @@ mod tests {
             ]),
             snapshot: e.tmp.path().join("tokengauge-usage.json"),
             config: e.tmp.path().join("config.toml"),
+            linger: None,
             claude_settings: e.tmp.path().join("settings.json"),
             tokengauge: None,
             github: "http://127.0.0.1:1".into(),

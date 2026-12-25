@@ -109,6 +109,8 @@ pub struct Checkup<'a> {
     pub store: &'a Store,
     pub lives: &'a [Live<'a>],
     pub units: &'a Manager,
+    /// `units::linger_flag`.
+    pub linger: Option<&'a Path>,
     pub snapshot: &'a Path,
     pub config: &'a Path,
     /// The version of the `remuda serve` that runs, if one does, and
@@ -155,11 +157,15 @@ pub fn vitals(c: &Checkup) -> Vec<Vital> {
         needs.push("the API proxy");
     }
     let remote = crate::remote::File::at(c.store.root()).read();
-    if remote.as_ref().is_ok_and(|s| s.enabled) {
+    let remote_on = remote.as_ref().is_ok_and(|s| s.enabled);
+    if remote_on {
         needs.push("remote access");
     }
     out.push(serve(c, &needs));
     out.extend(remote_vital(c, remote));
+    if remote_on {
+        out.extend(linger(c));
+    }
     let timer = c.units.state(Unit::Timer);
     out.push(timer_vital(c.units, timer));
     out.push(refresh(c, timer));
@@ -299,6 +305,20 @@ fn remote_vital(c: &Checkup, settings: anyhow::Result<crate::remote::Settings>) 
         );
         vital(Level::Warn, detail).fix("`remuda remote` lists this machine's addresses")
     })
+}
+
+/// Only once the service is enabled: `serve` has the fix for the rest.
+fn linger(c: &Checkup) -> Option<Vital> {
+    let lingers = c.linger?.try_exists().ok()?;
+    if lingers || c.units.state(Unit::Serve) != "enabled" {
+        return None;
+    }
+    let detail = "remuda serve waits for you to log in after a reboot, and stops once you \
+                  are logged out: other machines cannot open the page meanwhile";
+    Some(
+        Vital::new("linger", Level::Warn, "Start at boot", detail)
+            .fix("`sudo loginctl enable-linger \"$USER\"`"),
+    )
 }
 
 fn serve(c: &Checkup, needs: &[&str]) -> Vital {
@@ -755,6 +775,7 @@ mod tests {
 
     struct Setup {
         units: Vec<PathBuf>,
+        linger: PathBuf,
         snapshot: PathBuf,
         config: PathBuf,
         here: PathBuf,
@@ -774,6 +795,7 @@ mod tests {
         std::fs::create_dir_all(&here).unwrap();
         let s = Setup {
             units: vec![units],
+            linger: e.tmp.path().join("linger"),
             snapshot: e.tmp.path().join("tokengauge-usage.json"),
             config: e.tmp.path().join("config.toml"),
             here,
@@ -816,6 +838,7 @@ mod tests {
             store: &e.store,
             lives: &lives,
             units: &Manager::Systemd(s.units.clone()),
+            linger: Some(&s.linger),
             snapshot: &s.snapshot,
             config: &s.config,
             serving,
@@ -897,6 +920,43 @@ mod tests {
         assert_eq!(vital().unwrap().level, Level::Bad);
         std::fs::write(root.join(".remote.json"), "{\"listen\": 1}").unwrap();
         assert_eq!(vital().unwrap().level, Level::Bad);
+    }
+
+    #[test]
+    fn a_page_other_machines_open_is_warned_about_when_it_waits_for_a_login() {
+        use crate::remote::{File, Settings};
+        let e = env(&OFFLINE);
+        let s = setup(&e);
+        let vital = || {
+            let vitals = check(&e, &s, LiveState::SignedOut, Some(OURS));
+            vitals.into_iter().find(|v| v.id == "linger")
+        };
+        let turn = |enabled| {
+            let settings = Settings {
+                enabled,
+                ..Settings::default()
+            };
+            File::at(e.store.root()).write(&settings).unwrap();
+        };
+        assert_eq!(vital(), None);
+        turn(true);
+        let v = vital().unwrap();
+        assert_eq!(v.level, Level::Warn);
+        assert_eq!(
+            v.fix.as_deref(),
+            Some("`sudo loginctl enable-linger \"$USER\"`")
+        );
+        turn(false);
+        assert_eq!(vital(), None);
+
+        turn(true);
+        std::fs::write(&s.linger, "").unwrap();
+        assert_eq!(vital(), None);
+
+        std::fs::remove_file(&s.linger).unwrap();
+        let wanted = s.units[0].join("default.target.wants");
+        std::fs::remove_file(wanted.join(crate::units::SERVE)).unwrap();
+        assert_eq!(vital(), None);
     }
 
     #[test]
@@ -1130,6 +1190,7 @@ mod tests {
                 store: &e.store,
                 lives: &lives,
                 units: &Manager::Systemd(s.units.clone()),
+                linger: None,
                 snapshot: &s.snapshot,
                 config: &s.config,
                 serving: None,

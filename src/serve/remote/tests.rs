@@ -19,6 +19,7 @@ fn places(e: &Env) -> Places {
         units: crate::units::Manager::Systemd(vec![e.tmp.path().join("units")]),
         snapshot: e.tmp.path().join("tokengauge-usage.json"),
         config: e.tmp.path().join("config.toml"),
+        linger: None,
         claude_settings: e.tmp.path().join("settings.json"),
         tokengauge: None,
         github: "http://127.0.0.1:1".into(),
