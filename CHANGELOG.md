@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-25
+
 ### Added
 
 - The page can be opened from another machine with a password. Set one with
