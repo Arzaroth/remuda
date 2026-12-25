@@ -17,13 +17,14 @@ const ASK_DESKTOP: Duration = Duration::from_secs(2);
 enum Family {
     Chromium,
     Edge,
+    Ardia,
     Firefox,
 }
 
 impl Family {
     fn private_flag(self) -> &'static str {
         match self {
-            Family::Chromium => "--incognito",
+            Family::Chromium | Family::Ardia => "--incognito",
             Family::Edge => "--inprivate",
             Family::Firefox => "--private-window",
         }
@@ -186,6 +187,7 @@ pub const BROWSERS: &[Browser] = &[
         Family::Chromium,
     ),
     known("opera", "Opera", &["opera"], &["opera"], Family::Chromium),
+    known("ardia", "Ardia", &["ardia"], &["ardia"], Family::Ardia),
 ];
 
 /// A page that sends the browser on to `url`. The browser is handed this
@@ -483,8 +485,13 @@ fn arguments(b: &Browser, window: Window, profile: &Path, page: &Path) -> Vec<st
         (Window::Profile, Family::Firefox) => {
             vec!["--new-instance".into(), "--profile".into(), profile.into()]
         }
-        (Window::Profile, Family::Chromium | Family::Edge) => {
-            let mut dir = std::ffi::OsString::from("--user-data-dir=");
+        (Window::Profile, family) => {
+            // A running Ardia takes over a link sent with only `--user-data-dir`
+            // and opens it in its normal profile.
+            let mut dir = std::ffi::OsString::from(match family {
+                Family::Ardia => "--data-dir=",
+                _ => "--user-data-dir=",
+            });
             dir.push(profile);
             vec![
                 dir,
@@ -733,6 +740,19 @@ mod tests {
             args("chromium", Window::Profile),
             [
                 "--user-data-dir=/s/.browser/claude/work",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "/run/open-x.html"
+            ]
+        );
+        assert_eq!(
+            args("ardia", Window::Private),
+            ["--incognito", "/run/open-x.html"]
+        );
+        assert_eq!(
+            args("ardia", Window::Profile),
+            [
+                "--data-dir=/s/.browser/claude/work",
                 "--no-first-run",
                 "--no-default-browser-check",
                 "/run/open-x.html"
