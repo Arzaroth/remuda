@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-25
+
 ### Added
 
 - Sign-ins open in Helium, Ardia, Opera and Zen as they do in the other known
