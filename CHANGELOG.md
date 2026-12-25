@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- With TokenGauge 0.70.0 or later, every stored Antigravity login shows its own
+  usage, and auto mode can switch between them.
+
 ## [0.54.0] - 2026-12-25
 
 ### Added

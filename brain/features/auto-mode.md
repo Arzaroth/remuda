@@ -31,7 +31,8 @@ For each CLI whose auto mode is on (`App::auto_round`), under the store lock:
    before TokenGauge stamped its time is as old as its file. A login whose figures carry an error, are stale or are missing
    cannot be picked this round, nor can one a `remuda run` session holds
    ([run.md](run.md)). A snapshot that names no credential (before
-   TokenGauge 0.37) holds the active login's figures only.
+   TokenGauge 0.37) holds the active login's figures only, and so does one
+   from before 0.70.0 for Antigravity.
 3. Decide (`auto::decide`, below).
 4. If the decision is a switch, switch as `remuda use` does, never
    discarding (`ops::switch_when`), then nudge TokenGauge. A CLI whose running

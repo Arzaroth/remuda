@@ -486,8 +486,9 @@ and the CLI goes back to an earlier one once it has room again. With
 they would lose at their next reset, and a switch between them needs a 25%
 better pick (`margin`). Unless the login in use is full, a switch waits at
 least 30 minutes after the last one (`dwell`). Codex is
-switched only while no Codex session runs. `remuda auto` shows what it would
-do and why.
+switched only while no Codex session runs. Antigravity needs TokenGauge 0.70.0
+or later, and an `agy` that is already open keeps its account until it is
+restarted. `remuda auto` shows what it would do and why.
 
 ## Keep-warm
 

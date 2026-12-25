@@ -15,8 +15,6 @@ beside it as an optional field. What is left:
 - Muse: a Meta sign-in through OAuth with dynamic client registration, so
   there is no fixed client id to sign in with, and the shape of the file the
   CLI keeps its login in is not known yet.
-- Usage of every stored Antigravity login. TokenGauge reads only the one `agy`
-  is signed in to, so auto mode has nothing to compare.
 - `remuda run` for Antigravity. `agy` has no variable that moves its files, and
   giving a session another `HOME` would move it for everything else too (git, ssh, the
   shell the agent runs).
