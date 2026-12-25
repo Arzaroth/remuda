@@ -398,13 +398,13 @@ impl Provider for Antigravity {
     fn refresh(&self, creds: &mut Value) -> Result<Option<String>> {
         token(creds, "refresh_token").context("credential has no refresh token")?;
         let agy = self.agy()?;
-        let seat = Seat::new()?;
+        let mut seat = Seat::new()?;
         let before = token(creds, "access_token").map(str::to_owned);
         let mut lapsed = creds.clone();
         lapsed["token"]["expiry"] = json!("2020-01-01T00:00:00Z");
         write_json(&seat.file(), &lapsed)?;
         mark(&seat.file_marker())?;
-        let mut run = Running::start(agy, &["--no-server", "usage"], &seat)?;
+        let mut run = Running::start(agy, &["--no-server", "usage"], &mut seat)?;
         drop(run.stdin.take());
         let until = Instant::now() + self.api.wait;
         let renewed = loop {
@@ -437,8 +437,8 @@ impl Provider for Antigravity {
     }
 
     fn begin_login(&self, _paste: bool) -> Result<Box<dyn PendingLogin>> {
-        let seat = Seat::new()?;
-        let mut run = Running::start(self.agy()?, &["login", "--no-browser"], &seat)?;
+        let mut seat = Seat::new()?;
+        let mut run = Running::start(self.agy()?, &["login", "--no-browser"], &mut seat)?;
         let until = Instant::now() + self.api.wait;
         let url = loop {
             if let Some(url) = sign_in_url(&run.output()) {
@@ -486,9 +486,21 @@ fn plans(output: &str) -> Option<Vec<String>> {
     )
 }
 
+/// Told on its stdin which process group `agy` leads, and left to clean up
+/// when that closes: remuda was killed, by a signal no destructor runs after.
+const WATCH: &str = r#"trap '' HUP INT TERM
+while read -r line; do group=$line; done
+[ -z "$group" ] || kill -s KILL -- "-$group" 2>/dev/null
+for _ in 1 2 3 4 5; do
+    rm -rf -- "$0" 2>/dev/null
+    [ -e "$0" ] || exit 0
+    sleep 1
+done"#;
+
 /// A home of its own for one run of `agy`, removed with the tokens in it.
 struct Seat {
     root: PathBuf,
+    watch: Child,
 }
 
 impl Seat {
@@ -502,7 +514,29 @@ impl Seat {
             .mode(0o700)
             .create(&root)
             .with_context(|| format!("failed to create {}", root.display()))?;
-        Ok(Seat { root })
+        let watch = Command::new("/bin/sh")
+            .args(["-c", WATCH])
+            .arg(&root)
+            .current_dir("/")
+            .env_clear()
+            .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        match watch {
+            Ok(watch) => Ok(Seat { root, watch }),
+            Err(e) => {
+                let _ = std::fs::remove_dir(&root);
+                Err(e).context("could not run /bin/sh")
+            }
+        }
+    }
+
+    fn guard(&mut self, group: u32) -> Result<()> {
+        let told = self.watch.stdin.as_mut().context("no watcher")?;
+        writeln!(told, "{group}").context("the watcher over agy stopped")
     }
 
     fn dir(&self) -> PathBuf {
@@ -524,10 +558,13 @@ impl Drop for Seat {
         while std::fs::remove_dir_all(&self.root).is_err() && self.root.exists() {
             if Instant::now() >= until {
                 eprintln!("warning: could not remove {}", self.root.display());
-                return;
+                break;
             }
             std::thread::sleep(PAUSE);
         }
+        // Killed before its stdin closes: agy's group id may be another's now.
+        let _ = self.watch.kill();
+        let _ = self.watch.wait();
     }
 }
 
@@ -540,7 +577,7 @@ struct Running {
 }
 
 impl Running {
-    fn start(agy: &Path, args: &[&str], seat: &Seat) -> Result<Self> {
+    fn start(agy: &Path, args: &[&str], seat: &mut Seat) -> Result<Self> {
         let mut command = Command::new(agy);
         command
             .args(args)
@@ -565,12 +602,14 @@ impl Running {
         let output = Arc::new(Mutex::new(Vec::new()));
         collect(child.stdout.take(), &output);
         collect(child.stderr.take(), &output);
-        Ok(Running {
+        let running = Running {
             stdin: child.stdin.take(),
             child,
             output,
             exited: false,
-        })
+        };
+        seat.guard(running.child.id())?;
+        Ok(running)
     }
 
     fn exited(&mut self) -> Result<bool> {

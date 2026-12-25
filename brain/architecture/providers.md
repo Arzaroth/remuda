@@ -275,6 +275,9 @@ Antigravity's CLI is `agy`; the id is TokenGauge's, `antigravity`
   temporary home, runs `agy --no-server usage` there, and takes the renewed
   login from the file. Its updater is off, because the run is ended as soon as
   the login is saved.
+- A shell in a process group of its own (`WATCH`) watches over each such home
+  through a pipe. When remuda is killed the pipe closes, and the shell stops
+  `agy` and removes the home with the login in it, after SIGKILL too.
 - An `agy` already running keeps its account in memory and renews that one. It
   does not write over a login switched under it, so no switch waits for it.
 

@@ -2363,6 +2363,91 @@ esac
     assert!(!file.exists() && !item.exists());
 }
 
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while !done() {
+        assert!(std::time::Instant::now() < until, "waited for {what}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_renewal_cut_short_stops_agy_and_removes_its_copy_of_the_login() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    let agy = home.path("bin/agy");
+    std::fs::write(
+        &agy,
+        "#!/bin/sh\n[ -n \"$HOME\" ] || exit 1\necho $$ > \"$0.pid.new\"\nmv \"$0.pid.new\" \"$0.pid\"\nexec sleep 25\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let live = home.path(".gemini/antigravity-cli/antigravity-oauth-token-unified");
+    std::fs::create_dir_all(live.parent().unwrap()).unwrap();
+    std::fs::write(
+        &live,
+        json!({
+            "token": {
+                "access_token": "ya29.work",
+                "refresh_token": "1//work",
+                "expiry": "2030-01-01T00:00:00Z",
+            },
+            "id_token_email": "work@example.com",
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let runtime = home.path("runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let command = |args: &[&str]| {
+        let mut command = home.command(args);
+        command
+            .env("SSH_TTY", "/dev/pts/0")
+            .env("XDG_RUNTIME_DIR", &runtime);
+        command
+    };
+    let out = command(&["import", "work", "-p", "antigravity"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_file(&live).unwrap();
+    let copies = || {
+        std::fs::read_dir(&runtime)
+            .unwrap()
+            .filter(|e| {
+                let name = e.as_ref().unwrap().file_name();
+                name.to_string_lossy().starts_with("remuda-agy-")
+            })
+            .count()
+    };
+    let pid_file = home.path("bin/agy.pid");
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGKILL] {
+        let _ = std::fs::remove_file(&pid_file);
+        let mut renewal = command(&["refresh", "--force", "antigravity/work"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        wait_until("agy to start", || pid_file.exists());
+        assert_eq!(copies(), 1);
+        let agy: i32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // SAFETY: the child has not been waited for, so its pid is its own.
+        unsafe { libc::kill(i32::try_from(renewal.id()).unwrap(), signal) };
+        renewal.wait().unwrap();
+        wait_until("the copy to go", || copies() == 0);
+        // SAFETY: signal 0 only asks whether the process exists.
+        wait_until("agy to stop", || unsafe { libc::kill(agy, 0) } != 0);
+    }
+}
+
 #[test]
 fn key_providers_are_signed_in_listed_and_switched() {
     let home = Home::new();
