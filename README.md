@@ -391,7 +391,7 @@ sudo loginctl enable-linger "$USER"
 systemctl --user enable --now remuda-serve.service
 ```
 
-`remuda doctor` warns when remote access is on and that first command is missing.
+`remuda doctor` warns when remote access is on and either command is missing.
 The settings, the password and `tailscale serve --bg` are kept over a reboot.
 
 For https, let Tailscale carry it to loopback. `--loopback-only` drops the

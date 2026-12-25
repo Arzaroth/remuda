@@ -403,7 +403,7 @@ BroadcastChannel `remuda-changes`, saying whether the stream had been down; when
 Every tab reloads the state on each `changed`, on the stream reconnecting, and
 every minute, which keeps the relative times current and catches what the
 stream does not watch: the CLIs' own files (a sign-in made in the CLI) and the
-systemd unit directories (the timer's state), which show within a minute.
+systemd's files (the units' state, whether the user lingers), which show within a minute.
 Only the newest load is drawn, so a slow one never overwrites a later one. A dropped stream is retried after 1 s,
 doubling to 30 s; a 401 (the server restarted with another token) stops it
 and frees the lock for another tab.
