@@ -9,6 +9,9 @@ use anyhow::{Context, Result, bail, ensure};
 
 use crate::{fsx, store::Store};
 
+/// The CLIs a shim stands in for.
+pub const CLIS: [&str; 3] = ["claude", "codex", "grok"];
+
 pub fn install(store: &Store, remove: bool) -> Result<()> {
     let dir = store.root().join(".shims");
     let exe = env::current_exe()?;
@@ -16,7 +19,7 @@ pub fn install(store: &Store, remove: bool) -> Result<()> {
         fsx::create_private_dir(&dir)?;
     }
     let mut changes = Vec::new();
-    for cli in ["claude", "codex"] {
+    for cli in CLIS {
         let path = dir.join(cli);
         match fs::symlink_metadata(&path) {
             Ok(_) => {

@@ -1827,6 +1827,10 @@ fn a_pinned_directory_starts_its_cli_on_the_pinned_login() {
         "{init}"
     );
     assert!(init.contains("codex()"), "{init}");
+    assert!(
+        init.contains("grok() { command remuda run grok -- \"$@\"; }"),
+        "{init}"
+    );
     assert!(home.fails(&["nope"]).contains("unrecognized subcommand"));
 }
 
@@ -2662,6 +2666,169 @@ cp "$CODEX_HOME/auth.json" "$HOME/session-auth"
     assert!(String::from_utf8_lossy(&out.stderr).contains("seat and workspace"));
     assert!(!home.path("codex-started").exists());
     assert!(!home.path("session-auth").exists());
+}
+
+fn grok_auth(user: &str, access: &str, refresh: &str) -> Value {
+    json!({"https://auth.x.ai::client": {
+        "key": jwt(json!({"sub": user, "tag": access, "exp": now_ms() / 1000 + 7200})),
+        "auth_mode": "oidc",
+        "user_id": user,
+        "email": format!("{user}@example.com"),
+        "refresh_token": refresh,
+    }})
+}
+
+fn fake_grok(home: &Home, script: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = home.path("bin/grok");
+    std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
+    std::fs::write(&fake, format!("#!/bin/sh\nset -eu\n{script}")).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:/usr/bin:/bin", home.path("bin").display())
+}
+
+#[test]
+fn a_grok_session_and_a_nested_remuda_each_see_their_own_login() {
+    let home = Home::new();
+    let live = home.path("secrets/login.json");
+    std::fs::create_dir_all(home.path(".grok/sessions")).unwrap();
+    let grok = |args: &[&str]| {
+        let mut cmd = home.command(args);
+        cmd.env("GROK_AUTH_PATH", &live)
+            .env("GROK_AUTH", "wrong")
+            .env("GROK_LEADER_SOCKET", "/leader");
+        cmd
+    };
+    for name in ["work", "perso"] {
+        write(&live, &grok_auth(name, name, &format!("r-{name}")));
+        assert!(
+            grok(&["import", "-p", "grok", name])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let path = fake_grok(
+        &home,
+        r#"
+if [ -n "${REMUDA_OUTER_GROK_HOME+set}" ]; then
+  [ -z "${GROK_AUTH_PATH+set}${GROK_AUTH+set}${GROK_LEADER_SOCKET+set}" ]
+  test -L "$GROK_HOME/sessions"
+  cp "$GROK_HOME/auth.json" "$HOME/session-auth"
+  printf '[{"session_id":"s-1","pid":%s}]' "$$" > "$GROK_HOME/active_sessions.json"
+  mkdir -p "$GROK_HOME/sessions/w/s-2"
+  printf '{"info":{"id":"s-2"},"grok_home":"%s"}' "$GROK_HOME" > "$GROK_HOME/sessions/w/s-2/summary.json"
+  "$REMUDA" ls --json > "$HOME/nested-ls"
+  "$REMUDA" run grok/perso -- nested
+  sed -i s/r-work/r-rotated/ "$GROK_HOME/auth.json"
+  sleep 0.6
+else
+  printf '%s|%s|%s|%s' "${GROK_HOME-}" "$GROK_AUTH_PATH" "$GROK_AUTH" "$*" > "$HOME/nested-run"
+fi
+"#,
+    );
+    let out = grok(&["run", "grok/work", "--", "-p", "hi"])
+        .env("PATH", &path)
+        .env("REMUDA", env!("CARGO_BIN_EXE_remuda"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let refresh = |file: &Path| read(file)["https://auth.x.ai::client"]["refresh_token"].clone();
+    assert_eq!(refresh(&home.path("session-auth")), "r-work");
+    assert_eq!(refresh(&live), "r-perso");
+    let store = home.path(".local/share/remuda/credentials");
+    assert_eq!(refresh(&store.join("grok/work.json")), "r-rotated");
+    let listed = read(&home.path("nested-ls"));
+    let active: Vec<_> = listed["credentials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["active"] == true)
+        .map(|c| c["name"].clone())
+        .collect();
+    assert_eq!(active, ["perso"]);
+    assert_eq!(
+        std::fs::read_to_string(home.path("nested-run")).unwrap(),
+        format!("|{}|wrong|nested", live.display())
+    );
+    let ledger = std::fs::read_to_string(store.join(".attribution.jsonl")).unwrap();
+    for session in ["\"s-1\"", "\"s-2\""] {
+        assert!(
+            ledger
+                .lines()
+                .any(|l| l.contains(session) && l.contains("\"work\"")),
+            "{ledger}"
+        );
+    }
+    assert!(!home.path(".grok/active_sessions.json").exists());
+}
+
+#[test]
+fn a_routed_grok_starts_in_the_project_on_a_copy_that_cannot_renew() {
+    let home = Home::new();
+    let live = grok_auth("u-work", "a", "r-work");
+    write(&home.path(".grok/auth.json"), &live);
+    home.ok(&["import", "-p", "grok", "work"]);
+    let project = home.path("company");
+    std::fs::create_dir(&project).unwrap();
+    write_rules(
+        &home.path(".local/share/remuda/credentials/.routing/rules.json"),
+        &json!({
+            "groups":[],"policies":[{"name":"work","accounts":[routing_id("grok", "u-work")],"groups":[],"useAuto":false,"requireQuota":false}],
+            "projects":[{"kind":"directory","pattern":project.canonicalize().unwrap(),"policy":"work","exception":false}],
+            "aliases":[],"unmatched":"deny"
+        }),
+    );
+    let path = fake_grok(
+        &home,
+        r#"
+touch "$HOME/started"
+[ "$PWD" -ef "$HOME/company" ]
+[ -z "${XAI_API_KEY-}${GROK_AUTH_PROVIDER_COMMAND-}${GROK_CONFIG-}" ]
+cp "$GROK_HOME/auth.json" "$HOME/session-auth"
+"#,
+    );
+    let shims = home.ok(&["shims"]);
+    let shim = Path::new(shims.trim()).join("grok");
+    let run = |args: &[&str]| {
+        let cmd = home.command(&[]);
+        Command::new(&shim)
+            .args(args)
+            .env_clear()
+            .envs(cmd.get_envs().filter_map(|(k, v)| Some((k, v?))))
+            .env("PATH", format!("{}:{path}", shims.trim()))
+            .env("XAI_API_KEY", "wrong")
+            .env("GROK_AUTH_PROVIDER_COMMAND", "wrong")
+            .env("GROK_CONFIG", "{}")
+            .current_dir(home.dir.path())
+            .output()
+            .unwrap()
+    };
+    assert!(!run(&[]).status.success(), "outside the project");
+    assert!(!run(&["--cwd", "company", "--resume", "x"]).status.success());
+    let config = home.path(".grok/config.toml");
+    std::fs::write(&config, "[model.mine]\napi_key = \"k\"\n").unwrap();
+    let out = run(&["--cwd", "company", "-p", "hi"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("model.mine.api_key"));
+    assert!(!home.path("started").exists());
+    std::fs::remove_file(config).unwrap();
+
+    let out = run(&["--cwd=company", "-p", "hi"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let entry = &read(&home.path("session-auth"))["https://auth.x.ai::client"];
+    assert_eq!(entry["user_id"], "u-work");
+    assert_eq!(entry.get("refresh_token"), None);
+    assert_eq!(read(&home.path(".grok/auth.json")), live);
+    home.ok(&["shims", "--remove"]);
+    assert!(!shim.exists());
 }
 
 #[test]

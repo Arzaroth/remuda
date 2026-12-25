@@ -214,7 +214,7 @@ enum Cmd {
     Remove { name: String },
     /// Say which login auto mode puts each CLI on now, and why, without switching.
     Auto,
-    /// Create private Claude and Codex shims and print the directory to prepend to PATH.
+    /// Create private Claude, Codex and Grok shims and print the directory to prepend to PATH.
     Shims {
         /// Remove only links made by this executable.
         #[arg(long)]
@@ -259,7 +259,7 @@ enum Cmd {
         #[arg(long, conflicts_with_all = ["name", "remove"])]
         allow: bool,
     },
-    /// Print shell functions that start `claude` and `codex` through
+    /// Print shell functions that start `claude`, `codex` and `grok` through
     /// `remuda run`, for the login pinned where they start:
     /// `eval "$(remuda shell-init zsh)"`.
     ShellInit { shell: String },
@@ -845,14 +845,16 @@ fn exit_as(status: std::process::ExitStatus) -> ! {
 fn exec(spec: &provider::RunSpec, mut cmd: std::process::Command) -> Result<()> {
     use std::os::unix::process::CommandExt;
 
-    let outer = paths::outer(spec.var);
-    if let Some(outside) = std::env::var_os(&outer) {
-        if outside.is_empty() {
-            cmd.env_remove(spec.var);
-        } else {
-            cmd.env(spec.var, outside);
+    for var in std::iter::once(&spec.var).chain(spec.unset) {
+        let outer = paths::outer(var);
+        if let Some(outside) = std::env::var_os(&outer) {
+            if outside.is_empty() {
+                cmd.env_remove(var);
+            } else {
+                cmd.env(var, outside);
+            }
+            cmd.env_remove(&outer);
         }
-        cmd.env_remove(&outer);
     }
     let err = cmd.exec();
     Err(err).with_context(|| format!("failed to start {}", spec.command))
@@ -977,6 +979,9 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
     let mut cmd = shims::command(spec.command, configured)?;
     if managed {
         routing::launch::protect(&mut cmd, p.id(), &forwarded)?;
+        if p.id() == "grok" {
+            routing::launch::check_grok(&[&spec.dir, Path::new("/etc/grok")])?;
+        }
     }
     if configured {
         // A nested shim must find these same rules after a directory change.
@@ -1012,12 +1017,18 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
     }
     eprintln!("remuda: {} on {name} for this session", p.name());
     let outer = paths::outer(spec.var);
-    let outside = if spec.var == "CODEX_HOME" && configured {
+    let outside = if spec.var != "CLAUDE_CONFIG_DIR" && configured {
         paths::var_dir(spec.var).map(std::path::PathBuf::into_os_string)
     } else {
         std::env::var_os(&outer).or_else(|| std::env::var_os(spec.var))
     }
     .unwrap_or_default();
+    for var in spec.unset {
+        let outer = paths::outer(var);
+        if let Some(outside) = std::env::var_os(&outer).or_else(|| std::env::var_os(var)) {
+            cmd.env(&outer, outside).env_remove(var);
+        }
+    }
     let status = shielded(
         cmd.env(spec.var, &home).env(&outer, outside),
         &mut lease,
@@ -1096,7 +1107,7 @@ fn hook(store: &Store, claude: &Claude, what: &str) -> Result<()> {
 fn main() -> Result<()> {
     let argv: Vec<OsString> = std::env::args_os().collect();
     let invoked = Path::new(&argv[0]).file_name().and_then(|n| n.to_str());
-    let command = if let Some(name @ ("claude" | "codex")) = invoked {
+    let command = if let Some(name) = invoked.filter(|n| shims::CLIS.contains(n)) {
         Cmd::Run {
             name: name.to_owned(),
             args: argv[1..].to_vec(),
