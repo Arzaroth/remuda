@@ -2946,6 +2946,63 @@ mod tests {
     }
 
     #[test]
+    fn planned_reset_auto_scores_use_the_provider_sample_after_a_switch() {
+        let e = env(&OFFLINE);
+        let app = on_perso(&e, true);
+        let now = fsx::now_ms();
+        let switched = now - 60_000;
+        remuda_core::switches::switched(&e.store, "claude", switched);
+        std::fs::write(
+            places(&e).config,
+            "[auto.claude]\nenabled = true\nbalance = true\nlogins = [\"work\", \"perso\"]\n",
+        )
+        .unwrap();
+        let plan = |login: &str| json!({"id":login,"login":login,"provider":"claude","at":now+2*HOUR,"created":now});
+        fsx::write_json(
+            &e.store.root().join(".planned-resets.json"),
+            &json!([plan("perso"), plan("work")]),
+        )
+        .unwrap();
+        let ts = |at| jiff::Timestamp::from_millisecond(at).unwrap().to_string();
+        let week = json!({"usedPercent":40,"windowMinutes":10080,"resetsAt":ts(now+144*HOUR)});
+        for (sample, expected) in [(switched - 1, 0.4), (switched, 30.0)] {
+            fsx::write_json(&places(&e).snapshot, &json!({
+                "meta":{"schemaVersion":2,"updatedAtMs":now},
+                "payloads":[
+                    {"provider":"claude","usage":{"updatedAt":ts(sample),"secondary":week}},
+                    {"provider":"claude","credential":"work","usage":{"updatedAt":ts(now),"secondary":week}}
+                ]
+            })).unwrap();
+            let lives = commands::sync_all(&e.store, &app.providers()).unwrap();
+            let mut preview = Vec::new();
+            commands::auto(
+                &e.store,
+                &lives,
+                &places(&e).config,
+                &places(&e).snapshot,
+                &mut preview,
+            )
+            .unwrap();
+            let preview = String::from_utf8(preview).unwrap();
+            app.auto_round(&Zoned::now());
+            let state = call(&app, "GET", "/api/state", Value::Null).1;
+            let scores = state["auto"]["claude"]["decision"]["logins"]
+                .as_array()
+                .unwrap();
+            for (login, score) in [("perso", expected), ("work", 30.0)] {
+                let actual = scores.iter().find(|row| row["name"] == login).unwrap()["score"]
+                    .as_f64()
+                    .unwrap();
+                let line = preview.lines().find(|line| line.contains(login)).unwrap();
+                assert!(
+                    line.contains(&format!("{score:.1}%/h")) && (actual - score).abs() < 0.05,
+                    "{line}, daemon score {actual}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn auto_mode_moves_a_cli_off_a_maxed_login_then_waits_for_new_figures() {
         let e = env(&OFFLINE);
         let app = on_perso(&e, true);

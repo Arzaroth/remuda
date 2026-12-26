@@ -331,6 +331,42 @@ mod tests {
     }
 
     #[test]
+    fn elapsed_short_windows_keep_confirmation_without_reopening_quota() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path());
+        let snapshot = tmp.path().join("usage.json");
+        let now = fsx::now_ms();
+        let minute = 60_000;
+        let ts = |ago| {
+            Timestamp::from_millisecond(now - ago * minute)
+                .unwrap()
+                .to_string()
+        };
+        for (opened, pending) in [(Some(18), false), (None, false), (Some(25), true)] {
+            fsx::write_json(&snapshot, &json!({
+                "meta":{"schemaVersion":2,"updatedAtMs":now},
+                "payloads":[{"provider":"claude","credential":"work","usage":{
+                    "primary":{"usedPercent":70,"windowMinutes":15,"openedAt":opened.map(ts),"resetsAt":ts(3)}
+                }}]
+            })).unwrap();
+            let mut usage = gauge::read(&snapshot).unwrap();
+            let mut plans = vec![Plan {
+                id: "short".into(),
+                provider: "claude".into(),
+                login: Some("work".into()),
+                minutes: Some(15),
+                at: now - 20 * minute,
+                created: now - 30 * minute,
+            }];
+            apply(&store, &mut usage, &mut plans, now, &[]);
+            assert_eq!(!plans.is_empty(), pending);
+            let w = &usage["providers"]["claude"]["accounts"]["work"]["windows"][0];
+            assert_eq!(w["usedPercent"], 0);
+            assert!(w["openedAt"].is_null() && w["resetsAt"].is_null());
+        }
+    }
+
+    #[test]
     fn only_observed_openings_confirm_a_planned_reset() {
         let now = Timestamp::now();
         let ms = now.as_millisecond();
