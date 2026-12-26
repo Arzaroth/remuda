@@ -467,7 +467,7 @@ impl App {
                 return;
             }
         };
-        let usage = gauge::read(&self.places.snapshot);
+        let usage = crate::planned::forecast(&self.store, &self.places.snapshot);
         let Ok(_lock) = self.store.lock() else {
             return;
         };
@@ -1005,12 +1005,30 @@ impl App {
                     .collect();
                 state["health"] = self.health(&lives);
                 state["usage"] = gauge::read(&self.places.snapshot).unwrap_or(Value::Null);
+                match crate::planned::read(store, fsx::now_ms()) {
+                    Ok(mut plans) => {
+                        crate::planned::apply(&mut state["usage"], &mut plans, fsx::now_ms());
+                        state["plannedResets"] = json!(plans);
+                    }
+                    Err(e) => state["planError"] = json!(format!("{e:#}")),
+                }
                 state["shown"] = shown::shown(&state);
                 state["auto"] = json!(*self.auto.lock().unwrap());
                 state["warm"] = json!(*self.warm.lock().unwrap());
                 state["proxy"] = self.proxy_state();
                 state["remote"] = self.remote_state(caller);
                 Ok(state)
+            }
+            ("POST", "/api/planned-resets") => {
+                let mut out = Vec::new();
+                crate::planned::run(
+                    serde_json::from_value(body)?,
+                    store,
+                    &providers,
+                    &self.places.snapshot,
+                    &mut out,
+                )?;
+                Ok(json!({"message": String::from_utf8(out)?.trim()}))
             }
             ("GET", "/api/routing") => crate::routing::state(store, &providers),
             ("POST", "/api/routing") => {

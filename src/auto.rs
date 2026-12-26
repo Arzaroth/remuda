@@ -22,6 +22,7 @@ pub struct Window {
     pub minutes: Option<u64>,
     pub used: u64,
     pub resets_at: Option<Timestamp>,
+    pub planned_at: Option<Timestamp>,
     /// One of TokenGauge's extra windows: a limit on one model or feature,
     /// not on the account.
     pub extra: bool,
@@ -139,7 +140,12 @@ pub fn current(f: &Figures, now: Timestamp) -> Figures {
 fn score(auto: &Auto, name: &str, windows: &[Window], now: Timestamp) -> Option<f64> {
     let w = longest(windows)?;
     let room = cap(auto, name, windows, w).saturating_sub(w.used);
-    let hours = match w.resets_at {
+    let until = w
+        .resets_at
+        .into_iter()
+        .chain(w.planned_at.filter(|at| *at > now))
+        .min();
+    let hours = match until {
         Some(at) => (at.as_millisecond() - now.as_millisecond()) as f64 / HOUR_MS,
         None => w.minutes.map_or(168.0, |m| m as f64 / 60.0),
     };
@@ -497,7 +503,7 @@ fn against(input: &Input, best: &Seen, current: Option<&Seen>, active: &str) -> 
     }
 }
 
-fn windows(v: &Value) -> Vec<Window> {
+fn windows(v: &Value, now: Timestamp) -> Vec<Window> {
     v.get("windows")
         .and_then(Value::as_array)
         .into_iter()
@@ -512,6 +518,13 @@ fn windows(v: &Value) -> Vec<Window> {
                 extra: w.get("extra").and_then(Value::as_bool).unwrap_or(false),
                 minutes: w.get("minutes").and_then(Value::as_u64),
                 used: w.get("usedPercent")?.as_u64()?,
+                planned_at: w["plannedResets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|t| Timestamp::from_millisecond(t.as_i64()?).ok())
+                    .filter(|t| *t > now)
+                    .min(),
                 resets_at: w
                     .get("resetsAt")
                     .and_then(Value::as_str)
@@ -521,7 +534,7 @@ fn windows(v: &Value) -> Vec<Window> {
         .collect()
 }
 
-fn figures_of(v: &Value) -> Figures {
+fn figures_of(v: &Value, now: Timestamp) -> Figures {
     if let Some(e) = v.get("error").and_then(Value::as_str) {
         return Figures::Missing(format!("TokenGauge: {e}"));
     }
@@ -532,7 +545,7 @@ fn figures_of(v: &Value) -> Figures {
             .unwrap_or("stale");
         return Figures::Missing(format!("TokenGauge's figures are stale: {why}"));
     }
-    match windows(v) {
+    match windows(v, now) {
         w if w.is_empty() => Figures::Missing("no figures from TokenGauge".into()),
         w => Figures::Known(w),
     }
@@ -571,12 +584,12 @@ pub fn figures(
     let mut out: BTreeMap<String, Figures> = accounts
         .into_iter()
         .flatten()
-        .map(|(name, v)| (name.clone(), figures_of(v)))
+        .map(|(name, v)| (name.clone(), figures_of(v, now)))
         .collect();
     if let Some(active) = active
         && !out.contains_key(active)
     {
-        out.insert(active.to_owned(), figures_of(p));
+        out.insert(active.to_owned(), figures_of(p, now));
     }
     Ok(out)
 }
@@ -738,6 +751,7 @@ reserve = { work = "workday" }
                 title: "5 hours".into(),
                 minutes: Some(300),
                 used: five.0,
+                planned_at: None,
                 resets_at: t(five.1),
                 extra: false,
             },
@@ -745,6 +759,7 @@ reserve = { work = "workday" }
                 title: "Weekly".into(),
                 minutes: Some(10080),
                 used: week.0,
+                planned_at: None,
                 resets_at: t(week.1),
                 extra: false,
             },
@@ -1156,6 +1171,7 @@ reserve = { work = "workday" }
                 title: "usage".into(),
                 minutes: Some(300),
                 used: 5,
+                planned_at: None,
                 resets_at: None,
                 extra: false,
             }]),
@@ -1209,6 +1225,7 @@ reserve = { work = "workday" }
             title: "Fable only".into(),
             minutes: Some(10080),
             used,
+            planned_at: None,
             resets_at: None,
             extra: true,
         };
@@ -1661,6 +1678,7 @@ order = [["Axeo"], ["perso"]]
                         title: "Weekly".into(),
                         minutes: Some(10080),
                         used: 90,
+                        planned_at: None,
                         resets_at: None,
                         extra: false,
                     }]),
@@ -1712,6 +1730,7 @@ order = [["Axeo"], ["perso"]]
                 title: "Weekly".into(),
                 minutes: Some(10080),
                 used,
+                planned_at: None,
                 resets_at: None,
                 extra: false,
             }])

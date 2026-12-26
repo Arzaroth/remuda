@@ -427,7 +427,7 @@ fn window(
                 .map(|(at, used)| json!([at, used]))
                 .collect::<Vec<_>>()
         });
-    Some(json!({
+    let mut result = json!({
         "title": title,
         "minutes": minutes,
         "extra": extra,
@@ -438,7 +438,15 @@ fn window(
             .iter()
             .map(|(opened, samples)| json!({"openedAt": opened, "samples": samples}))
             .collect::<Vec<_>>(),
-    }))
+    });
+    if let Some(at) = w["openedAt"]
+        .as_str()
+        .and_then(|s| s.parse::<Timestamp>().ok())
+        .filter(|_| !elapsed)
+    {
+        result["openedAt"] = at.as_millisecond().into();
+    }
+    Some(result)
 }
 
 fn span(minutes: u64) -> String {

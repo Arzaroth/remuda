@@ -17,7 +17,7 @@ use crate::auto::{self, Figures};
 use crate::config::{self, Config};
 use crate::provider::Provider;
 use crate::store::{Entry, Store, validate_name};
-use crate::{fsx, gauge, pins};
+use crate::{fsx, pins};
 use inferfolio::credentials::digest;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -373,7 +373,7 @@ impl Inputs {
         entries: &[Entry],
     ) -> Result<Self> {
         let now = Zoned::now();
-        let usage = gauge::read(snapshot);
+        let usage = crate::planned::forecast(store, snapshot);
         let metered = usage
             .as_ref()
             .and_then(|u| u["providers"].get(provider))
