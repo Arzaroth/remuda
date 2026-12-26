@@ -1,0 +1,339 @@
+use std::collections::BTreeMap;
+use std::io::{IsTerminal, Read, Write};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+use reqwest::{Url, blocking::Client, redirect::Policy};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::{
+    Store, fsx,
+    notify::{self, DAY, Stage},
+    seal, store,
+};
+
+#[derive(clap::Subcommand)]
+pub enum Cmd {
+    /// Check a proxy and remember its key. Omit URL to use a configured API client.
+    Add {
+        url: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Forget a machine and its key.
+    Remove { name: String },
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum State {
+    Ok,
+    Expiring,
+    NeedsSignIn,
+    Unverified,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Login {
+    provider: String,
+    name: String,
+    state: State,
+    refresh_token_expires_at: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct Report {
+    logins: Vec<Login>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Machine {
+    origin: String,
+    key: String,
+    updated: i64,
+    logins: Vec<Login>,
+    problem: Option<String>,
+    delivered: BTreeMap<String, Stage>,
+    offline: bool,
+}
+
+type Machines = BTreeMap<String, Machine>;
+
+fn path(store: &Store) -> PathBuf {
+    store.root().join(".watch.json")
+}
+
+fn load(store: &Store) -> Result<Machines> {
+    let Some(value) = fsx::read_json(&path(store))? else {
+        return Ok(Machines::new());
+    };
+    let machines: Machines =
+        serde_json::from_value(value).map_err(|_| anyhow::anyhow!("cannot read watch settings"))?;
+    for (name, machine) in &machines {
+        valid_name(name)?;
+        ensure!(
+            origin(&machine.origin)? == machine.origin,
+            "invalid watch origin"
+        );
+    }
+    Ok(machines)
+}
+
+fn save(store: &Store, machines: &Machines) -> Result<()> {
+    fsx::write_json(&path(store), &serde_json::to_value(machines)?)
+}
+
+fn valid_name(name: &str) -> Result<()> {
+    ensure!(
+        name.len() <= 128 && !name.starts_with('-') && store::validate_name(name).is_ok(),
+        "invalid machine name"
+    );
+    Ok(())
+}
+
+fn origin(input: &str) -> Result<String> {
+    let url = Url::parse(input).context("invalid proxy URL")?;
+    let local = url
+        .host_str()
+        .and_then(|host| {
+            host.trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .ok()
+        })
+        .is_some_and(|ip| ip.is_loopback());
+    ensure!(
+        url.scheme() == "https" || (local && url.scheme() == "http"),
+        "use HTTPS for a remote proxy"
+    );
+    ensure!(
+        url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
+            && url.query().is_none()
+            && matches!(url.path(), "/" | "/v1" | "/v1/"),
+        "use a proxy origin without credentials or a path"
+    );
+    Ok(url.origin().ascii_serialization())
+}
+
+fn ask_key() -> Result<String> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return seal::read_hidden("Proxy key: ");
+    }
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut stdin.lock().take(4096), &mut line)?;
+    Ok(line.trim_end_matches(['\n', '\r']).to_owned())
+}
+
+fn configured() -> Result<(String, String)> {
+    for client in ["ANTHROPIC", "OPENAI"] {
+        let (Ok(url), Ok(key)) = (
+            std::env::var(format!("{client}_BASE_URL")),
+            std::env::var(format!("{client}_API_KEY")),
+        ) else {
+            continue;
+        };
+        if !key.starts_with("rmd-") {
+            continue;
+        }
+        let base = origin(&url)?;
+        eprint!("Use {client}_API_KEY for {base}? [y/N] ");
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if matches!(answer.trim(), "y" | "Y" | "yes") {
+            return Ok((base, key));
+        }
+    }
+    bail!("supply the proxy URL to remuda watch add")
+}
+
+fn fetch(base: &str, key: &str) -> Result<Vec<Login>> {
+    ensure!(
+        key.starts_with("rmd-") && key.len() <= 4096 && key.bytes().all(|c| c.is_ascii_graphic()),
+        "expected a Remuda proxy key"
+    );
+    let client = Client::builder()
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(8))
+        .build()?;
+    let response = client
+        .get(format!("{base}/remuda/v1/logins"))
+        .bearer_auth(key)
+        .send()
+        .map_err(|_| anyhow::anyhow!("cannot reach the proxy or verify its certificate"))?;
+    match response.status().as_u16() {
+        200 => {}
+        401 | 403 => bail!("proxy refused this key"),
+        404 => bail!("proxy does not support sign-in status"),
+        code => bail!("proxy returned HTTP {code}"),
+    }
+    let mut body = Vec::new();
+    response.take(1_048_577).read_to_end(&mut body)?;
+    ensure!(body.len() <= 1_048_576, "proxy response too large");
+    let report: Report = serde_json::from_slice(&body)
+        .map_err(|_| anyhow::anyhow!("invalid login status response"))?;
+    for login in &report.logins {
+        ensure!(
+            store::validate_name(&login.name).is_ok()
+                && store::validate_name(&login.provider).is_ok(),
+            "invalid login name in response"
+        );
+    }
+    Ok(report.logins)
+}
+
+impl Machine {
+    fn check(&mut self, now: i64) {
+        match fetch(&self.origin, &self.key) {
+            Ok(logins) => {
+                self.updated = now;
+                self.logins = logins;
+                self.problem = None;
+                self.offline = false;
+            }
+            Err(error) => {
+                self.problem = Some(error.to_string());
+                self.logins.clear();
+            }
+        }
+    }
+
+    fn remind(&mut self, name: &str, now: i64, show: impl Fn(&str, &str) -> bool) {
+        if let Some(error) = &self.problem {
+            if !self.offline && now.saturating_sub(self.updated) >= DAY {
+                self.offline = show(
+                    &format!("Remuda · {name} has not reported for a day"),
+                    error,
+                );
+            }
+            return;
+        }
+        let mut due = BTreeMap::new();
+        for row in &self.logins {
+            let required = matches!(row.state, State::NeedsSignIn | State::Unverified);
+            if let Some(stage) = Stage::for_login(required, row.refresh_token_expires_at, now) {
+                due.insert(format!("{}/{}", row.provider, row.name), stage);
+            }
+        }
+        self.delivered.retain(|login, _| due.contains_key(login));
+        for (login, stage) in due {
+            if self
+                .delivered
+                .get(&login)
+                .is_some_and(|last| *last >= stage)
+            {
+                continue;
+            }
+            if !show(
+                &format!("Remuda · {name} · {login} {}", stage.reason()),
+                &format!("Check {name} with remuda watch"),
+            ) {
+                break;
+            }
+            self.delivered.insert(login, stage);
+        }
+    }
+
+    fn summary(&self, name: &str) -> Value {
+        json!({"name":name, "origin":self.origin, "updated":self.updated, "problem":self.problem, "logins":self.logins})
+    }
+}
+
+pub fn summaries(store: &Store) -> Result<Value> {
+    Ok(load(store)?
+        .iter()
+        .map(|(name, m)| m.summary(name))
+        .collect())
+}
+
+pub fn run(
+    store: &Store,
+    command: Option<&Cmd>,
+    scheduled: bool,
+    out: &mut dyn Write,
+) -> Result<()> {
+    if command.is_none() && !path(store).try_exists()? {
+        return Ok(());
+    }
+    let add = if let Some(Cmd::Add { url, name }) = command {
+        let (base, key) = match url {
+            Some(url) => (origin(url)?, ask_key()?),
+            None => configured()?,
+        };
+        let name = match name {
+            Some(n) => n.clone(),
+            None => Url::parse(&base)?
+                .host_str()
+                .context("missing proxy host")?
+                .to_owned(),
+        };
+        valid_name(&name)?;
+        let logins = fetch(&base, &key)?;
+        Some((
+            name,
+            Machine {
+                origin: base,
+                key,
+                updated: fsx::now_ms(),
+                logins,
+                problem: None,
+                delivered: BTreeMap::new(),
+                offline: false,
+            },
+        ))
+    } else {
+        None
+    };
+    let _lock = fsx::lock_file(&store.root().join(".watch.lock"))?;
+    let mut machines = load(store)?;
+    if let Some((name, machine)) = add {
+        ensure!(
+            !machines.contains_key(&name),
+            "already watching {name}, choose another --name or remove it first"
+        );
+        machines.insert(name.clone(), machine);
+        save(store, &machines)?;
+        writeln!(out, "Watching {name}")?;
+        return Ok(());
+    }
+    if let Some(Cmd::Remove { name }) = command {
+        ensure!(machines.remove(name).is_some(), "unknown machine");
+        return save(store, &machines);
+    }
+    let mut failed = false;
+    for (name, machine) in &mut machines {
+        let now = fsx::now_ms();
+        machine.check(now);
+        if scheduled {
+            machine.remind(name, now, notify::desktop);
+            continue;
+        }
+        writeln!(out, "{name}  {}", machine.origin)?;
+        if let Some(problem) = &machine.problem {
+            writeln!(out, "  {problem}")?;
+            failed = true;
+        }
+        for row in &machine.logins {
+            let state = match row.state {
+                State::Ok => "ok",
+                State::Unverified => "unverified",
+                State::Expiring => "expiring",
+                State::NeedsSignIn => "needs sign-in",
+            };
+            let until = row
+                .refresh_token_expires_at
+                .map(|t| format!("  {}", fsx::rfc3339(t)))
+                .unwrap_or_default();
+            writeln!(out, "  {}/{}  {state}{until}", row.provider, row.name)?;
+        }
+    }
+    if !machines.is_empty() {
+        save(store, &machines)?;
+    }
+    ensure!(!failed, "one or more watched machines did not answer");
+    Ok(())
+}

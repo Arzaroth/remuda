@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Provider, Store, child, commands, fsx, ops};
 
-const DAY: i64 = 86_400_000;
+pub(crate) const DAY: i64 = 86_400_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-enum Stage {
+pub(crate) enum Stage {
     Week,
     ThreeDays,
     Tomorrow,
@@ -17,7 +17,7 @@ enum Stage {
 }
 
 impl Stage {
-    fn for_login(required: bool, deadline: Option<i64>, now: i64) -> Option<Self> {
+    pub(crate) fn for_login(required: bool, deadline: Option<i64>, now: i64) -> Option<Self> {
         if required {
             return Some(Self::Required);
         }
@@ -31,7 +31,7 @@ impl Stage {
         }
     }
 
-    fn reason(self) -> &'static str {
+    pub(crate) fn reason(self) -> &'static str {
         match self {
             Self::Week => "sign-in ends within a week",
             Self::ThreeDays => "sign-in ends within 3 days",
@@ -127,7 +127,7 @@ impl Notices {
     }
 }
 
-fn desktop(title: &str, body: &str) -> bool {
+pub(crate) fn desktop(title: &str, body: &str) -> bool {
     #[cfg(target_os = "macos")]
     let (program, args) = (
         "/usr/bin/osascript",

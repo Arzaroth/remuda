@@ -29,6 +29,7 @@ mod usage;
 mod value;
 mod versions;
 mod warm;
+mod watch;
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, Write};
@@ -310,6 +311,11 @@ enum Cmd {
         #[command(subcommand)]
         what: Option<RemoteCmd>,
     },
+    /// Check sign-ins on watched proxy servers.
+    Watch {
+        #[command(subcommand)]
+        what: Option<watch::Cmd>,
+    },
     /// Print a completion script for a shell.
     Completions { shell: clap_complete::Shell },
     /// Show the help of a command, or a topic: skill (a SKILL.md that tells
@@ -375,7 +381,8 @@ impl Cmd {
             Cmd::Serve { .. } => Some("serving"),
             Cmd::Export { .. } => Some("exporting"),
             Cmd::Remote { .. } => Some("setting up remote access"),
-            Cmd::Import { .. }
+            Cmd::Watch { .. }
+            | Cmd::Import { .. }
             | Cmd::Restore { .. }
             | Cmd::Login { .. }
             | Cmd::Open { .. }
@@ -1368,6 +1375,9 @@ fn main() -> Result<()> {
             out,
         );
     }
+    if let Cmd::Watch { what } = &command {
+        return watch::run(&store, what.as_ref(), false, out);
+    }
     if let Cmd::Remote { what } = &command {
         return remote_access(&store, what.as_ref(), out);
     }
@@ -1501,6 +1511,9 @@ fn main() -> Result<()> {
                 let notices = notify::local(&store, &providers, &plan.usable, run.at);
                 drop(_lock);
                 notices.send();
+                if let Err(error) = watch::run(&store, None, true, &mut io::sink()) {
+                    eprintln!("warning: cannot check watched machines: {error}");
+                }
             }
             result?;
             let skipped = plan.map_or(0, |p| p.skipped.len());
@@ -1574,6 +1587,7 @@ fn main() -> Result<()> {
         | Cmd::ShellInit { .. }
         | Cmd::Pin { .. }
         | Cmd::Serve { .. }
+        | Cmd::Watch { .. }
         | Cmd::Remote { .. }
         | Cmd::Open { .. }
         | Cmd::Completions { .. }

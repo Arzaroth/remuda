@@ -84,7 +84,7 @@ fn first_line(input: &mut dyn std::io::BufRead) -> Result<String> {
     Ok(line.to_owned())
 }
 
-fn read_hidden(prompt: &str) -> Result<String> {
+pub(crate) fn read_hidden(prompt: &str) -> Result<String> {
     use std::io::BufRead;
     use std::os::fd::AsRawFd;
     let tty = std::fs::OpenOptions::new()
