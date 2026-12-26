@@ -185,8 +185,8 @@ to show the account balance.
 
 ## Monitor sign-ins on another machine
 
-Use a version of Remuda that supports watching on both your desktop and
-each server. [Set up HTTPS on the server's proxy](#https-for-the-proxy),
+Install Remuda 0.56.0 or later on your desktop and each server.
+[Set up HTTPS on the server's proxy](#https-for-the-proxy),
 then add it on your desktop. Enter the Remuda proxy key when prompted.
 
 ```sh
