@@ -977,6 +977,28 @@ impl App {
         }
         match (method, path) {
             ("GET", "/api/token") => return Ok(json!({})),
+            ("POST", "/api/watch/login" | "/api/watch/login/finish") => {
+                if caller.remote {
+                    bail!("open the local page to renew a watched login");
+                }
+                let machine = text("machine").context("machine is required")?;
+                if path == "/api/watch/login" {
+                    return crate::watch::login::begin(
+                        store,
+                        machine,
+                        text("provider").context("provider is required")?,
+                        spec()?,
+                    );
+                }
+                crate::watch::login::finish(
+                    store,
+                    machine,
+                    text("id").context("id is required")?,
+                    text("binding").context("binding is required")?,
+                    text("code"),
+                )?;
+                return Ok(json!({"renewed": true}));
+            }
             ("POST", "/api/proxy/traffic") => {
                 return Ok(self.traffic(body["after"].as_u64().unwrap_or(0)));
             }
