@@ -319,6 +319,18 @@ enum Cmd {
         #[command(subcommand)]
         what: Option<watch::Cmd>,
     },
+    /// Set the proxy's certificate files or the HTTPS address clients use.
+    ProxyHttps {
+        #[arg(long, requires = "key")]
+        cert: Option<std::path::PathBuf>,
+        #[arg(long, requires = "cert")]
+        key: Option<std::path::PathBuf>,
+        #[arg(long)]
+        public_url: Option<String>,
+        /// Remove HTTPS settings and restrict the proxy to loopback.
+        #[arg(long, conflicts_with_all=["cert","key","public_url"])]
+        off: bool,
+    },
     /// Print a completion script for a shell.
     Completions { shell: clap_complete::Shell },
     /// Show the help of a command, or a topic: skill (a SKILL.md that tells
@@ -383,6 +395,7 @@ impl Cmd {
             Cmd::Pin { name, .. } => name.as_ref().map(|_| "pinning"),
             Cmd::Serve { .. } => Some("serving"),
             Cmd::Export { .. } => Some("exporting"),
+            Cmd::ProxyHttps { .. } => Some("configuring proxy HTTPS"),
             Cmd::Remote { .. } => Some("setting up remote access"),
             Cmd::Watch { .. }
             | Cmd::Import { .. }
@@ -1385,6 +1398,40 @@ fn main() -> Result<()> {
     if let Cmd::Watch { what } = &command {
         return watch::run(&store, what.as_ref(), false, out);
     }
+    if let Cmd::ProxyHttps {
+        cert,
+        key,
+        public_url,
+        off,
+    } = &command
+    {
+        let _lock = store.lock()?;
+        let file = proxy::settings::File::at(store.root().join(".proxy.json"));
+        file.edit(|s| {
+            if *off {
+                s.lan = false;
+                s.https = None;
+                s.public_url = None;
+            } else {
+                if let (Some(certificate), Some(key)) = (cert, key) {
+                    let https = proxy::settings::Https {
+                        certificate: std::path::absolute(certificate)?,
+                        key: std::path::absolute(key)?,
+                    };
+                    https.expires(fsx::now_ms())?;
+                    s.https = Some(https);
+                } else if public_url.is_none() {
+                    bail!("supply --cert and --key, --public-url, or --off");
+                }
+                if let Some(url) = public_url {
+                    s.public_url = Some(proxy::settings::public_origin(url)?);
+                }
+            }
+            Ok(())
+        })?;
+        println!("Saved proxy settings");
+        return Ok(());
+    }
     if let Cmd::Remote { what } = &command {
         return remote_access(&store, what.as_ref(), out);
     }
@@ -1595,6 +1642,7 @@ fn main() -> Result<()> {
         | Cmd::Pin { .. }
         | Cmd::Serve { .. }
         | Cmd::Watch { .. }
+        | Cmd::ProxyHttps { .. }
         | Cmd::Remote { .. }
         | Cmd::Open { .. }
         | Cmd::Completions { .. }

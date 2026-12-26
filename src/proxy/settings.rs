@@ -14,6 +14,60 @@ fn default_port() -> u16 {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Https {
+    pub certificate: PathBuf,
+    pub key: PathBuf,
+}
+
+impl Https {
+    pub fn files(&self) -> remuda_proxy::tls::Files {
+        remuda_proxy::tls::Files {
+            certificate: self.certificate.clone(),
+            key: self.key.clone(),
+        }
+    }
+
+    pub fn expires(&self, now: i64) -> Result<i64> {
+        use x509_cert::der::Decode;
+        let (_, leaf) = self.files().load()?;
+        let validity = x509_cert::Certificate::from_der(&leaf)?
+            .tbs_certificate
+            .validity;
+        let starts = i64::try_from(validity.not_before.to_unix_duration().as_millis())?;
+        let ends = i64::try_from(validity.not_after.to_unix_duration().as_millis())?;
+        if starts > now {
+            bail!("the proxy certificate is not valid yet");
+        }
+        if ends <= now {
+            bail!("the proxy certificate expired");
+        }
+        Ok(ends)
+    }
+}
+
+pub fn public_origin(input: &str) -> Result<String> {
+    let url = reqwest::Url::parse(input)?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        bail!("use an HTTPS origin such as https://server.example:8317");
+    }
+    let origin = url.origin().ascii_serialization();
+    if !origin
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b":/.-[]_".contains(&b))
+    {
+        bail!("invalid proxy host");
+    }
+    Ok(origin)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub enabled: bool,
@@ -22,6 +76,10 @@ pub struct Settings {
     /// Listens on every interface rather than on loopback alone.
     #[serde(default)]
     pub lan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https: Option<Https>,
+    #[serde(default, rename = "publicUrl", skip_serializing_if = "Option::is_none")]
+    pub public_url: Option<String>,
     #[serde(default)]
     pub keys: Vec<Key>,
 }
@@ -32,6 +90,8 @@ impl Default for Settings {
             enabled: false,
             port: DEFAULT_PORT,
             lan: false,
+            https: None,
+            public_url: None,
             keys: Vec::new(),
         }
     }
@@ -45,6 +105,8 @@ pub struct Key {
     pub name: String,
     pub key: String,
     pub created: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relogin: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<Scope>,
 }
@@ -133,6 +195,8 @@ struct Stored {
     settings: Settings,
     #[serde(default, rename = "scopedKeys", skip_serializing_if = "Vec::is_empty")]
     scoped: Vec<Key>,
+    #[serde(default, rename = "httpsLan", skip_serializing_if = "Option::is_none")]
+    https_lan: Option<bool>,
 }
 
 /// The settings file, read again on every use so the page, the listener and
@@ -157,6 +221,14 @@ impl File {
                 {
                     return Err(invalid());
                 }
+                if let Some(url) = &disk.settings.public_url {
+                    disk.settings.public_url = Some(public_origin(url).map_err(|_| invalid())?);
+                }
+                if disk.settings.https.is_some() {
+                    disk.settings.lan = disk.https_lan.unwrap_or(false);
+                } else if disk.https_lan.is_some() {
+                    return Err(invalid());
+                }
                 disk.settings.keys.extend(disk.scoped);
                 Ok(disk.settings)
             }
@@ -168,9 +240,18 @@ impl File {
         let mut settings = settings.clone();
         let (scoped, unrestricted) = settings.keys.into_iter().partition(|k| k.scope.is_some());
         settings.keys = unrestricted;
+        // Versions without TLS must see a loopback-only listener.
+        let https_lan = settings
+            .https
+            .as_ref()
+            .map(|_| std::mem::take(&mut settings.lan));
         write_json(
             &self.path,
-            &serde_json::to_value(Stored { settings, scoped })?,
+            &serde_json::to_value(Stored {
+                settings,
+                scoped,
+                https_lan,
+            })?,
         )
     }
 
@@ -195,6 +276,7 @@ impl File {
                 pkce::random()?
             ),
             scope,
+            relogin: false,
             created: now_ms(),
         };
         let added = key.clone();

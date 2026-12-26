@@ -1,7 +1,4 @@
 {
-  "brain/features/sign-in.md": [
-    "src/watch/login.rs"
-  ],
   "brain/architecture/store.md": [
     "src/watch.rs",
     "src/notify.rs",
@@ -20,11 +17,21 @@
     "crates/remuda-core/src/apikey.rs",
     "crates/remuda-core/src/oauth.rs"
   ],
+  "brain/features/sign-in.md": [
+    "src/serve/relogin.rs",
+    "src/watch/login.rs"
+  ],
   "brain/architecture/proxy.md": [
+    "src/serve/relogin.rs",
     "crates/remuda-proxy/src/*.rs",
     "src/proxy/*.rs"
   ],
+  "brain/features/routing.md": [
+    "src/proxy/scoped.rs",
+    "src/routing/mod.rs"
+  ],
   "brain/features/proxy.md": [
+    "src/proxy/scoped.rs",
     "src/proxy/traffic.rs",
     "src/serve/traffic.rs"
   ],
@@ -44,6 +51,7 @@
   ],
   "brain/features/web-page.md": [
     "web/src/components/Health.tsx",
+    "web/src/components/Proxy.tsx",
     "src/value.rs",
     "web/src/value.ts",
     "web/src/value.test.ts",

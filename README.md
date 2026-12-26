@@ -592,7 +592,8 @@ remuda translates where the CLI's endpoint speaks another, so Claude Code runs
 on a Codex login with `--model gpt-5` and an OpenAI SDK on a Claude login. It
 listens on `127.0.0.1` unless "Reachable from other machines" is switched on,
 which listens on every interface and shows the LAN address in the base URLs.
-Traffic is plain HTTP, keys included. When ufw or firewalld blocks the port,
+By default, keys and requests travel over plain HTTP. Configure HTTPS before
+enabling access from other machines. When ufw or firewalld blocks the port,
 the card shows the command that opens it (`sudo ufw allow in on eth0 to any port 8317 proto tcp`),
 after `sudo ufw status numbered` when a deny for some machines may still refuse them.
 On macOS 15 and later, LAN clients can reach a `serve` started by its
@@ -600,6 +601,44 @@ LaunchAgent as they are, but a connection remuda itself opens to a LAN address
 fails with `EHOSTUNREACH` until remuda is allowed under System Settings,
 Privacy & Security, Local Network. A `serve` started from Terminal or over SSH
 is not held to it.
+
+An authenticated `GET /remuda/v1/logins` on the same port lists each
+login's CLI, name, sign-in state and refresh deadline. An unrestricted
+key sees every stored login on the served CLIs. A scoped key sees only
+verified accounts permitted by both the key and an applicable alias.
+Checking status leaves credentials untouched.
+
+To let a trusted client renew an existing login, select its key on the
+API proxy card and turn on **Remote sign-in**. This is off for every key
+by default. The account must match the one already stored and be within
+the key's permissions. API-key logins cannot be replaced this way. Use
+HTTPS for connections from another machine.
+
+### HTTPS for the proxy
+
+On the machine running `remuda serve`, point the proxy at a PEM certificate
+chain and its matching unencrypted private key. Use a DNS name on the
+certificate and a chain your clients trust.
+
+```sh
+remuda proxy-https --cert /etc/remuda/fullchain.pem --key /etc/remuda/key.pem \
+  --public-url https://proxy.example.com:8317
+remuda doctor
+```
+
+Give the service user read access to both files and keep the key private.
+Turn on the API proxy and "Reachable from other machines" on the page.
+Remote clients must now use HTTPS on the existing proxy port. Copy the
+base URL and a proxy key from the page. Local clients can keep using
+`http://127.0.0.1:8317`. Each new TLS connection reads the files again,
+so certificate renewal needs no restart. Status and `remuda doctor` warn
+when the certificate has 14 days left.
+
+If a reverse proxy already handles HTTPS, keep Remuda on loopback and set
+only `remuda proxy-https --public-url https://proxy.example.com`. This
+changes the URLs the page offers clients. It leaves Remuda's own transport
+unchanged. Run `remuda proxy-https --off` to clear both settings and
+return to loopback. The web page has separate remote access settings.
 
 ## How a switch works
 

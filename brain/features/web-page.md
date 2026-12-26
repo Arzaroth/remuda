@@ -637,6 +637,12 @@ Remote page sessions receive no watch data. Only local sessions can call
 shows the checked provider link and the code prompt or device instructions.
 [Desktop sign-in](../../src/watch/login.rs) keeps the proxy key outside the page.
 
+## Remote sign-in permission
+
+The API proxy card shows a switch for the currently selected key. Changing
+the switch updates only that key and never starts a sign-in. The server
+checks its current value before storing a login.
+
 ## Sources
 
 - [web/src/components/Remote.tsx](../../web/src/components/Remote.tsx), [web/src/remote.ts](../../web/src/remote.ts),
@@ -660,3 +666,4 @@ shows the checked provider link and the code prompt or device instructions.
 - [web/src/components/Glance.tsx](../../web/src/components/Glance.tsx), [compare.ts](../../web/src/compare.ts), [compare tests](../../web/src/compare.test.ts)
 - [web/src/components/Live.tsx](../../web/src/components/Live.tsx), [traffic.ts](../../web/src/traffic.ts), [traffic tests](../../web/src/traffic.test.ts)
 - [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`
+- [Remote sign-in](../../src/serve/relogin.rs), [key switch](../../web/src/components/Proxy.tsx) and [key and account tests](../../src/serve.rs) `proxy_relogin_requires_the_same_key_and_account`

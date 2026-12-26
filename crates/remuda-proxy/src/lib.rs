@@ -11,6 +11,7 @@ mod listen;
 mod ping;
 mod provider;
 pub mod route;
+pub mod tls;
 mod translate;
 
 pub use ping::ping;
@@ -89,6 +90,9 @@ pub struct Attempt {
 /// every request and returns a key identifier suitable for the journal.
 pub trait Backend: Send + Sync {
     type Provider: Provider + ?Sized;
+    fn tls(&self, _peer: std::net::IpAddr) -> anyhow::Result<Option<tls::Files>> {
+        Ok(None)
+    }
     /// Hosts with unrestricted keys can implement this alone.
     fn authenticate(&self, _presented: &str) -> Option<String> {
         None
@@ -103,6 +107,24 @@ pub trait Backend: Send + Sync {
         Err(Refusal {
             status: 403,
             message: "scoped routing unavailable".into(),
+            retry_after_secs: None,
+        })
+    }
+    fn relogin(
+        &self,
+        _presented: &str,
+        _body: serde_json::Value,
+    ) -> Result<serde_json::Value, Refusal> {
+        Err(Refusal {
+            status: 404,
+            message: "the proxy has no such endpoint".into(),
+            retry_after_secs: None,
+        })
+    }
+    fn login_status(&self, _presented: &str) -> Result<serde_json::Value, Refusal> {
+        Err(Refusal {
+            status: 404,
+            message: "the proxy has no such endpoint".into(),
             retry_after_secs: None,
         })
     }

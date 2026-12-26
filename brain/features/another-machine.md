@@ -37,11 +37,13 @@ sorts every stored login:
   refreshed it while the other side was typing the code, leaving the bundle
   with a spent refresh token, so the login stays here with a warning.
 
-It also carries `config.toml` as text, the proxy's `.proxy.json` with its
-client keys emptied (a client points at one host and gets a new key there), and
-the TokenGauge fleet: whatever `tokengauge --sync-export` prints, which is the
-fleet key, the `[sync]` transport and the S3 keys, never the device id or
-label. `--without-s3-keys` drops the S3 keys. Without TokenGauge, or without a
+The bundle also includes `config.toml` as text and the proxy's `.proxy.json` with its
+client keys, certificate paths and public URL removed. A proxy with a configured
+certificate travels with LAN access off to prevent exposing an HTTP listener.
+
+The bundle includes the TokenGauge fleet from `tokengauge --sync-export`.
+This covers the fleet key, the `[sync]` transport and the S3 keys. The
+device id and label stay local. `--without-s3-keys` drops the S3 keys. Without TokenGauge, or without a
 fleet key, export says so and goes on.
 
 Never carried: the log, the attribution ledger, the proxy's request log,
@@ -103,9 +105,9 @@ and `.set-aside-*` files.
   whose sign-in is put off or fails stays named there, and the page still saves
   the config, as long as an edit names no other unknown login.
 - The proxy's settings are written when there are none; `--force` replaces
-  them but keeps the client keys here, since the bundle carries none. Settings
-  here that cannot be read, or sent malformed, leave the ones here as they
-  are, even with `--force`, and the rest goes on.
+  them but keeps the destination's client keys, certificate paths and public URL.
+  Unreadable local settings or malformed incoming settings leave local
+  settings alone, even with `--force`. The rest of the restore continues.
 - The fleet goes to `tokengauge --sync-join -` on stdin (`--sync-force` with
   `--force`), then `tokengauge --sync-test` runs. A TokenGauge that cannot run,
   fails, or exits before reading the fleet, is reported and the rest stays
@@ -173,3 +175,4 @@ nor magic-wormhole: the `age` crate opens the file.
 - [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs) `files`, `put_files`, `set_aside`
 - [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs) `portable`
 - [src/commands.rs](../../src/commands.rs) `Prompt::expect`
+- [Proxy transfer tests](../../src/export.rs) `the_proxy_goes_across_without_its_client_keys`, `restore_force_keeps_the_proxy_client_keys_here`

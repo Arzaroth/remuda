@@ -125,7 +125,7 @@ export type AutoStatus = {
   error?: string;
 };
 
-export type ProxyKey = { id: string; name: string; key: string; scope?: { alias?: string; aliases?: string[]; fallback?: string; policy: string }; created: number };
+export type ProxyKey = { relogin?: boolean; id: string; name: string; key: string; scope?: { alias?: string; aliases?: string[]; fallback?: string; policy: string }; created: number };
 
 export type ProxyRoute = { provider: string; models: string[]; formats: string[] };
 
@@ -135,6 +135,8 @@ export type Proxy = {
   enabled: boolean;
   port: number;
   lan: boolean;
+  https?: boolean;
+  publicUrl?: string | null;
   host: string | null;
   firewall: Firewall | null;
   running: number | null;

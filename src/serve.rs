@@ -26,6 +26,7 @@ use crate::shown;
 use crate::store::Store;
 use crate::warm;
 
+mod relogin;
 mod remote;
 mod traffic;
 
@@ -136,6 +137,7 @@ pub struct App {
     warm: Mutex<BTreeMap<String, Value>>,
     proxy: proxy::Control,
     routes: proxy::scoped::Memory,
+    relogins: relogin::Sessions,
     traffic: proxy::traffic::Feed,
     /// Provider to why the proxy last turned its active login down, until
     /// it next spends it.
@@ -200,6 +202,7 @@ pub fn watch(app: std::sync::Arc<App>) {
         let mut seen = None;
         let mut last: Option<std::time::Instant> = None;
         loop {
+            app.relogins.expire();
             let now = app.fingerprint();
             if seen.as_ref() != Some(&now)
                 || last.is_none_or(|l| l.elapsed() >= std::time::Duration::from_secs(60))
@@ -285,6 +288,7 @@ impl App {
             warm: Mutex::new(BTreeMap::new()),
             proxy: proxy::Control::default(),
             routes: Default::default(),
+            relogins: Default::default(),
             traffic: Default::default(),
             refused: Mutex::new(BTreeMap::new()),
             renewals: Mutex::new(BTreeMap::new()),
@@ -627,11 +631,14 @@ impl App {
         } else {
             Some("127.0.0.1".to_owned())
         };
-        let origin = format!(
-            "http://{}:{}",
-            host.as_deref().unwrap_or("127.0.0.1"),
-            running.map_or(s.port, |a| a.port())
-        );
+        let scheme = if s.https.is_some() { "https" } else { "http" };
+        let origin = s.public_url.clone().unwrap_or_else(|| {
+            format!(
+                "{scheme}://{}:{}",
+                host.as_deref().unwrap_or("127.0.0.1"),
+                running.map_or(s.port, |a| a.port())
+            )
+        });
         let providers: Vec<Value> = self
             .providers
             .iter()
@@ -653,6 +660,8 @@ impl App {
             "enabled": s.enabled,
             "port": s.port,
             "lan": s.lan,
+            "https": s.https.is_some(),
+            "publicUrl": s.public_url,
             "host": host,
             "firewall": self.proxy_firewall(&s),
             "running": running.map(|a| a.port()),
@@ -1129,7 +1138,7 @@ impl App {
                             .context("port must be a number from 1 to 65535")?,
                     ),
                 };
-                self.proxy_file().edit(|s| {
+                let settings = self.proxy_file().edit(|s| {
                     if let Some(enabled) = enabled {
                         s.enabled = enabled;
                     }
@@ -1143,8 +1152,11 @@ impl App {
                 })?;
                 self.apply_proxy();
                 let (running, error) = self.proxy.status();
-                let message = match (running, error) {
-                    (Some(addr), _) if addr.ip().is_unspecified() => {
+                let message = match (running, error, settings.public_url) {
+                    (Some(addr), _, Some(url)) => {
+                        format!("the proxy listens on {addr}. Clients use {url}")
+                    }
+                    (Some(addr), _, _) if addr.ip().is_unspecified() => {
                         let every =
                             format!("the proxy listens on every interface, port {}", addr.port());
                         match (self.places.lan_address)() {
@@ -1152,9 +1164,9 @@ impl App {
                             None => format!("{every}; this machine's LAN address was not found"),
                         }
                     }
-                    (Some(addr), _) => format!("the proxy listens on {addr}"),
-                    (None, Some(e)) => bail!("saved, but the proxy is not running: {e}"),
-                    (None, None) => "the proxy is off".to_owned(),
+                    (Some(addr), _, _) => format!("the proxy listens on {addr}"),
+                    (None, Some(e), _) => bail!("saved, but the proxy is not running: {e}"),
+                    (None, None, _) => "the proxy is off".to_owned(),
                 };
                 Ok(json!({"message": message}))
             }
@@ -1172,9 +1184,29 @@ impl App {
                 let key = self.proxy_file().add_key(spec()?, scope)?;
                 Ok(json!({"message": format!("added the key {}", key.name), "id": key.id}))
             }
+            ("POST", "/api/proxy/keys/relogin") => {
+                let id = text("id").context("id is required")?;
+                let allow = body["allow"].as_bool().context("allow must be a boolean")?;
+                self.proxy_file().edit(|settings| {
+                    let key = settings
+                        .keys
+                        .iter_mut()
+                        .find(|k| k.id == id)
+                        .context("key no longer exists")?;
+                    key.relogin = allow;
+                    Ok(())
+                })?;
+                if !allow {
+                    self.relogins.forget(id);
+                }
+                Ok(
+                    json!({"message": if allow { "Remote sign-in allowed for this key" } else { "Remote sign-in disabled for this key" }}),
+                )
+            }
             ("POST", "/api/proxy/keys/remove") => {
-                self.proxy_file()
-                    .remove_key(text("id").context("id is required")?)?;
+                let id = text("id").context("id is required")?;
+                self.proxy_file().remove_key(id)?;
+                self.relogins.forget(id);
                 Ok(json!({"message": "key removed"}))
             }
             ("POST", "/api/use") => {
@@ -1518,6 +1550,62 @@ impl App {
 
 impl proxy::Backend for App {
     type Provider = dyn proxy::Inference;
+
+    fn tls(&self, peer: std::net::IpAddr) -> Result<Option<remuda_proxy::tls::Files>> {
+        let settings = self.proxy_file().read()?;
+        anyhow::ensure!(
+            settings.enabled && (settings.lan || peer.is_loopback()),
+            "proxy disabled"
+        );
+        Ok(settings.https.map(|h| h.files()))
+    }
+
+    fn relogin(&self, presented: &str, body: Value) -> Result<Value, remuda_proxy::Refusal> {
+        self.remote_login(presented, body)
+    }
+
+    fn login_status(&self, presented: &str) -> Result<Value, remuda_proxy::Refusal> {
+        let unavailable = || remuda_proxy::Refusal {
+            status: 503,
+            message: "login status unavailable".into(),
+            retry_after_secs: None,
+        };
+        let _lock = fsx::lock_within(self.store.root(), Duration::from_secs(2))
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?;
+        let settings = self.proxy_file().read().map_err(|_| unavailable())?;
+        let key = settings
+            .matching(presented)
+            .filter(|_| settings.enabled)
+            .ok_or_else(|| remuda_proxy::Refusal {
+                status: 401,
+                message: self.authentication_hint().into(),
+                retry_after_secs: None,
+            })?;
+        let entries =
+            proxy::scoped::visible_logins(&self.store, key.scope.as_ref(), &self.providers)?;
+        let now = fsx::now_ms();
+        let mut logins = Vec::new();
+        for entry in entries {
+            let p = self
+                .providers
+                .iter()
+                .find(|p| p.id() == entry.provider)
+                .ok_or_else(unavailable)?;
+            let deadline = p.refresh_expires_at(&entry.creds);
+            let state = if ops::needs_sign_in(&self.store, p.as_ref(), &entry, now) {
+                "needsSignIn"
+            } else if !entry.verified {
+                "unverified"
+            } else if deadline.is_some_and(|end| end <= now + 7 * 86_400_000) {
+                "expiring"
+            } else {
+                "ok"
+            };
+            logins.push(json!({"provider": p.id(), "name": entry.name, "state": state, "refreshTokenExpiresAt": deadline}));
+        }
+        Ok(json!({"logins": logins}))
+    }
 
     fn authentication_hint(&self) -> &'static str {
         "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one"
@@ -1904,6 +1992,111 @@ mod tests {
             .map(|m| m["id"].as_str().unwrap())
             .collect();
         assert_eq!(ids, ["claude-opus-5-5", "ocr"]);
+    }
+
+    #[test]
+    fn proxy_login_status_exposes_only_permitted_names_and_deadlines() {
+        let e = env(&OFFLINE);
+        let now = fsx::now_ms();
+        for name in ["team", "personal", "excluded", "other"] {
+            e.stored(name, name, -HOUR);
+        }
+        let mut team = e.store.get("claude", "team").unwrap().unwrap();
+        team.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now - 1);
+        e.store.save(&team).unwrap();
+        let mut personal = e.store.get("claude", "personal").unwrap().unwrap();
+        personal.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now + HOUR);
+        e.store.save(&personal).unwrap();
+        let app = Arc::new(app(&e, &OFFLINE));
+        let grant =
+            |name| crate::routing::Account::from(&e.store.get("claude", name).unwrap().unwrap()).id;
+        let rules = json!({
+            "groups":[],"projects":[],"unmatched":"deny",
+            "policies":[
+                {"name":"alias","accounts":[grant("team"),grant("personal")],"groups":[],"useAuto":false,"requireQuota":false},
+                {"name":"client","accounts":[grant("team"),grant("excluded")],"groups":[],"useAuto":false,"requireQuota":false}
+            ],
+            "aliases":[{"name":"work","policy":"alias","models":["claude/first"]}]
+        });
+        let (status, saved) = call(
+            &app,
+            "POST",
+            "/api/routing",
+            json!({"routing":rules,"version":""}),
+        );
+        assert_eq!(status, 200, "{saved}");
+        let file = app.proxy_file();
+        let limited = file
+            .add_key(
+                "client",
+                Some(proxy::settings::Scope {
+                    policy: "client".into(),
+                    aliases: vec!["work".into()],
+                    fallback: None,
+                }),
+            )
+            .unwrap();
+        let full = file.add_key("personal", None).unwrap();
+        file.edit(|s| {
+            s.port = 0;
+            s.enabled = true;
+            Ok(())
+        })
+        .unwrap();
+        app.start();
+        let url = format!("http://{}/remuda/v1/logins", app.proxy.status().0.unwrap());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let get = |key: &str| client.get(&url).bearer_auth(key).send().unwrap();
+        assert_eq!(client.get(&url).send().unwrap().status(), 401);
+        let reply = get(&limited.key);
+        assert_eq!(reply.status(), 200);
+        assert_eq!(reply.headers()["cache-control"], "no-store");
+        let permitted = json!({"logins":[{"provider":"claude","name":"team","state":"needsSignIn","refreshTokenExpiresAt":now-1}]});
+        assert_eq!(reply.json::<Value>().unwrap(), permitted);
+        let all = get(&full.key).json::<Value>().unwrap();
+        let rows = all["logins"].as_array().unwrap();
+        assert_eq!(rows.len(), 4);
+        assert!(rows.iter().all(|r| r.as_object().unwrap().len() == 4));
+        assert!(
+            rows.iter()
+                .any(|r| r["name"] == "personal" && r["state"] == "expiring")
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r["name"] == "other" && r["state"] == "ok")
+        );
+        assert_eq!(e.stored_refresh_token("team").as_deref(), Some("r-team"));
+        let path = e.store.root().join("claude/team.json");
+        let mut changed = team.creds;
+        changed[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now + HOUR);
+        crate::fsx::write_json(&path, &changed).unwrap();
+        assert_eq!(
+            get(&limited.key).json::<Value>().unwrap(),
+            json!({"logins":[]})
+        );
+        assert!(
+            get(&full.key).json::<Value>().unwrap()["logins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["name"] == "team" && r["state"] == "unverified")
+        );
+        e.stored("team", "replacement", HOUR);
+        assert_eq!(
+            get(&limited.key).json::<Value>().unwrap(),
+            json!({"logins":[]})
+        );
+        file.remove_key(&limited.id).unwrap();
+        assert_eq!(get(&limited.key).status(), 401);
+        assert_eq!(
+            proxy::Backend::login_status(app.as_ref(), &limited.key)
+                .unwrap_err()
+                .status,
+            401
+        );
     }
 
     #[test]
@@ -3583,6 +3776,86 @@ mod tests {
     }
 
     #[test]
+    fn proxy_https_reloads_files_without_downgrading_a_failed_handshake() {
+        let e = env(&OFFLINE);
+        let app = Arc::new(app(&e, &OFFLINE));
+        std::fs::create_dir_all(e.store.root()).unwrap();
+        let key = app.proxy_file().add_key("desk", None).unwrap();
+        let https = proxy::settings::Https {
+            certificate: e.tmp.path().join("cert.pem"),
+            key: e.tmp.path().join("key.pem"),
+        };
+        let rotate = || {
+            let pair = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+            std::fs::write(&https.certificate, pair.cert.pem()).unwrap();
+            crate::fsx::write_private(&https.key, &pair.signing_key.serialize_pem()).unwrap();
+            let root = reqwest::Certificate::from_der(pair.cert.der()).unwrap();
+            reqwest::blocking::Client::builder()
+                .no_proxy()
+                .tls_certs_only([root])
+                .build()
+                .unwrap()
+        };
+        let first = rotate();
+        let now = fsx::now_ms();
+        assert!(https.expires(now).unwrap() > now);
+        app.proxy_file()
+            .edit(|s| {
+                s.enabled = true;
+                s.port = 0;
+                s.https = Some(https.clone());
+                s.public_url = Some("https://proxy.example:8317".into());
+                Ok(())
+            })
+            .unwrap();
+        app.start();
+        let addr = app.proxy.status().0.unwrap();
+        let url = format!("https://{addr}/v1/models");
+        let models =
+            |client: &reqwest::blocking::Client| client.get(&url).bearer_auth(&key.key).send();
+        assert_eq!(first.get(&url).send().unwrap().status(), 401);
+        assert_eq!(models(&first).unwrap().status(), 200);
+        assert_eq!(
+            first
+                .get(format!("http://{addr}/v1/models"))
+                .bearer_auth(&key.key)
+                .send()
+                .unwrap()
+                .status(),
+            200
+        );
+        assert_eq!(
+            app.proxy_state()["baseUrls"]["openai"],
+            "https://proxy.example:8317/v1"
+        );
+        let second = rotate();
+        assert!(models(&first).is_err());
+        assert_eq!(models(&second).unwrap().status(), 200);
+        std::fs::write(&https.key, "invalid").unwrap();
+        assert!(models(&second).is_err());
+        assert!(https.expires(now).is_err());
+    }
+
+    #[test]
+    fn proxy_public_urls_are_https_origins_only() {
+        use proxy::settings::public_origin;
+        assert_eq!(
+            public_origin("https://proxy.example:8443/").unwrap(),
+            "https://proxy.example:8443"
+        );
+        for bad in [
+            "http://proxy.example",
+            "https://user@proxy.example",
+            "https://proxy.example/v1",
+            "https://proxy.example?x=3",
+            "https://proxy.example#x",
+            "https://$(date).example",
+        ] {
+            assert!(public_origin(bad).is_err());
+        }
+    }
+
+    #[test]
     fn concurrent_proxy_requests_renew_once_without_the_timer_grace() {
         let mut server = mockito::Server::new();
         let e = env(&server.url());
@@ -4446,6 +4719,139 @@ mod tests {
         assert!(r.to_string().contains("names no organization"), "{r}");
         asked.assert();
         spent.assert();
+    }
+
+    #[test]
+    fn proxy_relogin_requires_the_same_key_and_account() {
+        let mut server = mockito::Server::new();
+        let token = server
+            .mock("POST", "/v1/oauth/token")
+            .with_body(
+                json!({"access_token":"a-login","refresh_token":"r-login","expires_in":28800})
+                    .to_string(),
+            )
+            .expect(3)
+            .create();
+        let wrong = server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("another"))
+            .expect(1)
+            .create();
+        let e = env(&server.url());
+        e.stored("team", "company", HOUR);
+        e.sign_in(
+            e.store.get("claude", "team").unwrap().unwrap().creds,
+            account("company"),
+        );
+        let app = Arc::new(app(&e, &server.url()));
+        let file = app.proxy_file();
+        let key = file.add_key("laptop", None).unwrap();
+        let second = file.add_key("desktop", None).unwrap();
+        file.edit(|s| {
+            s.enabled = true;
+            s.port = 0;
+            Ok(())
+        })
+        .unwrap();
+        app.start();
+        let url = format!("http://{}/remuda/v1/login", app.proxy.status().0.unwrap());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let post = |k: &str, body: Value| {
+            let response = client.post(&url).bearer_auth(k).json(&body).send().unwrap();
+            let status = response.status().as_u16();
+            let body = response.json::<Value>().unwrap();
+            assert!(!body.to_string().contains("r-login"));
+            assert!(!body.to_string().contains("@example.com"));
+            (status, body)
+        };
+        let begin = |name| {
+            post(
+                &key.key,
+                json!({"action":"begin","provider":"claude","name":name}),
+            )
+        };
+        let set = |id: &str, allow| {
+            assert_eq!(
+                call(
+                    &app,
+                    "POST",
+                    "/api/proxy/keys/relogin",
+                    json!({"id":id,"allow":allow})
+                )
+                .0,
+                200
+            );
+        };
+        let finish = || {
+            let (status, pending) = begin("team");
+            assert_eq!(status, 200, "{pending}");
+            let link = reqwest::Url::parse(pending["url"].as_str().unwrap()).unwrap();
+            let state = link.query_pairs().find(|(k, _)| k == "state").unwrap().1;
+            json!({"action":"finish","id":pending["id"],"code":format!("c#{state}")})
+        };
+        assert_eq!(begin("team").0, 403);
+        set(&key.id, true);
+        set(&second.id, true);
+        assert_eq!(begin("new").0, 403);
+        assert_eq!(
+            post(
+                &key.key,
+                json!({"action":"begin","provider":"claude","name":"team","force":true})
+            )
+            .0,
+            400
+        );
+        let pending = finish();
+        assert_eq!(post(&second.key, pending.clone()).0, 409);
+        set(&key.id, false);
+        assert_eq!(post(&key.key, pending.clone()).0, 403);
+        set(&key.id, true);
+        assert_eq!(post(&key.key, pending).0, 409);
+        assert_eq!(post(&key.key, finish()).0, 409);
+        assert_eq!(e.stored_refresh_token("team").as_deref(), Some("r-team"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-team"));
+        wrong.assert();
+        wrong.remove();
+        let root = e.store.root().to_owned();
+        let revoke = server
+            .mock("GET", "/api/oauth/profile")
+            .with_body_from_request(move |_| {
+                let _lock = fsx::lock_within(&root, Duration::ZERO).unwrap().unwrap();
+                file.edit(|s| {
+                    for k in &mut s.keys {
+                        k.relogin = false;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                profile_body("company").into_bytes()
+            })
+            .expect(1)
+            .create();
+        assert_eq!(post(&key.key, finish()).0, 409);
+        revoke.assert();
+        revoke.remove();
+        assert_eq!(e.stored_refresh_token("team").as_deref(), Some("r-team"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-team"));
+        set(&key.id, true);
+        let right = server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("company"))
+            .expect(1)
+            .create();
+        let pending = finish();
+        assert_eq!(
+            post(&key.key, pending.clone()),
+            (200, json!({"renewed":true}))
+        );
+        assert_eq!(post(&key.key, pending).0, 409);
+        assert_eq!(e.stored_refresh_token("team").as_deref(), Some("r-login"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-login"));
+        right.assert();
+        token.assert();
     }
 
     #[test]

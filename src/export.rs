@@ -118,6 +118,11 @@ pub fn build(
     bundle.config = config::read(config_path)?;
     let proxy = crate::proxy::settings::File::at(proxy_path.to_owned()).read()?;
     if proxy != crate::proxy::settings::Settings::default() {
+        let mut proxy = proxy;
+        if proxy.https.take().is_some() {
+            proxy.lan = false;
+        }
+        proxy.public_url = None;
         let mut proxy = serde_json::to_value(proxy)?;
         proxy["keys"] = Value::Array(Vec::new());
         bundle.proxy = Some(proxy);
@@ -611,7 +616,10 @@ fn restore_proxy(
         let mut settings: crate::proxy::settings::Settings =
             serde_json::from_value(proxy.clone()).context("the ones sent are malformed")?;
         let file = crate::proxy::settings::File::at(path.to_owned());
-        settings.keys = file.read().context("they cannot be read")?.keys;
+        let here = file.read().context("they cannot be read")?;
+        settings.keys = here.keys;
+        settings.https = here.https;
+        settings.public_url = here.public_url;
         file.write(&settings)?;
         if settings.keys.is_empty() {
             writeln!(out, "set the proxy up as it was, with no client keys yet")?;
@@ -961,16 +969,17 @@ mod tests {
         let (_, proxy) = places(&from);
         crate::fsx::write_json(
             &proxy,
-            &json!({"enabled": true, "port": 9999, "lan": false, "keys": [{"id": "1", "name": "laptop", "key": "rmd-secret", "created": 1}]}),
+            &json!({"enabled": true, "port": 9999, "lan": false, "httpsLan": true,
+                "https": {"certificate":"from.pem","key":"from.key"}, "publicUrl":"https://from.example",
+                "keys": [{"id": "1", "name": "laptop", "key": "rmd-secret", "created": 1}]}),
         )
         .unwrap();
 
         let bundle = bundle_of(&from, &[]).unwrap();
-        assert!(
-            !serde_json::to_string(&bundle)
-                .unwrap()
-                .contains("rmd-secret")
-        );
+        let text = serde_json::to_string(&bundle).unwrap();
+        for local in ["rmd-secret", "from.key", "from.pem", "from.example"] {
+            assert!(!text.contains(local));
+        }
 
         let to = env(&OFFLINE);
         let (_, out) = restore_into(&to, round_trip(&bundle), false);
@@ -981,6 +990,9 @@ mod tests {
         assert!(restored.enabled);
         assert_eq!(restored.port, 9999);
         assert!(restored.keys.is_empty());
+        assert!(!restored.lan);
+        assert!(restored.https.is_none());
+        assert!(restored.public_url.is_none());
     }
 
     #[test]
@@ -1406,7 +1418,9 @@ mod tests {
         let to = env(&OFFLINE);
         crate::fsx::write_json(
             &places(&to).1,
-            &json!({"enabled": false, "port": 8888, "keys": [{"id": "2", "name": "here", "key": "rmd-here", "created": 2}]}),
+            &json!({"enabled": false, "port": 8888,
+                "https": {"certificate":"here.pem","key":"here.key"}, "publicUrl":"https://here.example",
+                "keys": [{"id": "2", "name": "here", "key": "rmd-here", "created": 2}]}),
         )
         .unwrap();
 
@@ -1420,6 +1434,11 @@ mod tests {
         assert_eq!(restored.port, 9999);
         let keys: Vec<&str> = restored.keys.iter().map(|k| k.key.as_str()).collect();
         assert_eq!(keys, ["rmd-here"]);
+        assert_eq!(
+            restored.https.unwrap().key,
+            std::path::Path::new("here.key")
+        );
+        assert_eq!(restored.public_url.as_deref(), Some("https://here.example"));
     }
 
     #[test]

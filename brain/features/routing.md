@@ -145,6 +145,12 @@ selected key clears the copy controls until you select another key. Revoke
 a referencing key before removing or renaming its policy or any of its
 aliases. Keep unrestricted keys separate.
 
+The [sign-in status endpoint](proxy.md) shows a verified account when at
+least one permitted alias targets its provider with a supported model and
+both policies include the same account identity. An expired token still
+appears. A replacement account under the same name needs its own grant.
+The status check reads stored credentials without contacting providers.
+
 A scope with one alias and no fallback is stored as `alias`, the spelling
 0.49 reads. Any other scope is stored with `aliases` or `fallback`, which
 0.49 refuses with the whole settings file: after a downgrade every key is
@@ -216,3 +222,4 @@ export. Configure each host before using it for protected work.
 - [src/main.rs](../../src/main.rs), [shims.rs](../../src/shims.rs), [session.rs](../../crates/remuda-core/src/session.rs)
 - [src/proxy/scoped.rs](../../src/proxy/scoped.rs), [forward.rs](../../crates/remuda-proxy/src/forward.rs), [settings.rs](../../src/proxy/settings.rs)
 - [src/serve.rs](../../src/serve.rs), [Routing.tsx](../../web/src/components/Routing.tsx)
+- [Visibility checks](../../src/proxy/scoped.rs) and [proxy status tests](../../src/serve.rs) `proxy_login_status_exposes_only_permitted_names_and_deadlines`

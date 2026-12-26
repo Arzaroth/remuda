@@ -19,6 +19,15 @@ Without that snapshot, [`save_login` and `save_login_if`](../../crates/remuda-co
 require a new name unless forced.
 See [DEC-20261226-728f70](../decisions/DEC-20261226-728f70-active-sign-in.md).
 
+## Through a proxy key
+
+An opted-in key can start one browser or device sign-in at a time for an
+existing verified login. The desktop receives the authorization link and
+any device code. The proxy keeps the verifier, completes the exchange and
+saves only a matching account after checking the key again. A new attempt
+replaces an unfinished one on the same key. The user has ten minutes to
+begin completion. See [DEC-20261226-182919](../decisions/DEC-20261226-182919-proxy-relogin.md).
+
 ## Where it opens
 
 `[login]` in config.toml says where ([config.md](../architecture/config.md)),
@@ -158,3 +167,4 @@ See [DEC-20261226-e8741e](../decisions/DEC-20261226-e8741e-login-on.md).
 - [crates/remuda-core/src/cursor.rs](../../crates/remuda-core/src/cursor.rs) `CursorPending`
 - [crates/remuda-core/src/antigravity.rs](../../crates/remuda-core/src/antigravity.rs) `AgyPending`, `Seat`, `Running`
 - [crates/remuda-core/src/apikey.rs](../../crates/remuda-core/src/apikey.rs) `KeyPending`
+- [Remote sign-in](../../src/serve/relogin.rs), [key switch](../../web/src/components/Proxy.tsx) and [key and account tests](../../src/serve.rs) `proxy_relogin_requires_the_same_key_and_account`

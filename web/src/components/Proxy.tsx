@@ -91,8 +91,10 @@ export function Proxy() {
         <div>
           <div class="lan-title">Reachable from other machines</div>
           <p class="muted">
-            Listens on every interface instead of 127.0.0.1 alone. Requests and keys cross the network unencrypted, so
-            keep it to a network you trust.
+            Listens on every interface.{' '}
+            {p().https
+              ? 'Other machines must use HTTPS. Local clients can still use HTTP.'
+              : 'Keys and requests travel over plain HTTP. Use remuda proxy-https to configure a certificate.'}
           </p>
         </div>
         <button
@@ -195,6 +197,22 @@ export function Proxy() {
       <Show when={key()}>
         {(k) => (
           <>
+            <div class="proxy-lan">
+              <div>
+                <div class="lan-title">Remote sign-in with {k().name}</div>
+                <p class="muted">Allow this key to renew existing logins for the same account within its permissions.</p>
+              </div>
+              <button
+                class="switch"
+                role="switch"
+                aria-label={`Remote sign-in with ${k().name}`}
+                aria-checked={!!k().relogin}
+                onClick={() => send('/api/proxy/keys/relogin', { id: k().id, allow: !k().relogin })}
+              >
+                <i />
+                {k().relogin ? 'On' : 'Off'}
+              </button>
+            </div>
             <div class="field-label">
               <span>Shell · {keyLabel(k())}</span>
               <span class="hint">paste before running the client</span>

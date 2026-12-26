@@ -175,6 +175,48 @@ impl Home {
 }
 
 #[test]
+fn proxy_https_keeps_older_listeners_local_and_rejects_bad_updates() {
+    let home = Home::new();
+    let file = home.path(".local/share/remuda/credentials/.proxy.json");
+    write(&file, &json!({"enabled": true, "lan": true, "port": 8787}));
+    let pair = rcgen::generate_simple_self_signed(vec!["proxy.example".into()]).unwrap();
+    let cert = home.path("chain.pem");
+    let key = home.path("private.pem");
+    std::fs::write(&cert, pair.cert.pem()).unwrap();
+    std::fs::write(&key, pair.signing_key.serialize_pem()).unwrap();
+    let args = [
+        "proxy-https",
+        "--cert",
+        cert.to_str().unwrap(),
+        "--key",
+        key.to_str().unwrap(),
+    ];
+    home.fails(&["proxy-https"]);
+    home.fails(&args[..3]);
+    home.ok(&args);
+    let secure = read(&file);
+    assert_eq!(secure["lan"], false);
+    assert_eq!(secure["httpsLan"], true);
+    assert_eq!(secure["https"]["certificate"], cert.to_str().unwrap());
+    assert_eq!(secure["https"]["key"], key.to_str().unwrap());
+    home.fails(&["proxy-https", "--public-url", "http://proxy.example"]);
+    let other = rcgen::generate_simple_self_signed(vec!["proxy.example".into()]).unwrap();
+    std::fs::write(&key, other.signing_key.serialize_pem()).unwrap();
+    home.fails(&args);
+    assert_eq!(read(&file), secure);
+    home.ok(&["proxy-https", "--off"]);
+    let local = read(&file);
+    assert_eq!(local["lan"], false);
+    assert_eq!(local["port"], 8787);
+    assert!(local.get("httpsLan").is_none());
+    assert!(local.get("https").is_none());
+    home.ok(&["proxy-https", "--public-url", "https://proxy.example/"]);
+    assert_eq!(read(&file)["publicUrl"], "https://proxy.example");
+    home.ok(&["proxy-https", "--off"]);
+    assert!(read(&file).get("publicUrl").is_none());
+}
+
+#[test]
 fn two_accounts_imported_switched_and_removed() {
     let home = Home::new();
     let store = home.path(".local/share/remuda/credentials/claude");

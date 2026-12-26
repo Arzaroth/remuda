@@ -31,6 +31,8 @@ export const exports = (p: Proxy, protocol: Protocol, key: string) => {
 export const masked = (key: string) => '•'.repeat(Math.min(Math.max(key.length, 8), 24));
 
 export function status(p: Proxy): { text: string; tone: 'good' | 'bad' | 'muted' } {
+  if (p.running !== null && p.publicUrl)
+    return { text: `Listening on port ${p.running}. Clients use ${p.publicUrl}`, tone: 'good' };
   if (p.running !== null && p.lan && p.host)
     return { text: `Listening on every interface, port ${p.running}; other machines use ${p.host}`, tone: 'good' };
   if (p.running !== null && p.lan)
