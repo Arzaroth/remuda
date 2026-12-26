@@ -132,13 +132,13 @@ export function Health(props: { state: State }) {
       const { machine, id, binding } = login;
       await api('/api/watch/login/finish', { machine, id, binding, code: code().trim() || null });
       toast(`Signed in to ${login.provider}/${login.name} on ${machine}`);
-      await load();
     } catch (error) {
       toast((error as Error).message, true);
     } finally {
       setCode('');
       setPending(undefined);
       setBusy(false);
+      await load();
     }
   };
   return (

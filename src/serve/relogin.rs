@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, atomic::AtomicUsize};
 use std::time::{Duration, Instant};
 
-use remuda_core::capture::LoginTarget;
+use remuda_core::capture::{LoginTarget, SavedButNotInstalled};
 use remuda_proxy::Refusal;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -174,13 +174,28 @@ impl App {
                     .login
                     .finish(code.as_deref())
                     .map_err(|_| refuse(400, "the provider could not complete sign-in"))?;
-                attempt.target.save(&self.store,p,done,|| {
-                    let current = self.permitted_key(token).map_err(|_| anyhow::anyhow!("permission revoked"))?;
-                    anyhow::ensure!(key.id == current.id && self.relogins.current(&key.id,&slot), "permission changed");
-                    self.permitted_login(&current,&attempt.provider,&attempt.name).map_err(|_| anyhow::anyhow!("login unavailable"))?;
+                let saved = attempt.target.save(&self.store, p, done, || {
+                    let current = self
+                        .permitted_key(token)
+                        .map_err(|_| anyhow::anyhow!("permission revoked"))?;
+                    anyhow::ensure!(
+                        key.id == current.id && self.relogins.current(&key.id, &slot),
+                        "permission changed"
+                    );
+                    self.permitted_login(&current, &attempt.provider, &attempt.name)
+                        .map_err(|_| anyhow::anyhow!("login unavailable"))?;
                     Ok(())
-                }).map_err(|_| refuse(409,"sign in with the same account, check permissions and close active sessions on the server"))?;
-                Ok(json!({"renewed":true}))
+                });
+                match saved {
+                    Ok(_) => Ok(json!({"renewed":true})),
+                    Err(error) if error.is::<SavedButNotInstalled>() => {
+                        Ok(json!({"saved":true,"installed":false}))
+                    }
+                    Err(_) => Err(refuse(
+                        409,
+                        "sign in with the same account, check permissions and close active sessions on the server",
+                    )),
+                }
             }
         }
     }

@@ -121,13 +121,18 @@ pub fn finish(store: &Store, on: &str, id: &str, expected: &str, code: Option<&s
         "the watched machine changed, start again"
     );
     let reply = send(&remote, json!({"action":"finish","id":id,"code":code}), 960)?;
+    let partial = reply["saved"] == true && reply["installed"] == false;
     ensure!(
-        reply["renewed"] == true,
+        partial || reply["renewed"] == true,
         "the proxy did not confirm sign-in"
     );
     if let Err(error) = refresh(store, on, expected, id) {
         eprintln!("warning: signed in, but cannot update watch status: {error}");
     }
+    ensure!(
+        !partial,
+        "Sign-in saved on {on}, but the active CLI update failed. Close the CLI and check remuda doctor and the login files on {on} before using the saved login."
+    );
     Ok(())
 }
 
