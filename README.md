@@ -321,6 +321,12 @@ Update the key in the CLI or its environment, then import it. For example,
 after changing `Z_AI_API_KEY` in your shell, run `remuda import -p glm work --force`
 to replace the stored GLM key named `work`.
 
+If `remuda serve` reads the key from its environment, update the variable
+where you launch the service and restart it. Changing your shell and
+importing the key leaves the running page and unrestricted proxy using
+the old key. Check that the page shows `glm/work` as active before
+revoking the old key.
+
 **Refresh tokens** on Status renews tokens that are due for refresh.
 The page also shows how long each credential's tokens have left,
 what `remuda doctor` finds (the
