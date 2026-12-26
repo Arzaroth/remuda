@@ -169,7 +169,15 @@ pub fn vitals(c: &Checkup) -> Vec<Vital> {
             };
             out.push(vital);
         } else if settings.lan {
-            out.push(Vital::new("proxy-https",Level::Warn,"Proxy HTTPS","other machines can send keys and requests over plain HTTP").fix("configure `remuda proxy-https --cert FILE --key FILE` or restrict the proxy to loopback"));
+            out.push(
+                Vital::new(
+                    "proxy-https",
+                    Level::Warn,
+                    "Proxy HTTPS",
+                    "other machines can send keys and requests over plain HTTP",
+                )
+                .fix("configure `remuda proxy-https --cert FILE --key FILE` or restrict the proxy to loopback"),
+            );
         }
     }
     let proxy = proxy.is_ok_and(|s| s.enabled);

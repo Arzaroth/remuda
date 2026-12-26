@@ -1099,7 +1099,7 @@ impl App {
                             .context("port must be a number from 1 to 65535")?,
                     ),
                 };
-                self.proxy_file().edit(|s| {
+                let settings = self.proxy_file().edit(|s| {
                     if let Some(enabled) = enabled {
                         s.enabled = enabled;
                     }
@@ -1113,8 +1113,11 @@ impl App {
                 })?;
                 self.apply_proxy();
                 let (running, error) = self.proxy.status();
-                let message = match (running, error) {
-                    (Some(addr), _) if addr.ip().is_unspecified() => {
+                let message = match (running, error, settings.public_url) {
+                    (Some(addr), _, Some(url)) => {
+                        format!("the proxy listens on {addr}. Clients use {url}")
+                    }
+                    (Some(addr), _, _) if addr.ip().is_unspecified() => {
                         let every =
                             format!("the proxy listens on every interface, port {}", addr.port());
                         match (self.places.lan_address)() {
@@ -1122,9 +1125,9 @@ impl App {
                             None => format!("{every}; this machine's LAN address was not found"),
                         }
                     }
-                    (Some(addr), _) => format!("the proxy listens on {addr}"),
-                    (None, Some(e)) => bail!("saved, but the proxy is not running: {e}"),
-                    (None, None) => "the proxy is off".to_owned(),
+                    (Some(addr), _, _) => format!("the proxy listens on {addr}"),
+                    (None, Some(e), _) => bail!("saved, but the proxy is not running: {e}"),
+                    (None, None, _) => "the proxy is off".to_owned(),
                 };
                 Ok(json!({"message": message}))
             }

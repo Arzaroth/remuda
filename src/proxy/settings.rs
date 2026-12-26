@@ -193,6 +193,8 @@ struct Stored {
     settings: Settings,
     #[serde(default, rename = "scopedKeys", skip_serializing_if = "Vec::is_empty")]
     scoped: Vec<Key>,
+    #[serde(default, rename = "httpsLan", skip_serializing_if = "Option::is_none")]
+    https_lan: Option<bool>,
 }
 
 /// The settings file, read again on every use so the page, the listener and
@@ -220,6 +222,11 @@ impl File {
                 if let Some(url) = &disk.settings.public_url {
                     disk.settings.public_url = Some(public_origin(url).map_err(|_| invalid())?);
                 }
+                if disk.settings.https.is_some() {
+                    disk.settings.lan = disk.https_lan.unwrap_or(false);
+                } else if disk.https_lan.is_some() {
+                    return Err(invalid());
+                }
                 disk.settings.keys.extend(disk.scoped);
                 Ok(disk.settings)
             }
@@ -231,9 +238,18 @@ impl File {
         let mut settings = settings.clone();
         let (scoped, unrestricted) = settings.keys.into_iter().partition(|k| k.scope.is_some());
         settings.keys = unrestricted;
+        // Versions without TLS must see a loopback-only listener.
+        let https_lan = settings
+            .https
+            .as_ref()
+            .map(|_| std::mem::take(&mut settings.lan));
         write_json(
             &self.path,
-            &serde_json::to_value(Stored { settings, scoped })?,
+            &serde_json::to_value(Stored {
+                settings,
+                scoped,
+                https_lan,
+            })?,
         )
     }
 
