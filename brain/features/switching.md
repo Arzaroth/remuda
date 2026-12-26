@@ -44,8 +44,7 @@ restarted.
 use, leave the CLI's own files with no login (`ops::sign_out`); a `remuda run`
 session keeps the one it started on, and Grok an API key. Every login is then
 the store's alone, so remuda refreshes it and signs it in again, even when it
-is the only one; the page offers Sign in again only on a login the CLI is not
-using. `remuda use` puts one back.
+is the only one. [Sign in](sign-in.md) also works while a CLI uses the login. `remuda use` puts one back.
 
 It syncs the live login back first and refuses as a switch does (unstored,
 unconfirmed, `--discard` drops it). A login remuda cannot store, such as an API

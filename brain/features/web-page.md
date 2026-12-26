@@ -120,13 +120,13 @@ Add a login.
   asks for a second click before it
   spends one and then holds until TokenGauge reports the new count, how long
   its access token and its sign-in (refresh token) have left, its
-  keep-warm line, and Refresh, Sign in again, Label, Rename and Remove.
-  Sign in again opens the Add a login dialog set to that login, with no CLI
+  keep-warm line, and Refresh, Sign in, Label, Rename and Remove.
+  Sign in opens the Add a login dialog set to that login, with no CLI
   or name to pick and no overwrite to confirm, and closes it once stored; it
   stands out when the sign-in has run out. Remove asks
-  for a second click; Use, Refresh and Remove are disabled on the active one,
-  and Sign in again too, since the CLI signs its own login in. The active one
-  has Sign out instead, for every CLI but the API-key ones (the state's
+  for a second click; Use, Refresh and Remove are disabled on the active one.
+  Sign in also updates a confirmed active login for the same account. The active one
+  has Sign out too, for every CLI but the API-key ones (the state's
   `providers[].signsOut`), which asks for a second click and leaves the CLI
   with no login ([switching.md](switching.md#signing-out)).
   Use asks for a second click too when switching would drop the CLI's live

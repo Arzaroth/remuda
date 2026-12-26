@@ -7,6 +7,11 @@
 - With TokenGauge 0.70.0 or later, every stored Antigravity login shows its own
   usage, and auto mode can switch between them.
 
+### Fixed
+
+- Sign in on the page or run `remuda login work` to renew the same account
+  in both the store and the active CLI. No sign-out or `--force` is needed.
+
 ## [0.54.0] - 2026-12-25
 
 ### Added

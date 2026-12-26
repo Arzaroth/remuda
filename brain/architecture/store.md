@@ -6,6 +6,10 @@
 `~/.local/share/remuda/credentials` ([paths.rs](../../crates/remuda-core/src/paths.rs)
 `store_root`).
 
+A [same-account sign-in](../features/sign-in.md) writes the stored entry
+before updating a matching live login. If installation fails, a set-aside
+copy survives a subsequent sync of the old live login.
+
 ## Layout
 
 ```
@@ -181,6 +185,8 @@ store or pointing Remuda at a different one also changes the policies.
 The credential and sidecar formats read by TokenGauge are unchanged.
 
 ## Sources
+
+- [LoginTarget and guarded installation](../../crates/remuda-core/src/capture.rs), [sign-in tests](../../src/commands.rs)
 
 - [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs)
 - [Pending installation and sync](../../crates/remuda-core/src/ops.rs) `pending_rotation`, `renew_active`
