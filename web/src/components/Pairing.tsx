@@ -59,6 +59,9 @@ export function Certificate(props: { proxy: Proxy }) {
         </Show>
       </Show>
       <form class="pairing-form" onSubmit={(event) => { event.preventDefault(); void change('generate'); }}>
+        <Show when={cert().pendingLan}>
+          {(origin) => <p role="alert">Setup was interrupted. Retrying {origin()} restores LAN access over HTTPS. Clear HTTPS to cancel.</p>}
+        </Show>
         <label>Server URL
           <input required type="url" pattern="https://.+" placeholder={`https://server.example:${p().port}`}
             value={address()} onInput={(event) => { confirm.disarm(); setUrl(event.currentTarget.value); }} />
@@ -67,7 +70,7 @@ export function Certificate(props: { proxy: Proxy }) {
           Other clients such as Claude Code need separate certificate trust.</p>
         <div class="inline">
           <button class="btn go" disabled={busy()}>{p().https ? 'Replace with self-signed certificate' : 'Create self-signed certificate'}</button>
-          <Show when={p().https || p().publicUrl}>
+          <Show when={p().https || p().publicUrl || cert().pendingLan}>
             <button type="button" class="btn" disabled={busy()} onClick={() => change('off')}>Clear HTTPS</button>
           </Show>
         </div>

@@ -626,18 +626,23 @@ impl App {
     fn certificate_state(&self, s: &proxy::settings::Settings) -> Value {
         let info = s.https.as_ref().and_then(|c| c.inspect(fsx::now_ms()).ok());
         let fingerprint = info.as_ref().map(|c| &c.fingerprint);
+        let pending = self.proxy_file().pending_lan(s).ok().flatten();
         let registration = inferfolio::credentials::digest(
-            json!([s.https, s.public_url, s.port, s.lan, fingerprint])
+            json!([s.https, s.public_url, s.port, s.lan, fingerprint, pending])
                 .to_string()
                 .as_bytes(),
         );
-        let suggested = s.public_url.clone().or_else(|| {
-            (self.places.lan_address)()
-                .map(|ip| format!("https://{}", std::net::SocketAddr::new(ip, s.port)))
-        });
+        let suggested = pending
+            .clone()
+            .or_else(|| s.public_url.clone())
+            .or_else(|| {
+                (self.places.lan_address)()
+                    .map(|ip| format!("https://{}", std::net::SocketAddr::new(ip, s.port)))
+            });
         json!({
             "registration": registration,
             "suggested": suggested,
+            "pendingLan": pending,
             "fingerprint": fingerprint,
             "selfIssued": info.as_ref().is_some_and(|c| c.self_issued),
             "expires": info.as_ref().map(|c| c.expires),

@@ -293,6 +293,10 @@ impl File {
     }
 
     pub(crate) fn write(&self, settings: &Settings) -> Result<()> {
+        self.persist(settings, None)
+    }
+
+    fn persist(&self, settings: &Settings, pending: Option<&str>) -> Result<()> {
         let mut settings = settings.clone();
         let mut local = Local {
             https: settings.https.take(),
@@ -317,7 +321,14 @@ impl File {
         })?;
         let path = self.local_path();
         let previous = read_json(&path)?;
-        if read_json(&self.path)?.as_ref() != Some(&primary) {
+        let current = read_json(&self.path)?;
+        if let Some(origin) = pending {
+            let mut staging = primary.clone();
+            staging["pendingHttpsLan"] = serde_json::json!(origin);
+            if current.as_ref() != Some(&staging) {
+                write_json(&self.path, &staging)?;
+            }
+        } else if current.as_ref() != Some(&primary) {
             write_json(&self.path, &primary)?;
         }
         if previous.is_some() || local != Local::default() {
@@ -325,6 +336,10 @@ impl File {
             if previous.as_ref() != Some(&value) {
                 write_json(&path, &value)?;
             }
+        }
+        if pending.is_some() {
+            write_json(&self.path, &primary)
+                .context("HTTPS saved, but could not clear the setup marker")?;
         }
         Ok(())
     }
@@ -336,35 +351,60 @@ impl File {
         Ok(settings)
     }
 
+    pub fn pending_lan(&self, settings: &Settings) -> Result<Option<String>> {
+        if settings.https.is_some() || settings.lan {
+            return Ok(None);
+        }
+        let primary = read_json(&self.path)?;
+        primary
+            .as_ref()
+            .and_then(|v| v["pendingHttpsLan"].as_str())
+            .map(public_origin)
+            .transpose()
+    }
+
     pub fn self_signed(&self, url: Option<&str>, replace: bool) -> Result<Settings> {
         use std::time::{Duration, SystemTime};
-        self.edit(|s| {
-            ensure!(replace || s.https.is_none(), "HTTPS is already configured. Use --replace to rotate the certificate and pair clients again");
-            let origin = match url.or(s.public_url.as_deref()) {
-                Some(url) => public_origin(url)?,
-                None => {
-                    let ip = super::lan_address().context("supply --public-url with the HTTPS address clients use")?;
-                    format!("https://{}", std::net::SocketAddr::new(ip, s.port))
-                }
-            };
-            let parsed = reqwest::Url::parse(&origin)?;
-            let host = parsed.host_str().context("missing proxy host")?.trim_matches(['[', ']']);
-            rustls::pki_types::ServerName::try_from(host).context("invalid certificate host")?;
-            let mut params = rcgen::CertificateParams::new(vec![host.to_owned()])?;
-            let now = SystemTime::now();
-            params.not_before = (now - Duration::from_secs(300)).into();
-            params.not_after = (now + Duration::from_secs(365 * 86400)).into();
-            let key = rcgen::KeyPair::generate()?;
-            let cert = params.self_signed(&key)?;
-            let dir = self.path.with_file_name(".proxy-tls").join(pkce::uuid()?);
-            let https = Https { certificate: dir.join("cert.pem"), key: dir.join("key.pem") };
-            crate::fsx::write_private(&https.key, &key.serialize_pem())?;
-            crate::fsx::write_private(&https.certificate, &cert.pem())?;
-            https.expires(now_ms())?;
-            s.https = Some(https);
-            s.public_url = Some(origin);
-            Ok(())
-        })
+        let mut s = self.read()?;
+        ensure!(
+            replace || s.https.is_none(),
+            "HTTPS is already configured. Use --replace to rotate the certificate and pair clients again"
+        );
+        let interrupted = self.pending_lan(&s)?;
+        let origin = match url.or(interrupted.as_deref()).or(s.public_url.as_deref()) {
+            Some(url) => public_origin(url)?,
+            None => {
+                let ip = super::lan_address()
+                    .context("supply --public-url with the HTTPS address clients use")?;
+                format!("https://{}", std::net::SocketAddr::new(ip, s.port))
+            }
+        };
+        s.lan |= interrupted.as_deref() == Some(origin.as_str());
+        let transitioning = s.lan && s.https.is_none();
+        let parsed = reqwest::Url::parse(&origin)?;
+        let host = parsed
+            .host_str()
+            .context("missing proxy host")?
+            .trim_matches(['[', ']']);
+        rustls::pki_types::ServerName::try_from(host).context("invalid certificate host")?;
+        let mut params = rcgen::CertificateParams::new(vec![host.to_owned()])?;
+        let now = SystemTime::now();
+        params.not_before = (now - Duration::from_secs(300)).into();
+        params.not_after = (now + Duration::from_secs(365 * 86400)).into();
+        let key = rcgen::KeyPair::generate()?;
+        let cert = params.self_signed(&key)?;
+        let dir = self.path.with_file_name(".proxy-tls").join(pkce::uuid()?);
+        let https = Https {
+            certificate: dir.join("cert.pem"),
+            key: dir.join("key.pem"),
+        };
+        crate::fsx::write_private(&https.key, &key.serialize_pem())?;
+        crate::fsx::write_private(&https.certificate, &cert.pem())?;
+        https.expires(now_ms())?;
+        s.https = Some(https);
+        s.public_url = Some(origin.clone());
+        self.persist(&s, transitioning.then_some(origin.as_str()))?;
+        Ok(s)
     }
 
     pub fn disable_https(&self) -> Result<Settings> {
