@@ -825,6 +825,47 @@ fn updating_is_a_flag_as_in_tokengauge_and_tailgauge() {
 }
 
 #[test]
+fn scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.sign_in("secret-access", "secret-refresh", "u-work");
+    let mut creds = read(&home.creds());
+    creds["claudeAiOauth"]["refreshTokenExpiresAt"] = json!(now_ms() + 2 * 86_400_000);
+    write(&home.creds(), &creds);
+    home.ok(&["import", "work"]);
+    let notifier = home.path("bin/desktop");
+    std::fs::write(
+        &notifier,
+        r#"#!/bin/sh
+printf '%s\n' "$@" >> "$HOME/notified"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&notifier, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |args: &[&str]| {
+        let output = home
+            .command(args)
+            .env("REMUDA_TEST_NOTIFY", &notifier)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    run(&["refresh"]);
+    assert!(!home.path("notified").exists());
+    run(&["refresh", "--scheduled"]);
+    run(&["refresh", "--scheduled"]);
+    let sent = std::fs::read_to_string(home.path("notified")).unwrap();
+    assert_eq!(
+        sent.matches("claude/work sign-in ends within 3 days")
+            .count(),
+        1
+    );
+    assert!(sent.contains("remuda login work"));
+    assert!(!sent.contains("secret-"));
+    assert!(!sent.contains("@example.com"));
+}
+
+#[test]
 fn the_scheduled_refresh_stops_where_the_shell_looked_elsewhere() {
     let home = Home::new();
     let elsewhere = home.path("work-claude");

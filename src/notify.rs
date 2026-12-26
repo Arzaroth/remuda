@@ -159,3 +159,68 @@ fn desktop(title: &str, body: &str) -> bool {
     )
     .is_ok_and(|result| result.ok)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::testing::{OFFLINE, env};
+    use serde_json::json;
+    use std::cell::RefCell;
+
+    #[test]
+    fn reminders_follow_the_deadline_and_reset_after_sign_in() {
+        let e = env(&OFFLINE);
+        let now = fsx::now_ms();
+        e.stored("work", "u-work", DAY);
+        let mut work = e.store.get("claude", "work").unwrap().unwrap();
+        work.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now + 8 * DAY);
+        e.store.save(&work).unwrap();
+        let delivered = RefCell::new(Vec::new());
+        let tick = |day, usable: &[String], success| {
+            local(&e.store, &[&e.claude], usable, now + day * DAY).deliver(|title, body| {
+                assert_eq!(body, "remuda login work");
+                if success {
+                    delivered.borrow_mut().push(title.to_string());
+                }
+                success
+            });
+        };
+        let cli = &["claude".into()];
+        tick(0, cli, true);
+        tick(1, cli, false);
+        assert!(delivered.borrow().is_empty());
+        tick(1, cli, true);
+        tick(2, &[], true);
+        tick(3, cli, true);
+        tick(5, cli, true);
+        tick(7, cli, true);
+        tick(8, cli, true);
+        tick(9, cli, true);
+        assert_eq!(
+            *delivered.borrow(),
+            [
+                "Remuda · claude/work sign-in ends within a week",
+                "Remuda · claude/work sign-in ends within 3 days",
+                "Remuda · claude/work sign-in ends within 24 hours",
+                "Remuda · claude/work needs sign-in",
+            ]
+        );
+        work.meta.captured_at += 1;
+        work.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now + 10 * DAY);
+        e.store.save(&work).unwrap();
+        tick(9, cli, true);
+        assert_eq!(delivered.borrow().len(), 5);
+        assert!(delivered.borrow().last().unwrap().ends_with("24 hours"));
+        e.stored("work", "u-work", DAY);
+        tick(9, cli, true);
+        let path = e.store.root().join(".sign-in-notices.json");
+        assert_eq!(fsx::read_json(&path).unwrap().unwrap(), json!({}));
+    }
+
+    #[test]
+    fn a_refusal_needs_no_known_deadline() {
+        assert!(Stage::for_login(false, None, 0).is_none());
+        assert!(Stage::for_login(true, None, 0) == Some(Stage::Required));
+        assert!(Stage::for_login(true, Some(30 * DAY), 0) == Some(Stage::Required));
+    }
+}
