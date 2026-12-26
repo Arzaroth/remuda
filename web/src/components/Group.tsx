@@ -378,7 +378,7 @@ function Row(props: { c: Credential; live: Live | undefined }) {
 
   const [expanded, setExpanded] = createSignal(false);
   const warm = () => store.s!.warm?.[spec()];
-  const signedOut = () => c().refreshTokenExpiresAt != null && c().refreshTokenExpiresAt! <= now();
+  const signedOut = () => c().needsSignIn || (c().refreshTokenExpiresAt != null && c().refreshTokenExpiresAt! <= now());
   const tokenLeft = () => (c().expiresAt == null ? null : c().expiresAt! - now());
 
   return (

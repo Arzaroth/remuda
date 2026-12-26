@@ -165,6 +165,7 @@ pub fn list_json(store: &Store, lives: &[Live]) -> Result<Value> {
                 "expiresAt": p.expires_at(&e.creds),
                 "refreshTokenExpiresAt": p.refresh_expires_at(&e.creds),
                 "verified": e.verified,
+                "needsSignIn": ops::needs_sign_in(store, p, &e, now_ms()),
                 "team": p.id() == "claude" && crate::claude::on_team(&e),
                 "seat": seat_shown(p, &e),
                 "region": e.creds.get("region").and_then(Value::as_str),
@@ -173,6 +174,51 @@ pub fn list_json(store: &Store, lives: &[Live]) -> Result<Value> {
     }
     let live: Vec<Value> = lives.iter().map(state_json).collect();
     Ok(json!({"store": store.root(), "credentials": rows, "live": live}))
+}
+
+pub fn sign_in_command(p: &dyn Provider, name: &str) -> String {
+    if p.id() == DEFAULT_PROVIDER {
+        format!("remuda login {name}")
+    } else {
+        format!("remuda login -p {} {name}", p.id())
+    }
+}
+
+pub fn sign_in_warning(store: &Store, p: &dyn Provider, e: &Entry, now: i64) -> Option<String> {
+    let reason = if ops::needs_sign_in(store, p, e, now) {
+        "needs sign-in".to_owned()
+    } else {
+        let left = p.refresh_expires_at(&e.creds)?.saturating_sub(now);
+        if left > 7 * 86_400_000 {
+            return None;
+        }
+        format!("sign-in ends {}", human(left))
+    };
+    Some(format!("{reason}. Run `{}`", sign_in_command(p, &e.name)))
+}
+
+pub fn warn_before_run(store: &Store, p: &dyn Provider, name: Option<&str>) {
+    let entry = if let Some(name) = name {
+        store.get(p.id(), name).ok().flatten()
+    } else {
+        let Ok(entries) = store.list(p.id()) else {
+            return;
+        };
+        if entries.is_empty() {
+            return;
+        }
+        let Ok(Some(live)) = p.live() else { return };
+        entries.into_iter().find(|e| {
+            e.verified
+                && p.refresh_token(&live)
+                    .is_some_and(|token| p.refresh_token(&e.creds) == Some(token))
+        })
+    };
+    if let Some(e) = entry
+        && let Some(warning) = sign_in_warning(store, p, &e, now_ms())
+    {
+        eprintln!("remuda: {} {warning}", e.qualified());
+    }
 }
 
 pub fn list(store: &Store, lives: &[Live], as_json: bool, out: &mut dyn Write) -> Result<()> {
@@ -225,9 +271,12 @@ pub fn list(store: &Store, lives: &[Live], as_json: bool, out: &mut dyn Write) -
             } else {
                 ""
             };
+            let warning = sign_in_warning(store, p, e, now)
+                .map(|w| format!("  {w}"))
+                .unwrap_or_default();
             writeln!(
                 out,
-                "{mark} {:w$}  {:we$}  {:wp$}  token {access}{refresh}{running}",
+                "{mark} {:w$}  {:we$}  {:wp$}  token {access}{refresh}{running}{warning}",
                 shown, e.meta.email, plan
             )?;
         }

@@ -1,3 +1,13 @@
+import { date, DAY } from './format';
+import type { Credential } from './types';
+
+export function warning(c: Pick<Credential, 'refreshTokenExpiresAt' | 'needsSignIn'>, now: number) {
+  const end = c.refreshTokenExpiresAt;
+  if (c.needsSignIn || (end != null && end <= now)) return 'needs sign-in';
+  if (end != null && end - now <= 7 * DAY) return `sign-in ends ${date(end)}`;
+  return null;
+}
+
 // An answer a sign-in asks for beside the key (`provider::Field`): one of
 // `choices`, the first by default, or free text that may be left out.
 export type Field = { name: string; label: string; choices: string[] };

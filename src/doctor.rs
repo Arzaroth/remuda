@@ -13,7 +13,6 @@ use serde_json::Value;
 
 use crate::commands::Live;
 use crate::ops::LiveState;
-use crate::provider::Provider;
 use crate::store::Store;
 use crate::units::{Action, Manager, Unit};
 use crate::{child, gauge, pins, runs};
@@ -535,14 +534,6 @@ fn gauge_errors(usage: &Value) -> Vec<String> {
     errors
 }
 
-fn sign_in_again(p: &dyn Provider, name: &str) -> String {
-    if p.id() == crate::commands::DEFAULT_PROVIDER {
-        format!("`remuda login {name} --force`")
-    } else {
-        format!("`remuda login -p {} {name} --force`", p.id())
-    }
-}
-
 fn logins(c: &Checkup) -> Vital {
     let title = "Stored logins";
     let mut count = 0;
@@ -561,17 +552,19 @@ fn logins(c: &Checkup) -> Vital {
         for e in entries {
             count += 1;
             let spec = format!("{}/{}", p.id(), e.name);
-            if p.refresh_expires_at(&e.creds).is_some_and(|t| t <= c.now) {
-                level = Level::Bad;
-                items.push(format!(
-                    "{spec}: its refresh token has expired; sign it in again: {}",
-                    sign_in_again(p, &e.name)
-                ));
+            if let Some(warning) = crate::commands::sign_in_warning(c.store, p, &e, c.now) {
+                let severity = if crate::ops::needs_sign_in(c.store, p, &e, c.now) {
+                    Level::Bad
+                } else {
+                    Level::Warn
+                };
+                level = level.max(severity);
+                items.push(format!("{spec}: {warning}"));
             } else if !e.verified {
                 level = level.max(Level::Warn);
                 items.push(format!(
-                    "{spec}: unverified, so it is not refreshed; sign it in again: {}",
-                    sign_in_again(p, &e.name)
+                    "{spec}: unverified, so it is not refreshed; sign it in again: `{}`",
+                    crate::commands::sign_in_command(p, &e.name)
                 ));
             }
         }
@@ -1163,8 +1156,8 @@ mod tests {
         assert_eq!(
             logins.items,
             [
-                "claude/gone: its refresh token has expired; sign it in again: `remuda login gone --force`",
-                "claude/work: unverified, so it is not refreshed; sign it in again: `remuda login work --force`",
+                "claude/gone: needs sign-in. Run `remuda login gone`",
+                "claude/work: unverified, so it is not refreshed; sign it in again: `remuda login work`",
             ]
         );
     }

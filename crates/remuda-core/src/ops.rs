@@ -363,8 +363,40 @@ fn answers_for(answered: &str, stored: &str) -> bool {
             .is_some_and(|rest| rest.starts_with("__"))
 }
 
+fn rejection(store: &Store, entry: &Entry) -> std::path::PathBuf {
+    let seat = crate::store::digest(&entry.meta.account_id);
+    store
+        .root()
+        .join(format!(".rejected-{}-{seat}.json", entry.provider))
+}
+
+fn generation(p: &dyn Provider, entry: &Entry) -> Option<String> {
+    let token = p.refresh_token(&entry.creds)?;
+    Some(format!(
+        "{}-{}",
+        entry.meta.captured_at,
+        crate::store::digest(token)
+    ))
+}
+
+pub fn needs_sign_in(store: &Store, p: &dyn Provider, entry: &Entry, now: i64) -> bool {
+    p.refresh_expires_at(&entry.creds)
+        .is_some_and(|at| at <= now)
+        || generation(p, entry).is_some_and(|current| {
+            crate::fsx::read_record::<String>(&rejection(store, entry)).as_ref() == Some(&current)
+        })
+}
+
 pub fn refresh_entry(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Result<()> {
-    if let Some(account) = p.refresh(&mut entry.creds)?
+    let marker = rejection(store, entry);
+    let answered = p.refresh(&mut entry.creds).inspect_err(|error| {
+        if error.is::<crate::oauth::Rejected>()
+            && let Some(current) = generation(p, entry)
+        {
+            crate::fsx::write_record(&marker, &current, "refresh refusal");
+        }
+    })?;
+    if let Some(account) = answered
         && !answers_for(&account, &entry.meta.account_id)
     {
         let kept = store.set_aside(p.id(), &account, &entry.creds)?;
@@ -396,6 +428,7 @@ pub fn refresh_entry(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Resu
             entry.qualified()
         ),
     }
+    let _ = std::fs::remove_file(marker);
     Ok(())
 }
 

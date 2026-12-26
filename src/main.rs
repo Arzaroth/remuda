@@ -995,6 +995,7 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
     } else {
         cmd.args(args);
     }
+    commands::warn_before_run(store, p, name.as_deref());
     let Some(name) = name else {
         drop(lock);
         return exec(&spec, cmd);

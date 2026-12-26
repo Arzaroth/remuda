@@ -1251,7 +1251,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_token_endpoint_says_what_it_answered() {
+    fn a_failing_token_endpoint_reports_only_the_status() {
         let mut server = mockito::Server::new();
         server
             .mock("POST", "/v1/oauth/token")
@@ -1262,7 +1262,7 @@ mod tests {
         oauth.insert("refreshToken".into(), json!("r"));
         let err = refresh(&Api::local(&server.url()), &mut oauth).unwrap_err();
         assert!(err.to_string().contains("503"), "{err}");
-        assert!(err.to_string().contains("upstream down"), "{err}");
+        assert!(!err.to_string().contains("upstream down"), "{err}");
         assert_eq!(oauth["refreshToken"], "r");
     }
 

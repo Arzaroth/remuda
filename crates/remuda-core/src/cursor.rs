@@ -317,11 +317,13 @@ impl Provider for Cursor {
                     "refresh_token": refresh_token,
                 })),
         )?;
-        let access = oauth::text(&answer, "access_token");
-        let access = match access {
-            Some(a) if answer.get("shouldLogout") != Some(&Value::Bool(true)) => a,
-            _ => bail!("Cursor ended this session: sign this credential in again"),
-        };
+        if answer["shouldLogout"] == true {
+            return Err(oauth::Rejected(
+                "Cursor ended this session: sign this credential in again".into(),
+            )
+            .into());
+        }
+        let access = oauth::text(&answer, "access_token").context("missing Cursor access token")?;
         creds["accessToken"] = json!(access);
         if let Some(rotated) = oauth::text(&answer, "refresh_token") {
             creds["refreshToken"] = json!(rotated);
