@@ -14,9 +14,9 @@
 
 **Why** Keeping reviews and merges on GitHub prevents a push mirror from overwriting merged changes. A delayed backup can sync independently of CI and release publication.
 
-**Where** `AGENTS.md`, `.claude/skills/release/SKILL.md`
+**Where** `AGENTS.md`, `.claude/skills/release/SKILL.md`, `brain/architecture/distribution.md`, `scripts/release.sh`
 
-**Tests** `mise-tasks/gate` validates the committed branch. Verify the merged commit on GitHub and compare the refs after Forgejo syncs.
+**Tests** `src/project.rs#the_retired_publisher_refuses_before_running_tools` verifies that the retired publisher refuses to run even with an empty tool directory. `mise-tasks/gate` validates the committed branch. Verify the merged commit on GitHub and compare the refs after Forgejo syncs.
 
 **Evidence** On 2026-12-26 the branch and tag refs matched at cutover and the Forgejo push mirror was retired.
 
