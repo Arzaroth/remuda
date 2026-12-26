@@ -10,6 +10,7 @@ mod gauge;
 mod http;
 mod interfaces;
 mod launchd;
+mod notify;
 mod paths;
 mod pins;
 mod project;
@@ -1497,6 +1498,9 @@ fn main() -> Result<()> {
             if let Some(plan) = &plan {
                 let run = runs::Run::of(fsx::now_ms(), &plan.skipped, report, &result);
                 runs::record(&store, &run);
+                let notices = notify::local(&store, &providers, &plan.usable, run.at);
+                drop(_lock);
+                notices.send();
             }
             result?;
             let skipped = plan.map_or(0, |p| p.skipped.len());
