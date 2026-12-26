@@ -112,6 +112,9 @@ enum Cmd {
     /// Sign in or renew a stored login, updating the CLI if it uses that account.
     Login {
         name: String,
+        /// Renew an existing login on a watched proxy with an opted-in key.
+        #[arg(long, conflicts_with_all = ["force", "no_paste"])]
+        on: Option<String>,
         #[arg(short, long, default_value = commands::DEFAULT_PROVIDER, value_parser = PROVIDERS)]
         provider: String,
         /// Allow a different account to replace an inactive login.
@@ -1330,6 +1333,7 @@ fn main() -> Result<()> {
 
     if let Cmd::Login {
         name,
+        on,
         provider,
         force,
         no_browser,
@@ -1356,6 +1360,9 @@ fn main() -> Result<()> {
             paste: pastes(*paste, *no_paste, &set),
             expect: None,
         };
+        if let Some(machine) = on {
+            return watch::login::cli(&store, machine, provider, name, prompt, out);
+        }
         return commands::login(&store, p, name, *force, prompt, out);
     }
     if let Cmd::Export {

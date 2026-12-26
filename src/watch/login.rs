@@ -1,0 +1,176 @@
+use std::io::{Read, Write};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+use reqwest::{Url, blocking::Client, redirect::Policy};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{Machine, load, save};
+use crate::{Store, browser, commands, fsx, store};
+
+fn machine(store: &Store, name: &str) -> Result<Machine> {
+    load(store)?.remove(name).context("unknown watched machine")
+}
+
+fn binding(machine: &Machine, id: &str) -> String {
+    inferfolio::credentials::digest(
+        json!([machine.origin, id, machine.key])
+            .to_string()
+            .as_bytes(),
+    )
+}
+
+fn send(machine: &Machine, request: Value, wait: u64) -> Result<Value> {
+    let response = Client::builder()
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(wait))
+        .build()?
+        .post(format!("{}/remuda/v1/login", machine.origin))
+        .bearer_auth(&machine.key)
+        .json(&request)
+        .send()
+        .map_err(|_| anyhow::anyhow!("could not reach the proxy or verify its certificate"))?;
+    match response.status().as_u16() {
+        200 => {}
+        401 => bail!("the proxy key was refused"),
+        403 => bail!("check Remote sign-in on this proxy key and its access to the existing login"),
+        404 => bail!("the proxy does not support remote sign-in"),
+        409 => bail!(
+            "sign-in could not be saved. Check the account, permissions and active sessions on the server"
+        ),
+        status => bail!("remote sign-in failed (HTTP {status})"),
+    }
+    let mut body = Vec::new();
+    response.take(32769).read_to_end(&mut body)?;
+    ensure!(body.len() <= 32768, "oversized sign-in reply");
+    serde_json::from_slice(&body).map_err(|_| anyhow::anyhow!("invalid sign-in reply"))
+}
+
+fn provider_link(provider: &str, input: &str) -> Result<Url> {
+    let url = Url::parse(input)?;
+    let host = url.host_str().unwrap_or_default();
+    let allowed = match provider {
+        "claude" => host == "claude.com" && url.path() == "/cai/oauth/authorize",
+        "codex" => host == "auth.openai.com" && url.path() == "/codex/device",
+        "grok" => matches!(host, "accounts.x.ai" | "auth.x.ai"),
+        "kimi" => matches!(host, "www.kimi.com" | "auth.kimi.com" | "kimi.com"),
+        "cursor" => host == "cursor.com" && url.path() == "/loginDeepControl",
+        "antigravity" => host == "accounts.google.com",
+        _ => false,
+    };
+    ensure!(
+        allowed
+            && url.scheme() == "https"
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none(),
+        "unexpected provider sign-in URL"
+    );
+    Ok(url)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Begun {
+    id: String,
+    url: String,
+    user_code: Option<String>,
+    needs_code: bool,
+}
+
+pub fn begin(store: &Store, on: &str, provider: &str, name: &str) -> Result<Value> {
+    store::validate_name(name)?;
+    let remote = machine(store, on)?;
+    let reply = send(
+        &remote,
+        json!({"action":"begin","provider":provider,"name":name}),
+        40,
+    )?;
+    let login: Begun =
+        serde_json::from_value(reply).map_err(|_| anyhow::anyhow!("invalid sign-in reply"))?;
+    let link = provider_link(provider, &login.url)?;
+    ensure!(
+        login
+            .user_code
+            .as_ref()
+            .is_none_or(|s| s.len() <= 128 && s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')),
+        "invalid device code"
+    );
+    Ok(
+        json!({"url":link.as_str(),"userCode":login.user_code,"needsCode":login.needs_code,"id":login.id,"binding":binding(&remote,&login.id)}),
+    )
+}
+
+pub fn finish(store: &Store, on: &str, id: &str, expected: &str, code: Option<&str>) -> Result<()> {
+    let remote = machine(store, on)?;
+    ensure!(
+        binding(&remote, id) == expected,
+        "the watched machine changed, start again"
+    );
+    let reply = send(&remote, json!({"action":"finish","id":id,"code":code}), 960)?;
+    ensure!(
+        reply["renewed"] == true,
+        "the proxy did not confirm sign-in"
+    );
+    if let Err(error) = refresh(store, on, expected, id) {
+        eprintln!("warning: signed in, but cannot update watch status: {error}");
+    }
+    Ok(())
+}
+
+fn refresh(store: &Store, on: &str, expected: &str, id: &str) -> Result<()> {
+    let _lock = fsx::lock_file(&store.root().join(".watch.lock"))?;
+    let mut machines = load(store)?;
+    if let Some(machine) = machines.get_mut(on)
+        && binding(machine, id) == expected
+    {
+        machine.check(fsx::now_ms());
+        save(store, &machines)?;
+    }
+    Ok(())
+}
+
+pub fn cli(
+    store: &Store,
+    on: &str,
+    provider: &str,
+    name: &str,
+    prompt: commands::Prompt,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let begun = begin(store, on, provider, name)?;
+    let url = begun["url"].as_str().context("missing sign-in URL")?;
+    writeln!(
+        out,
+        "Sign in to {provider}/{name} on {on} with the same account.\n\n{url}\n"
+    )?;
+    if let Some(code) = begun["userCode"].as_str() {
+        writeln!(out, "Enter {code} on the provider page.")?;
+    }
+    let profile = browser::profile_dir(&store.root().join(".watched").join(on), provider, name);
+    if prompt.opens_in.is_some() && !(prompt.open)(url, &profile) {
+        writeln!(out, "Open the link in your browser.")?;
+    }
+    let code = if begun["needsCode"] == true {
+        write!(out, "Paste the authorization code: ")?;
+        out.flush()?;
+        let line = prompt.lines.recv().context("no authorization code")?;
+        ensure!(!line.trim().is_empty(), "no authorization code");
+        Some(line)
+    } else {
+        writeln!(out, "Waiting for the provider...")?;
+        None
+    };
+    finish(
+        store,
+        on,
+        begun["id"].as_str().context("missing sign-in ID")?,
+        begun["binding"]
+            .as_str()
+            .context("missing sign-in binding")?,
+        code.as_deref().map(str::trim),
+    )?;
+    writeln!(out, "Signed in to {provider}/{name} on {on}.")?;
+    Ok(())
+}

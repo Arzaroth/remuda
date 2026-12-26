@@ -1,3 +1,5 @@
+pub mod login;
+
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -228,9 +230,12 @@ impl Machine {
             {
                 continue;
             }
+            let Some((provider, label)) = login.split_once('/') else {
+                continue;
+            };
             if !show(
                 &format!("Remuda · {name} · {login} {}", stage.reason()),
-                &format!("Check {name} with remuda watch"),
+                &format!("Run remuda login --on {name} -p {provider} -- {label}"),
             ) {
                 break;
             }
