@@ -595,6 +595,48 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_https_setup_recovers_lan_only_for_the_same_origin() {
+        let origin = "https://desk.example:9393";
+        for (retry, clear, expected) in [
+            (None, false, true),
+            (Some(origin), false, true),
+            (Some("https://other.example"), false, false),
+            (Some(origin), true, false),
+        ] {
+            let (_tmp, file) = file();
+            let key = file.add_key("desktop", None).unwrap();
+            file.edit(|s| {
+                s.lan = true;
+                s.keys[0].relogin = true;
+                Ok(())
+            })
+            .unwrap();
+            let blocked = file
+                .path
+                .with_file_name(format!(".proxy.local.json.remuda-{}", std::process::id()));
+            std::fs::create_dir(&blocked).unwrap();
+            assert!(file.self_signed(Some(origin), false).is_err());
+            let stopped = file.read().unwrap();
+            assert!(!stopped.lan);
+            assert!(stopped.https.is_none());
+            assert_eq!(file.pending_lan(&stopped).unwrap().as_deref(), Some(origin));
+            std::fs::remove_dir(blocked).unwrap();
+            if clear {
+                file.disable_https().unwrap();
+            }
+            file.self_signed(retry, false).unwrap();
+            let saved = file.read().unwrap();
+            assert_eq!(saved.lan, expected);
+            assert_eq!(saved.public_url.as_deref(), retry.or(Some(origin)));
+            assert!(saved.https.is_some());
+            assert!(saved.matching(&key.key).unwrap().relogin);
+            let primary = read_json(&file.path).unwrap().unwrap();
+            assert!(primary.get("pendingHttpsLan").is_none());
+            assert_eq!(primary["lan"], false);
+        }
+    }
+
+    #[test]
     fn older_proxy_edits_keep_tls_without_restoring_revoked_or_rotated_keys() {
         use std::os::unix::fs::PermissionsExt;
         let (_tmp, file) = file();

@@ -14,7 +14,7 @@
 
 **Where** `src/proxy/settings.rs#persist` `src/proxy/settings.rs#self_signed` `src/serve.rs#certificate_state` `web/src/components/Pairing.tsx#Certificate` `web/src/types.ts`
 
-**Tests** `src/proxy/settings.rs#older_proxy_edits_keep_tls_without_restoring_revoked_or_rotated_keys`
+**Tests** `src/proxy/settings.rs#interrupted_https_setup_recovers_lan_only_for_the_same_origin` `src/serve.rs#proxy_pairing_checks_the_leaf_before_saving_and_after_rotation` `src/proxy/settings.rs#older_proxy_edits_keep_tls_without_restoring_revoked_or_rotated_keys`
 
 **Evidence** Blocking the companion file write in a synthetic store reproduced a successful retry stuck on loopback. DEC-20261226-f6c8f7 describes backward compatibility.
 

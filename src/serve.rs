@@ -4189,8 +4189,18 @@ mod tests {
         assert_eq!(remove(&old).0, 400);
         assert_eq!(remove(&watched()[0]["registration"]).0, 200);
         assert!(watched().as_array().unwrap().is_empty());
-        assert_eq!(change("off", &second["registration"], false).0, 200);
-        assert!(!proxy.proxy_file().read().unwrap().lan);
+        let (status, cleared) = change("off", &second["registration"], false);
+        assert_eq!(status, 200);
+        assert!(
+            cleared["message"]
+                .as_str()
+                .unwrap()
+                .contains("External forwarding")
+        );
+        let settings = proxy.proxy_file().read().unwrap();
+        assert!(!settings.lan);
+        assert!(settings.enabled);
+        assert!(settings.matching(&key.key).is_some());
         assert!(cert()["fingerprint"].is_null());
     }
 
