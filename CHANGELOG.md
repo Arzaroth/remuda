@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-26
+
 ### Added
 
 - Renew an existing login on a watched server with `remuda login --on` or
