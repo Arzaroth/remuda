@@ -57,28 +57,40 @@ impl Drop for Slot {
     }
 }
 
+pub trait Connection: Read + Write {
+    fn socket(&self) -> &TcpStream;
+}
+
+impl Connection for TcpStream {
+    fn socket(&self) -> &TcpStream {
+        self
+    }
+}
+
 /// How long an answered connection is drained, all reads together.
 pub const LINGER: Duration = Duration::from_millis(300);
 
 /// Answers without reading the rest of the request. Closing with that still
 /// unread resets the connection and the client never sees the answer, so
 /// whatever arrives in the next moment is read and dropped.
-pub fn close_with(mut stream: TcpStream, response: &Response, linger: Duration) {
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+pub fn close_with(mut stream: impl Connection, response: &Response, linger: Duration) {
+    let _ = stream
+        .socket()
+        .set_write_timeout(Some(Duration::from_secs(1)));
     let _ = write_response(&mut stream, response);
-    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.socket().shutdown(std::net::Shutdown::Write);
     let until = Instant::now() + linger;
     let mut sink = [0u8; 4096];
     let mut drained = 0;
     if linger.is_zero() {
-        let _ = stream.set_nonblocking(true);
+        let _ = stream.socket().set_nonblocking(true);
     }
     while drained < MAX_DRAIN {
         if !linger.is_zero() {
             let Some(left) = until.checked_duration_since(Instant::now()) else {
                 break;
             };
-            if stream.set_read_timeout(Some(left)).is_err() {
+            if stream.socket().set_read_timeout(Some(left)).is_err() {
                 break;
             }
         }
@@ -106,7 +118,7 @@ impl Head {
     }
 }
 
-pub fn read_head(stream: &mut TcpStream, deadline: Instant) -> Option<Head> {
+pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     let end = loop {
@@ -117,7 +129,7 @@ pub fn read_head(stream: &mut TcpStream, deadline: Instant) -> Option<Head> {
             return None;
         }
         let left = deadline.checked_duration_since(Instant::now())?;
-        stream.set_read_timeout(Some(left)).ok()?;
+        stream.socket().set_read_timeout(Some(left)).ok()?;
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => return None,
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
@@ -174,7 +186,7 @@ pub fn write_head(
     )
 }
 
-fn write_response(stream: &mut TcpStream, r: &Response) -> std::io::Result<()> {
+fn write_response(stream: &mut impl Write, r: &Response) -> std::io::Result<()> {
     write_head(
         stream,
         r.status,

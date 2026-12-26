@@ -1,5 +1,5 @@
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::Backend;
 use super::forward;
 use crate::http::Response;
-use crate::http::{Head, LINGER, Slot, close_with, read_head, write_head};
+use crate::http::{Connection, Head, LINGER, Slot, close_with, read_head, write_head};
 use crate::provider::Format;
 
 /// Requests carry whole conversations, attachments included.
@@ -127,12 +127,12 @@ pub fn error_body(format: Option<Format>, status: u16, message: &str) -> Value {
 }
 
 /// On the accepting thread, drains only what has already arrived.
-fn refuse(stream: TcpStream, status: u16, format: Option<Format>, message: &str) {
+fn refuse(stream: impl Connection, status: u16, format: Option<Format>, message: &str) {
     linger_refuse(stream, status, format, message, LINGER);
 }
 
 fn linger_refuse(
-    stream: TcpStream,
+    stream: impl Connection,
     status: u16,
     format: Option<Format>,
     message: &str,
@@ -156,7 +156,7 @@ pub(super) fn presented(head: &Head) -> Option<&str> {
         .map(str::trim)
 }
 
-fn answer(backend: &impl Backend, mut stream: TcpStream) {
+fn answer(backend: &impl Backend, mut stream: impl Connection) {
     let started = Instant::now();
     let at = crate::now_ms();
     let Some(head) = read_head(&mut stream, Instant::now() + HEAD_WITHIN) else {
@@ -169,7 +169,11 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
         refuse(stream, 401, format, backend.authentication_hint());
         return;
     };
-    if stream.set_write_timeout(Some(WRITE_STALL)).is_err() {
+    if stream
+        .socket()
+        .set_write_timeout(Some(WRITE_STALL))
+        .is_err()
+    {
         return;
     }
     match (head.method.as_str(), head.path.as_str(), format) {
@@ -187,7 +191,7 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
             {
                 return;
             }
-            let body = match read_body(&stream, &head) {
+            let body = match read_body(&mut stream, &head) {
                 Ok(body) => body,
                 Err((status, message)) => return refuse(stream, status, Some(format), message),
             };
@@ -225,25 +229,26 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
 }
 
 /// Reads with a deadline for each read and one for them all.
-struct Timed<'a> {
-    stream: &'a TcpStream,
+struct Timed<'a, C> {
+    stream: &'a mut C,
     until: Instant,
 }
 
-impl Read for Timed<'_> {
+impl<C: Connection> Read for Timed<'_, C> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let left = self
             .until
             .checked_duration_since(Instant::now())
             .filter(|d| !d.is_zero())
             .ok_or(ErrorKind::TimedOut)?;
-        self.stream.set_read_timeout(Some(left.min(BODY_STALL)))?;
-        let mut stream = self.stream;
-        stream.read(buf)
+        self.stream
+            .socket()
+            .set_read_timeout(Some(left.min(BODY_STALL)))?;
+        self.stream.read(buf)
     }
 }
 
-fn read_body(stream: &TcpStream, head: &Head) -> Result<Vec<u8>, (u16, &'static str)> {
+fn read_body(stream: &mut impl Connection, head: &Head) -> Result<Vec<u8>, (u16, &'static str)> {
     let timed = Timed {
         stream,
         until: Instant::now() + BODY_WITHIN,
