@@ -730,9 +730,15 @@ pub fn auto(
         )?;
         return Ok(());
     }
-    let usage = crate::gauge::read(snapshot);
+    let mut usage = crate::gauge::read(snapshot);
     let switches = remuda_core::switches::switches(store);
     let now = jiff::Zoned::now();
+    let at = now.timestamp().as_millisecond();
+    let plans = if usage.is_some() && config.auto.values().any(|auto| auto.balance) {
+        crate::planned::read(store, at)
+    } else {
+        Ok(Vec::new())
+    };
     let mut first = true;
     for (id, auto) in &config.auto {
         let Some(live) = lives.iter().find(|l| l.provider.id() == id) else {
@@ -742,15 +748,22 @@ pub fn auto(
             writeln!(out)?;
         }
         first = false;
+        let switched_at = switches.get(id).copied();
+        if let (Ok(plans), Some(usage)) = (&plans, &mut usage) {
+            crate::planned::forecast(plans, usage, at, id, Some(&live.state), switched_at);
+        }
         let in_use = |name: &str| session::in_use(store, id, name);
         let cx = crate::auto::Context {
             schedules: &config.schedules,
             usage: usage.as_ref(),
-            switched_at: switches.get(id).copied(),
+            switched_at,
             now: &now,
             in_use: &in_use,
         };
-        let decision = crate::auto::assess(auto, live.provider, &live.state, &cx);
+        let decision = match &plans {
+            Err(error) if auto.balance => crate::auto::Decision::hold(format!("{error:#}")),
+            _ => crate::auto::assess(auto, live.provider, &live.state, &cx),
+        };
         crate::auto::describe(
             live.provider.name(),
             auto,

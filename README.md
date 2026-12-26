@@ -125,12 +125,12 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 
 | Command | Does |
 | --- | --- |
-| `remuda import <name> [-p <cli>]` | Store the login the CLI is signed into right now |
-| `remuda login <name> [-p <cli>] [--no-browser] [--browser <id>] [--window private\|profile\|normal] [--paste\|--no-paste]` | Sign in through the browser. Reusing the name renews the same account and updates the CLI if active. Only an inactive login can be replaced with a different account using `--force`. Prints the link first; Enter opens it where `[login]` in config.toml says, unless `--no-browser` is given or there is no display (`DISPLAY` or `WAYLAND_DISPLAY`), when you open it yourself. Claude and Codex call back to this machine; `--paste` lets a browser elsewhere finish, with a code to paste (Claude) or a device code (Codex), the default over SSH or, on Linux, with no display, and `--no-paste` asks for the callback anyway |
+| `remuda import <name> [-p <cli>] [--force]` | Store the current CLI login. Use `--force` to replace an existing name |
+| `remuda login <name> [-p <cli>] [--force] [--no-browser] [--browser <id>] [--window private\|profile\|normal] [--paste\|--no-paste]` | Sign in through the browser. Reusing the name renews the same account and updates the CLI if active. Only an inactive login can be replaced with a different account using `--force`. Prints the link first; Enter opens it where `[login]` in config.toml says, unless `--no-browser` is given or there is no display (`DISPLAY` or `WAYLAND_DISPLAY`), when you open it yourself. Claude and Codex call back to this machine; `--paste` lets a browser elsewhere finish, with a code to paste (Claude) or a device code (Codex), the default over SSH or, on Linux, with no display, and `--no-paste` asks for the callback anyway |
 | `remuda use <name>` | Make a stored credential the one its CLI uses |
 | `remuda export [file] [--move <name>] [--without-s3-keys]` | Send this machine's logins and settings to another one, through wyrmyon or magic-wormhole, or sealed into a file under a passphrase |
 | `remuda restore [file] [--force] [--no-sign-in] [--paste\|--no-paste]` | Set this machine up from what `export` sent, then sign in again the logins that cannot be copied |
-| `remuda signout <cli>` | Sign the CLI out, keeping its login in the store, so remuda can refresh and sign in again every login |
+| `remuda signout <cli>` | Sign the CLI out and keep its login in the store |
 | `remuda run <name> [-- args]` | Start Claude Code, Codex or Grok on a stored login for this session only, without switching; `remuda claude <name>` is the same |
 | `remuda route <cli> [path] [--repository host/owner/repo] [--login name]` | Explain a project decision without launching or refreshing |
 | `remuda shims [--remove]` | Create or remove private Claude, Codex and Grok links and print their directory |
@@ -138,11 +138,13 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda shell-init <shell>` | Print functions that start `claude`, `codex` and `grok` on the login pinned where they run |
 | `remuda env <name>` | Print the `export` line that selects a stored API key in a shell |
 | `remuda` | Show every stored login, the one each CLI uses (`●`), and when its credential file was last written |
-| `remuda ls [--json]` | List stored credentials, marking the active ones |
+| `remuda ls [--json]` | List stored credentials and mark active ones. Text warns up to seven days before sign-in expires. In JSON, check `refreshTokenExpiresAt` (Unix milliseconds, or `null` if unknown) for advance notice. `needsSignIn` becomes true on expiry or a recorded refresh refusal |
 | `remuda refresh [name] [--force] [--within MIN]` | Refresh the inactive credentials expiring within `MIN` minutes (default 60), and active logins after `[refresh] active_after` minutes of expiry or repeated Codex usage rejection (default 15) |
 | `remuda label <name> [text]` | Set the label shown beside a credential, or clear it |
 | `remuda rename <name> <new>` | Rename a stored credential |
 | `remuda rm <name>` | Delete a stored credential |
+| `remuda reset plan PROVIDER --at TIME [--login NAME] [--window weekly/session/MINUTES]` | Forecast an announced reset |
+| `remuda reset list` and `remuda reset cancel ID` | Show or cancel plans |
 | `remuda auto` | Say which login auto mode would put each CLI on now, and why |
 | `remuda log [name] [-n N] [--json]` | Show what remuda did: switches and who made them, refreshes, auto mode, keep-warm, the proxy |
 | `remuda doctor [--json]` | Check what remuda relies on (the service, the refresh timer, TokenGauge, the logins, the CLIs' versions) and say how to fix what is wrong |
@@ -311,8 +313,23 @@ to add to `~/.claude/settings.json`. `remuda doctor` says whether they are in.
 
 `remuda serve` listens on `127.0.0.1:7429` and opens a page listing each CLI's
 credentials, with use, refresh, label, rename and remove, an import button for
-a live login nobody stored yet, and sign-in for a new account. It also shows how
-long each credential's tokens have left, what `remuda doctor` finds (the
+a live login nobody stored yet, and sign-in for a new account.
+
+Choose **Sign in** to renew the same account. End any `remuda run` session
+using that login first. For an active API key, **Sign in** is disabled.
+Update the key in the CLI or its environment, then import it. For example,
+after changing `Z_AI_API_KEY` in your shell, run `remuda import -p glm work --force`
+to replace the stored GLM key named `work`.
+
+If `remuda serve` reads the key from its environment, update the variable
+where you launch the service and restart it. Changing your shell and
+importing the key leaves the running page and unrestricted proxy using
+the old key. Check that the page shows `glm/work` as active before
+revoking the old key.
+
+**Refresh tokens** on Status renews tokens that are due for refresh.
+The page also shows how long each credential's tokens have left,
+what `remuda doctor` finds (the
 service, the refresh timer and its last run, the logins that need signing in
 again), and, when
 [TokenGauge](https://github.com/Arzaroth/TokenGauge) is installed, each login's
@@ -324,6 +341,18 @@ hours, each reset filling its login back up, with each login's own burn
 and when it runs dry beside it. A Versions view sets the installed remuda and
 TokenGauge beside their latest releases and updates either. It keeps itself current: a change made from the CLI, by the
 refresh timer or by a TokenGauge fetch shows within a couple of seconds.
+
+When a provider announces an early refill, choose **Plan a reset** in Quota
+or run `remuda reset plan codex --at "2026-12-26 16:00 PST"`. The page uses
+your browser's time zone. The CLI accepts an explicit offset, UTC, PST or PDT.
+Add `--login work --window weekly` to limit the forecast to one login's weekly
+windows. By default it covers all logins and windows of that provider.
+Use `remuda reset list` to find the ID for `remuda reset cancel ID`.
+
+Quota projects each scheduled refill. Balanced auto mode and compatible
+TokenGauge versions adjust pacing immediately. A plan spends no grant and
+adds no available quota. If the refill is late, the plan awaits confirmation
+for up to an hour. Each login's actual limits still apply.
 
 Its Usage tab shows what was spent, per CLI, model and login, priced by
 TokenGauge (0.52 or later, which remuda runs for it), and what the API proxy
@@ -614,8 +643,9 @@ one there, adding it when opencode does not hold it yet, and touches no other
 provider's login. opencode 1, and opencode 2 before it has imported
 `auth.json`, keep it in `auth.json` in opencode's data directory, and a switch
 rewrites the `opencode-go` entry there and nothing else.
-GLM reads `Z_AI_API_KEY` and nothing else, and a program cannot change a
-running shell's environment, so `use` says to run
+For GLM, remuda reads the first nonempty value of `Z_AI_API_KEY` and
+`ZAI_API_TOKEN`.
+A program cannot change a running shell's environment, so `use` says to run
 `eval "$(remuda env glm/<name>)"` instead. The same goes for opencode when
 `OPENCODE_API_KEY` or `OPENCODE_GO_API_KEY` is set, since it wins over the
 stored key.
@@ -636,7 +666,8 @@ with the provider before trusting it; Codex keeps both in `auth.json`. remuda
 refuses to switch away from a login that is not stored (`--discard` overrides),
 and normally leaves an active credential to its CLI until the access token
 has been expired for 15 minutes. `remuda refresh` and its timer then renew
-it in place.
+it in place. An unrestricted proxy request can renew an expired access
+token immediately, even during those 15 minutes.
 
 If TokenGauge reports repeated live usage 401s for the same Codex access
 token over that grace period, Remuda can renew a verified active login
@@ -675,6 +706,8 @@ copilot/<name>.json       {"key": ...}, a GitHub token
                           credsDigest, and Claude's oauthAccount block
 .dirs.json                where the last interactive command found each
                           CLI's login, for the refresh timer
+.rejected-<cli>-<digest>.json  capture time and digest of a refused refresh token
+.codex-install-<digest>   pending Codex credential installation
 .runs/<cli>/<name>/       a `remuda run` session's directory, until its
                           tokens are back in the store
 .routing/rules.json       local project policies, account groups and aliases
@@ -688,6 +721,8 @@ copilot/<name>.json       {"key": ...}, a GitHub token
 .log.jsonl                what remuda did, one event per line, for
                           `remuda log` and the page's Log; it moves to
                           .log.1.jsonl at 1 MiB, .log.lock guards both
+.planned-resets.json      announced quota resets for forecasts and balanced
+                          auto mode, also read by compatible TokenGauge versions
 .usage-resets.json        confirmed Claude resets for Value, kept across
                           log rotations for the 400-day export plus a week
 ```

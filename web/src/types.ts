@@ -33,6 +33,7 @@ export type Window = {
   minutes?: number | null;
   usedPercent: number;
   resetsAt: string | null;
+  plannedResets?: number[];
   trail?: [number, number][] | null;
   past?: { openedAt: number; samples: [number, number][] }[];
   extra?: boolean;
@@ -179,7 +180,11 @@ export type LogEvent = {
   message: string;
 };
 
+export type ResetPlan = { id: string; provider: string; login: string | null; minutes: number | null; at: number; created: number };
+
 export type State = {
+  plannedResets?: ResetPlan[];
+  planError?: string;
   store: string;
   providers: Provider[];
   credentials: Credential[];

@@ -12,6 +12,7 @@ mod interfaces;
 mod launchd;
 mod paths;
 mod pins;
+mod planned;
 mod project;
 mod proxy;
 mod recovery;
@@ -215,6 +216,9 @@ enum Cmd {
     /// Delete a stored credential. NAME or PROVIDER/NAME.
     #[command(alias = "rm")]
     Remove { name: String },
+    /// Plan announced quota resets without spending grants.
+    #[command(subcommand)]
+    Reset(planned::Reset),
     /// Say which login auto mode puts each CLI on now, and why, without switching.
     Auto,
     /// Create private Claude, Codex and Grok shims and print the directory to prepend to PATH.
@@ -362,6 +366,7 @@ impl Cmd {
             Cmd::Env { .. } => Some("printing a key"),
             Cmd::Rename { .. } => Some("renaming"),
             Cmd::Remove { .. } => Some("removing"),
+            Cmd::Reset(_) => Some("planning resets"),
             Cmd::Auto => Some("checking auto mode"),
             Cmd::Doctor { .. } => Some("checking"),
             Cmd::Log { .. } => Some("reading the log"),
@@ -1505,6 +1510,13 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Reset(action) => planned::run(
+            action,
+            &store,
+            &providers,
+            &paths::tokengauge_snapshot(),
+            out,
+        ),
         Cmd::Auto => {
             let lives = commands::sync_all(&store, &providers)?;
             commands::auto(

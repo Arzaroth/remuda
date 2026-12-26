@@ -83,7 +83,21 @@ each switch, each failed switch (once per error), and each change of decision
    it counts as empty.
 4. **The score**, with `balance` only, within a tier: the headroom left in the login's longest
    window, up to its ceiling, divided by the hours until it resets (at least
-   one). A login close to
+   one). A [planned reset](web-page.md#planned-resets) can shorten that
+   time for the matching login and duration. If the provider gives no
+   deadline, the normal window length still bounds the score. A named
+   plan follows an unnamed reading only for the confirmed active login
+   when it has no named reading. Both the CLI and the daemon check the
+   provider sample time, when available, as well as the snapshot time.
+   A sample from before the last switch cannot carry the new login's plan.
+   See the [score regression test](../../src/serve.rs).
+   If plans cannot be read, balanced auto
+   mode holds and balanced routing reports the error. The [CLI preview](../../src/commands.rs)
+   still shows ordinary priority decisions and keep-warm status alongside
+   each hold. See the [mixed-provider test](../../tests/cli.rs).
+   A plan leaves tiers, reserved
+   logins, ceilings and the rules for switching running sessions intact.
+   A login close to
    its weekly reset with headroom left beats one whose week has just started.
 5. **Against the active login.**
    - Already on the best pick: stay.
@@ -108,6 +122,8 @@ remuda cannot tell a session in the middle of a request, so a switch does not
 wait for one. Claude Code takes up the new login on its next request.
 
 ## Sources
+
+- [src/planned.rs](../../src/planned.rs) `forecast` and `only_observed_openings_confirm_a_planned_reset`
 
 - [src/auto.rs](../../src/auto.rs)
 - [src/serve.rs](../../src/serve.rs) `watch`, `App::auto_round`
