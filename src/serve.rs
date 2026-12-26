@@ -1602,7 +1602,11 @@ impl proxy::Backend for App {
             } else {
                 "ok"
             };
-            logins.push(json!({"provider": p.id(), "name": entry.name, "state": state, "refreshTokenExpiresAt": deadline}));
+            logins.push(json!({
+                "provider": p.id(), "name": entry.name, "state": state,
+                "refreshTokenExpiresAt": deadline,
+                "canRelogin": key.relogin && p.signs_out() && entry.has_verified_identity(),
+            }));
         }
         Ok(json!({"logins": logins}))
     }
@@ -2054,12 +2058,12 @@ mod tests {
         let reply = get(&limited.key);
         assert_eq!(reply.status(), 200);
         assert_eq!(reply.headers()["cache-control"], "no-store");
-        let permitted = json!({"logins":[{"provider":"claude","name":"team","state":"needsSignIn","refreshTokenExpiresAt":now-1}]});
+        let permitted = json!({"logins":[{"provider":"claude","name":"team","state":"needsSignIn","refreshTokenExpiresAt":now-1,"canRelogin":false}]});
         assert_eq!(reply.json::<Value>().unwrap(), permitted);
         let all = get(&full.key).json::<Value>().unwrap();
         let rows = all["logins"].as_array().unwrap();
         assert_eq!(rows.len(), 4);
-        assert!(rows.iter().all(|r| r.as_object().unwrap().len() == 4));
+        assert!(rows.iter().all(|r| r.as_object().unwrap().len() == 5));
         assert!(
             rows.iter()
                 .any(|r| r["name"] == "personal" && r["state"] == "expiring")

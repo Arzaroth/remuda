@@ -91,7 +91,8 @@ function Machine(props: { machine: Watched; disabled: boolean; start: (target: T
             <div>
               <code>{login.provider}/{login.name}</code> · {labels[login.state]}
               <Show when={login.refreshTokenExpiresAt}>{(end) => ` · ${date(end())}`}</Show>
-              <Show when={login.state !== 'unverified' && ['claude', 'codex', 'grok', 'kimi', 'cursor', 'antigravity'].includes(login.provider)}>
+              <Show when={!login.canRelogin && login.state !== 'ok'}> · Sign in on {machine().name}</Show>
+              <Show when={login.canRelogin}>
                 {' '}
                 <button
                   class="linkish"

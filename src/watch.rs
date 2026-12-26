@@ -44,6 +44,24 @@ struct Login {
     name: String,
     state: State,
     refresh_token_expires_at: Option<i64>,
+    #[serde(default)]
+    can_relogin: bool,
+}
+
+impl Login {
+    fn stage(&self, now: i64) -> Option<Stage> {
+        let required = matches!(self.state, State::NeedsSignIn | State::Unverified);
+        Stage::for_login(required, self.refresh_token_expires_at, now)
+    }
+
+    fn action(&self, machine: &str) -> String {
+        let (provider, name) = (&self.provider, &self.name);
+        if self.can_relogin {
+            format!("Run remuda login --on {machine} -p {provider} -- {name}")
+        } else {
+            format!("On {machine}, run remuda login -p {provider} -- {name}")
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -192,6 +210,14 @@ impl Machine {
     fn check(&mut self, now: i64) {
         match fetch(&self.origin, &self.key) {
             Ok(logins) => {
+                let due: BTreeMap<_, _> = logins
+                    .iter()
+                    .filter_map(|row| {
+                        Some((format!("{}/{}", row.provider, row.name), row.stage(now)?))
+                    })
+                    .collect();
+                self.delivered
+                    .retain(|login, last| due.get(login) == Some(last));
                 self.updated = now;
                 self.logins = logins;
                 self.problem = None;
@@ -214,28 +240,17 @@ impl Machine {
             }
             return;
         }
-        let mut due = BTreeMap::new();
         for row in &self.logins {
-            let required = matches!(row.state, State::NeedsSignIn | State::Unverified);
-            if let Some(stage) = Stage::for_login(required, row.refresh_token_expires_at, now) {
-                due.insert(format!("{}/{}", row.provider, row.name), stage);
-            }
-        }
-        self.delivered.retain(|login, _| due.contains_key(login));
-        for (login, stage) in due {
-            if self
-                .delivered
-                .get(&login)
-                .is_some_and(|last| *last >= stage)
-            {
-                continue;
-            }
-            let Some((provider, label)) = login.split_once('/') else {
+            let Some(stage) = row.stage(now) else {
                 continue;
             };
+            let login = format!("{}/{}", row.provider, row.name);
+            if self.delivered.get(&login) == Some(&stage) {
+                continue;
+            }
             if !show(
                 &format!("Remuda · {name} · {login} {}", stage.reason()),
-                &format!("Run remuda login --on {name} -p {provider} -- {label}"),
+                &row.action(name),
             ) {
                 break;
             }
@@ -388,6 +403,7 @@ mod tests {
                 provider: "claude".into(),
                 name: "work".into(),
                 state: State::Expiring,
+                can_relogin: false,
                 refresh_token_expires_at: Some(now + 4 * DAY),
             }],
             problem: None,

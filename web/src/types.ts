@@ -190,6 +190,7 @@ export type Watched = {
     provider: string;
     name: string;
     state: 'ok' | 'expiring' | 'unverified' | 'needsSignIn';
+    canRelogin: boolean;
     refreshTokenExpiresAt: number | null;
   }[];
 };
