@@ -4722,6 +4722,89 @@ mod tests {
     }
 
     #[test]
+    fn watched_sign_in_from_status_renews_only_the_server_and_updates_the_desktop() {
+        let mut provider = mockito::Server::new();
+        let token = provider
+            .mock("POST", "/v1/oauth/token")
+            .with_body(
+                json!({"access_token":"a-remote","refresh_token":"r-remote","expires_in":28800})
+                    .to_string(),
+            )
+            .expect(1)
+            .create();
+        let profile = provider
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("company"))
+            .expect(1)
+            .create();
+        let server = env(&provider.url());
+        server.stored("team", "company", HOUR);
+        server.sign_in(
+            server.store.get("claude", "team").unwrap().unwrap().creds,
+            account("company"),
+        );
+        let proxy = Arc::new(app(&server, &provider.url()));
+        let settings = proxy.proxy_file();
+        let key = settings.add_key("desktop", None).unwrap();
+        settings
+            .edit(|s| {
+                s.enabled = true;
+                s.port = 0;
+                s.keys[0].relogin = true;
+                Ok(())
+            })
+            .unwrap();
+        proxy.start();
+        let desktop = env(&OFFLINE);
+        let page = app(&desktop, &OFFLINE);
+        let watch = desktop.store.root().join(".watch.json");
+        fsx::write_json(
+            &watch,
+            &json!({"box":{
+                "origin":format!("http://{}",proxy.proxy.status().0.unwrap()),
+                "key":key.key,"updated":1,"logins":[],"delivered":{},"offline":false
+            }}),
+        )
+        .unwrap();
+        let (status, pending) = call(
+            &page,
+            "POST",
+            "/api/watch/login",
+            json!({"machine":"box","provider":"claude","name":"team"}),
+        );
+        assert_eq!(status, 200, "{pending}");
+        assert!(!pending.to_string().contains(&key.key));
+        let url = reqwest::Url::parse(pending["url"].as_str().unwrap()).unwrap();
+        let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1;
+        let (status, result) = call(
+            &page,
+            "POST",
+            "/api/watch/login/finish",
+            json!({"machine":"box","id":pending["id"],"binding":pending["binding"],"code":format!("c#{state}")}),
+        );
+        assert_eq!(status, 200, "{result}");
+        assert_eq!(result, json!({"renewed":true}));
+        assert_eq!(
+            server.stored_refresh_token("team").as_deref(),
+            Some("r-remote")
+        );
+        assert_eq!(server.live_refresh_token().as_deref(), Some("r-remote"));
+        assert!(desktop.store.get("claude", "team").unwrap().is_none());
+        assert!(desktop.live_refresh_token().is_none());
+        let state = call(&page, "GET", "/api/state", Value::Null).1;
+        let row = &state["watched"][0]["logins"][0];
+        assert_eq!(row["name"], "team");
+        assert_eq!(row["state"], "ok");
+        assert!(!state.to_string().contains(&key.key));
+        let saved = std::fs::read_to_string(watch).unwrap();
+        for secret in ["r-remote", "a-remote", "@example.com"] {
+            assert!(!saved.contains(secret));
+        }
+        token.assert();
+        profile.assert();
+    }
+
+    #[test]
     fn proxy_relogin_requires_the_same_key_and_account() {
         let mut server = mockito::Server::new();
         let token = server
