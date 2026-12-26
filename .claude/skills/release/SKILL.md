@@ -77,8 +77,8 @@ Check formatting, clippy with warnings denied, locked tests and
 `cargo run -q --locked -- --version`. Run `BASE_REF=origin/master mise run gate`.
 
 Use babysit-pr to push the release branch to origin and open a ready PR
-on the GitHub mirror. Wait for CI, hosted OCR and required approvals.
-Integrate under AGENTS.md and verify the resulting master on both hosts.
+on GitHub. Wait for CI, hosted OCR and required approvals.
+Integrate under AGENTS.md and verify the merged commit on GitHub.
 Check the integrated version and changelog before tagging that exact SHA.
 Create an annotated `vx.y.z` tag there and push only that tag to origin.
 

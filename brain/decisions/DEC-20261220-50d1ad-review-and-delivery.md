@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Supersedes** DEC-0103 DEC-20261218-549367
 

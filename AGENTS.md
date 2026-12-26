@@ -31,9 +31,9 @@ The core and proxy libraries must also work outside the CLI workspace defaults.
   The Linux Rust coverage floor is 94% on the way to 98%.
   Use `mise run audit` for full history, dependency and documentation checks.
 - Use the shared `babysit-pr` skill and a topic branch for every change.
-  Open a PR on the GitHub mirror and make it ready for hosted OCR.
+  Open a PR on GitHub and make it ready for hosted OCR.
   Coordinate shared review slots. Never land a draft or push work directly
-  to master. Publish only the verified PR integration to the primary.
+  to master. Merge the verified PR on GitHub. Forgejo pulls a read-only copy.
 - Require the publisher's matching `OCR / review` report on the reviewed
   SHA. Inspect scope, exclusions and findings. Require current CI and
   `OCR / baseline` on the final head. Neither proves model review.
@@ -49,5 +49,4 @@ The core and proxy libraries must also work outside the CLI workspace defaults.
   report both SHAs. A missing verdict never proves exhaustion.
   Only push to origin. Use [release](.claude/skills/release/SKILL.md) for releases.
 
-Preserve layered history by fast-forwarding master on origin after CI and
-review. Check signing, upgrade compatibility and release rehearsal jobs.
+Preserve layered history with a GitHub merge commit after CI and review. Check signing, upgrade compatibility and release rehearsal jobs.
