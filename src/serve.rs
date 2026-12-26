@@ -2464,6 +2464,20 @@ mod tests {
         assert_eq!(here["watched"][0]["name"], "box");
         assert!(!here.to_string().contains("rmd-private"));
         assert!(state(true).get("watched").is_none());
+        for path in ["/api/watch/login", "/api/watch/login/finish"] {
+            let error = app
+                .api(
+                    "POST",
+                    path,
+                    "{}",
+                    &Caller {
+                        remote: true,
+                        who: super::remote::Who::Token,
+                    },
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains("local page"));
+        }
     }
 
     #[test]

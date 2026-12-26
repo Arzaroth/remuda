@@ -174,3 +174,46 @@ pub fn cli(
     writeln!(out, "Signed in to {provider}/{name} on {on}.")?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::testing::{OFFLINE, env};
+
+    #[test]
+    fn remote_login_checks_provider_links_and_binds_the_original_destination() {
+        for link in [
+            "http://claude.com/cai/oauth/authorize",
+            "https://claude.com.evil.example/cai/oauth/authorize",
+            "https://example.com@claude.com/cai/oauth/authorize",
+            "https://claude.com/elsewhere",
+            "file:///etc/hosts",
+        ] {
+            assert!(provider_link("claude", link).is_err());
+        }
+        assert!(provider_link("codex", "https://auth.openai.com/codex/device").is_ok());
+        let e = env(&OFFLINE);
+        let mut server = mockito::Server::new();
+        let reply = server.mock("POST","/remuda/v1/login")
+            .with_body(json!({"url":"https://claude.com/cai/oauth/authorize?state=s","id":"id","needsCode":true,"private":"server-only"}).to_string())
+            .expect(1).create();
+        let file = super::super::path(&e.store);
+        let mut settings = json!({"box":{"origin":server.url(),"key":"rmd-test","delivered":{},"updated":1,"logins":[],"offline":false}});
+        fsx::write_json(&file, &settings).unwrap();
+        let login = begin(&e.store, "box", "claude", "work").unwrap();
+        assert!(!login.to_string().contains("server-only"));
+        assert!(!login.to_string().contains("rmd-test"));
+        settings["box"]["key"] = json!("rmd-replaced");
+        fsx::write_json(&file, &settings).unwrap();
+        let error = finish(
+            &e.store,
+            "box",
+            "id",
+            login["binding"].as_str().unwrap(),
+            Some("secret"),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("changed"));
+        reply.assert();
+    }
+}

@@ -825,6 +825,70 @@ fn updating_is_a_flag_as_in_tokengauge_and_tailgauge() {
 }
 
 #[test]
+fn remote_login_sends_only_the_code_and_never_touches_the_local_login() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let home = Home::new();
+    home.sign_in("local-access", "local-refresh", "local-account");
+    let before = read(&home.creds());
+    let mut server = mockito::Server::new();
+    let file = home.path(".local/share/remuda/credentials/.watch.json");
+    write(
+        &file,
+        &json!({"box":{"origin":server.url(),"key":"rmd-test","delivered":{},"updated":1,"logins":[],"offline":false}}),
+    );
+    let begin = server.mock("POST","/remuda/v1/login")
+        .match_header("authorization","Bearer rmd-test")
+        .match_body(mockito::Matcher::Json(json!({"action":"begin","provider":"claude","name":"work"})))
+        .with_body(json!({"url":"https://claude.com/cai/oauth/authorize?state=s","id":"ticket","needsCode":true}).to_string())
+        .expect(1).create();
+    let finish = server
+        .mock("POST", "/remuda/v1/login")
+        .match_header("authorization", "Bearer rmd-test")
+        .match_body(mockito::Matcher::Json(
+            json!({"action":"finish","id":"ticket","code":"private-code"}),
+        ))
+        .with_body(r#"{"renewed":true}"#)
+        .expect(1)
+        .create();
+    let fresh = server
+        .mock("GET", "/remuda/v1/logins")
+        .with_body(r#"{"logins":[]}"#)
+        .expect(1)
+        .create();
+    home.fails(&["login", "--on", "box", "work", "--force"]);
+    let mut child = home
+        .command(&["login", "--on", "box", "work", "--no-browser"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"private-code\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("Signed in to claude/work on box"));
+    for secret in ["private-code", "rmd-test", "local-refresh", "ticket"] {
+        assert!(!text.contains(secret));
+    }
+    assert_eq!(read(&home.creds()), before);
+    assert!(!file.parent().unwrap().join("claude/work.json").exists());
+    begin.assert();
+    finish.assert();
+    fresh.assert();
+}
+
+#[test]
 fn watch_checks_two_machines_with_private_keys_and_recovers_from_refusal() {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
