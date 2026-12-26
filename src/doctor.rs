@@ -559,7 +559,12 @@ fn logins(c: &Checkup) -> Vital {
                     Level::Warn
                 };
                 level = level.max(severity);
-                items.push(format!("{spec}: {warning}"));
+                let verification = if e.verified {
+                    ""
+                } else {
+                    "unverified, so it is not refreshed. "
+                };
+                items.push(format!("{spec}: {verification}{warning}"));
             } else if !e.verified {
                 level = level.max(Level::Warn);
                 items.push(format!(
