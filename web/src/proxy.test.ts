@@ -107,8 +107,8 @@ describe('proxy pairing', () => {
   const fingerprint = 'ab'.repeat(32);
 
   it('round-trips an origin and a full fingerprint without a key', () => {
-    expect(pairingTarget(pairingDetails(url, fingerprint.toUpperCase()))).toEqual({ url, fingerprint });
-    expect(pairingTarget(url)).toEqual({ url, fingerprint: null });
+    expect(pairingTarget(pairingDetails(url, fingerprint.toUpperCase()))).toEqual({ url, fingerprint, plaintext: false });
+    expect(pairingTarget(url)).toEqual({ url, fingerprint: null, plaintext: false });
   });
 
   it('never treats malformed pairing details as ordinary trust', () => {

@@ -87,10 +87,11 @@ export function AddWatch(props: { disabled: boolean }) {
   const add = async (event: SubmitEvent) => {
     event.preventDefault();
     const pairing = target();
-    if (!pairing || !pairing.url || busy() || props.disabled) return;
+    if (!pairing || busy() || props.disabled) return;
+    const { url, fingerprint } = pairing;
     setBusy(true);
     try {
-      if (await act('/api/watch/add', { ...pairing, name: name.value.trim(), key: key.value.trim() })) {
+      if (await act('/api/watch/add', { url, fingerprint, name: name.value.trim(), key: key.value.trim() })) {
         setAddress('');
         name.value = '';
         details.open = false;
@@ -111,12 +112,16 @@ export function AddWatch(props: { disabled: boolean }) {
             onInput={(event) => setAddress(event.currentTarget.value)} placeholder="https://server.example:8317" />
         </label>
         <Show when={address().trim()}>
-          <Show when={target()} fallback={<span role="alert">Paste the complete URL and SHA-256 fingerprint.</span>}>
+          <Show when={target()} fallback={<span role="alert">Use an HTTPS proxy URL, complete pairing details, or a numeric loopback URL.</span>}>
             {(pair) => (
               <div class="pairing-info">
                 <b>{pair().url}</b>
-                <Show when={pair().fingerprint} fallback={<span>Use standard certificate trust for HTTPS</span>}>
-                  {(pin) => <span>Verify this SHA-256 fingerprint with the server <code>{pin()}</code></span>}
+                <Show when={!pair().plaintext} fallback={
+                  <span role="alert">Plain HTTP on loopback. Remuda sends the key without TLS or certificate verification. Check your tunnel before continuing.</span>
+                }>
+                  <Show when={pair().fingerprint} fallback={<span>Use standard certificate trust for HTTPS</span>}>
+                    {(pin) => <span>Verify this SHA-256 fingerprint with the server <code>{pin()}</code></span>}
+                  </Show>
                 </Show>
               </div>
             )}

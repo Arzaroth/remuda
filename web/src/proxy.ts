@@ -59,9 +59,22 @@ export function pairingDetails(url: string, fingerprint: string): string {
 }
 
 export function pairingTarget(value: string) {
-  const [url, ...parts] = value.trim().split('#');
-  if (!parts.length) return { url, fingerprint: null };
+  const [address, ...parts] = value.trim().split('#');
+  let parsed: URL;
+  try {
+    parsed = new URL(address);
+  } catch {
+    return null;
+  }
+  if (parsed.username || parsed.password || address.includes('?') || !['/', '/v1', '/v1/'].includes(parsed.pathname))
+    return null;
+  const url = parsed.origin;
+  const plaintext = parsed.protocol === 'http:';
+  if (plaintext) {
+    if (parts.length || !(parsed.hostname === '[::1]' || /^127(\.\d+){3}$/.test(parsed.hostname))) return null;
+  } else if (parsed.protocol !== 'https:') return null;
+  if (!parts.length) return { url, fingerprint: null, plaintext };
   const match = /^sha256=([a-f0-9]{64})$/i.exec(parts.join('#'));
-  if (!match || !url.startsWith('https://')) return null;
-  return { url, fingerprint: match[1].toLowerCase() };
+  if (!match) return null;
+  return { url, fingerprint: match[1].toLowerCase(), plaintext };
 }
