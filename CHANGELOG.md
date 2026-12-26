@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-26
+
 ### Added
 
 - With TokenGauge 0.70.0 or later, every stored Antigravity login shows its own
