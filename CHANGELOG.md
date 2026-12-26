@@ -4,6 +4,10 @@
 
 ### Added
 
+- `remuda watch` monitors sign-ins on multiple proxies, lists the last
+  results on the local Status page and sends desktop reminders even when
+  the page is closed.
+
 - The refresh timer sends desktop reminders for local sign-ins at 7 days,
   3 days and 24 hours left, then when sign-in is required.
 

@@ -61,6 +61,24 @@ capture time. A new sign-in starts a fresh sequence. A healthy login drops
 out of the record. Skipped providers keep their previous reminders.
 See [DEC-20261226-8b809d](../decisions/DEC-20261226-8b809d-sign-in-notifications.md).
 
+## Watched machines
+
+`remuda watch add URL [--name NAME]` reads a proxy key with terminal echo
+off or from stdin. With no URL, it asks before using an Anthropic or OpenAI
+environment pair with a Remuda key. It checks the proxy before saving and
+accepts HTTPS, plus HTTP on a numeric loopback address. Each request has
+an eight-second deadline and refuses redirects. `remuda watch` checks all
+machines. `remuda watch remove NAME` forgets one.
+
+After local reminders, the timer checks each machine's proxy status using
+its key. No local login or running page is needed. A failure hides the
+old login list, keeps the time of the last success and never prevents
+checking other machines. An outage lasting a day triggers one desktop
+alert until a successful check. Login reminders use the same thresholds
+as local alerts. See [DEC-20261226-15eb25](../decisions/DEC-20261226-15eb25-watch-logins.md).
+
+## TokenGauge usage
+
 When the report lists anything refreshed, the command asks TokenGauge's daemon
 to fetch at once (`gauge::nudge`), so a login it skipped as expired gets its
 figures back without waiting for its next poll. A run that refreshed nothing,
@@ -166,3 +184,4 @@ Routing still applies its own identity, freshness and quota checks.
 - [src/runs.rs](../../src/runs.rs)
 - [systemd/remuda-refresh.timer](../../systemd/remuda-refresh.timer)
 - [Reminder selection and delivery tests](../../src/notify.rs), [timer test](../../tests/cli.rs) `scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge`
+- [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`

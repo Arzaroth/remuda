@@ -627,6 +627,13 @@ the browser is not on remuda's machine.
 password, `remuda remote on --listen ADDRESS --name HOST` turns it on (both
 repeatable, `--loopback-only` for a front end alone), and `remuda remote off` ends it.
 
+## Watched machines
+
+Status on the local page shows the last successful contact, any error and
+the most recent login states from `remuda watch` or the timer. Reading page
+state performs no remote request. The page never receives watch keys.
+Remote page sessions receive no watch data.
+
 ## Sources
 
 - [web/src/components/Remote.tsx](../../web/src/components/Remote.tsx), [web/src/remote.ts](../../web/src/remote.ts),
@@ -649,3 +656,4 @@ repeatable, `--loopback-only` for a front end alone), and `remuda remote off` en
   [usageView.ts](../../web/src/usageView.ts), [scale.ts](../../web/src/scale.ts), [insight tests](../../web/src/insight.test.ts)
 - [web/src/components/Glance.tsx](../../web/src/components/Glance.tsx), [compare.ts](../../web/src/compare.ts), [compare tests](../../web/src/compare.test.ts)
 - [web/src/components/Live.tsx](../../web/src/components/Live.tsx), [traffic.ts](../../web/src/traffic.ts), [traffic tests](../../web/src/traffic.test.ts)
+- [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`

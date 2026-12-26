@@ -1,11 +1,13 @@
 {
   "brain/architecture/store.md": [
+    "src/watch.rs",
     "src/notify.rs",
     "crates/remuda-core/src/store.rs",
     "src/recovery.rs",
     "crates/remuda-core/src/ops.rs"
   ],
   "brain/features/refresh.md": [
+    "src/watch.rs",
     "src/notify.rs",
     "src/recovery.rs",
     "tests/fixtures/tokengauge-codex-401.json"
@@ -38,6 +40,7 @@
     ".repo/test"
   ],
   "brain/features/web-page.md": [
+    "web/src/components/Health.tsx",
     "src/value.rs",
     "web/src/value.ts",
     "web/src/value.test.ts",

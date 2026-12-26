@@ -145,6 +145,9 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda rm <name>` | Delete a stored credential |
 | `remuda auto` | Say which login auto mode would put each CLI on now, and why |
 | `remuda log [name] [-n N] [--json]` | Show what remuda did: switches and who made them, refreshes, auto mode, keep-warm, the proxy |
+| `remuda watch add [url] [--name name]` | Check a proxy and remember its key on this machine |
+| `remuda watch` | Check all watched machines and list their sign-ins |
+| `remuda watch remove <name>` | Forget a machine and its key |
 | `remuda doctor [--json]` | Check what remuda relies on (the service, the refresh timer, TokenGauge, the logins, the CLIs' versions) and say how to fix what is wrong |
 | `remuda serve [--port N] [--no-browser]` | Do all of the above from a page in the browser, and run auto mode |
 | `remuda open [--no-browser] [--add]` | Open the page a running `serve` shows; `--add` opens it on the add-account sheet |
@@ -175,6 +178,29 @@ open their key page and ask for the key; Copilot asks for a GitHub token
 (`gh auth token` prints yours), MiniMax then for its region (`global` or
 `cn`), and OpenRouter for an optional management key, which TokenGauge needs
 to show the account balance.
+
+## Monitor sign-ins on another machine
+
+On your desktop, add each server once. Use its HTTPS proxy address and
+enter the Remuda proxy key when prompted.
+
+```sh
+remuda watch add https://proxy.example.com:8317 --name box
+remuda watch
+remuda watch remove box
+```
+
+Without a URL, `remuda watch add` offers to reuse an Anthropic or OpenAI
+base URL and matching Remuda key from the environment. The command checks
+the connection before saving the key in the private local store. A
+restricted key shows only the logins it can use. For a tunnel, you can
+also use HTTP on a numeric loopback address.
+
+The refresh timer checks watched machines every 30 minutes. Desktop
+reminders follow the local sign-in schedule. A machine that has not
+answered successfully for a day gets one alert until it recovers.
+The local page's Status view shows the last results. You can leave
+the page closed and run the timer without TokenGauge.
 
 ## Another machine
 
@@ -680,6 +706,7 @@ copilot/<name>.json       {"key": ...}, a GitHub token
                           organization: <accountUuid>__<organizationUuid>),
                           email, capturedAt, label, the credential's
                           credsDigest, and Claude's oauthAccount block
+.watch.json               watched machines, proxy keys and last results
 .sign-in-notices.json     last desktop reminder for each local login
 .dirs.json                where the last interactive command found each
                           CLI's login, for the refresh timer

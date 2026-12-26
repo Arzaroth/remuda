@@ -21,6 +21,8 @@ See the [failed installation test](../../crates/remuda-core/src/capture.rs).
 <store>/.routing/rules.json       local permissions and mappings, never exported
 <store>/.shims/{claude,codex,grok} optional links to remuda
 <store>/.lock
+<store>/.watch.json               private proxy keys, last results and delivered remote reminders
+<store>/.watch.lock               serializes watch changes separately from credential operations
 <store>/.sign-in-notices.json     last delivered desktop warning and capture time per login
 <store>/.sign-in-notices.lock     serializes local delivery after the store lock is released
 <store>/.rejected-<provider>-<seat digest>.json   last refused refresh token digest and capture time
@@ -203,3 +205,4 @@ The credential and sidecar formats read by TokenGauge are unchanged.
 - [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)
 - [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)
 - [Reminder selection and delivery tests](../../src/notify.rs), [timer test](../../tests/cli.rs) `scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge`
+- [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`
