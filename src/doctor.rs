@@ -930,6 +930,47 @@ mod tests {
     }
 
     #[test]
+    fn proxy_https_reports_cleartext_invalid_and_expiring_certificates() {
+        use crate::proxy::settings::{File, Https};
+        let e = env(&OFFLINE);
+        let s = setup(&e);
+        let file = File::at(e.store.root().join(".proxy.json"));
+        let level = || find(&check(&e, &s, LiveState::SignedOut, None), "proxy-https").level;
+        file.edit(|p| {
+            p.enabled = true;
+            p.lan = true;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(level(), Level::Warn);
+
+        let https = Https {
+            certificate: e.tmp.path().join("cert.pem"),
+            key: e.tmp.path().join("key.pem"),
+        };
+        file.edit(|p| {
+            p.https = Some(https.clone());
+            Ok(())
+        })
+        .unwrap();
+        assert!(file.read().unwrap().lan);
+        assert_eq!(level(), Level::Bad);
+
+        let key = rcgen::KeyPair::generate().unwrap();
+        crate::fsx::write_private(&https.key, &key.serialize_pem()).unwrap();
+        let mut params = rcgen::CertificateParams::new(vec!["proxy.example".into()]).unwrap();
+        let now = std::time::SystemTime::now();
+        for (days, expected) in [(30, Level::Ok), (7, Level::Warn)] {
+            params.not_after = (now + std::time::Duration::from_secs(days * 86400)).into();
+            let cert = params.self_signed(&key).unwrap();
+            std::fs::write(&https.certificate, cert.pem()).unwrap();
+            assert_eq!(level(), expected);
+        }
+        assert!(https.expires(now_ms() + 8 * 86400000).is_err());
+        assert!(https.expires(0).is_err());
+    }
+
+    #[test]
     fn remote_access_is_checked_once_it_is_on() {
         use crate::remote::{self, Settings};
         let e = env(&OFFLINE);

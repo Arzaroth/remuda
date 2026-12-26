@@ -38,6 +38,7 @@ x509-cert = { version = "0.2.5", default-features = false, features = ["std"] }
 [dev-dependencies]
 base64 = "0.22"
 mockito = "1"
+rcgen = "0.14"
 remuda-core = { path = "crates/remuda-core", features = ["test-support"] }
 sha2 = "0.10"
 tempfile = "3"

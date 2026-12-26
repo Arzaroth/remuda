@@ -350,6 +350,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn proxy_https_rejects_plaintext_before_authentication_even_during_enablement() {
+        use std::io::Write;
+        struct Secure(AtomicBool);
+        impl Backend for Secure {
+            type Provider = dyn crate::Provider<Login = ()>;
+
+            fn tls(&self, _: IpAddr) -> Result<Option<crate::tls::Files>> {
+                Ok(self
+                    .0
+                    .swap(true, Ordering::SeqCst)
+                    .then(|| crate::tls::Files {
+                        certificate: "unused".into(),
+                        key: "unused".into(),
+                    }))
+            }
+
+            fn authenticate(&self, _: &str) -> Option<String> {
+                panic!("plaintext reached authentication")
+            }
+
+            fn providers(&self) -> Vec<&Self::Provider> {
+                vec![]
+            }
+        }
+
+        for enabled in [true, false] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (socket, _) = listener.accept().unwrap();
+            client
+                .write_all(b"GET /models HTTP/1.1\r\nx-api-key: synthetic\r\n\r\n")
+                .unwrap();
+            client.shutdown(std::net::Shutdown::Write).unwrap();
+            let remote = IpAddr::from([192, 0, 2, 1]);
+            connect(&Secure(AtomicBool::new(enabled)), socket, remote).unwrap();
+            let mut reply = String::new();
+            client.read_to_string(&mut reply).unwrap();
+            assert!(reply.contains("Use HTTPS"), "{reply}");
+        }
+    }
+
+    #[test]
     fn a_chunked_body_is_put_back_together() {
         let raw = b"5\r\nhello\r\n6;x=y\r\n world\r\n0\r\nTrailer: a\r\n\r\n";
         assert_eq!(read_chunked(&mut &raw[..]).unwrap(), b"hello world");

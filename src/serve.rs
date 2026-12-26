@@ -3498,6 +3498,86 @@ mod tests {
     }
 
     #[test]
+    fn proxy_https_reloads_files_without_downgrading_a_failed_handshake() {
+        let e = env(&OFFLINE);
+        let app = Arc::new(app(&e, &OFFLINE));
+        std::fs::create_dir_all(e.store.root()).unwrap();
+        let key = app.proxy_file().add_key("desk", None).unwrap();
+        let https = proxy::settings::Https {
+            certificate: e.tmp.path().join("cert.pem"),
+            key: e.tmp.path().join("key.pem"),
+        };
+        let rotate = || {
+            let pair = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+            std::fs::write(&https.certificate, pair.cert.pem()).unwrap();
+            crate::fsx::write_private(&https.key, &pair.signing_key.serialize_pem()).unwrap();
+            let root = reqwest::Certificate::from_der(pair.cert.der()).unwrap();
+            reqwest::blocking::Client::builder()
+                .no_proxy()
+                .tls_certs_only([root])
+                .build()
+                .unwrap()
+        };
+        let first = rotate();
+        let now = fsx::now_ms();
+        assert!(https.expires(now).unwrap() > now);
+        app.proxy_file()
+            .edit(|s| {
+                s.enabled = true;
+                s.port = 0;
+                s.https = Some(https.clone());
+                s.public_url = Some("https://proxy.example:8317".into());
+                Ok(())
+            })
+            .unwrap();
+        app.start();
+        let addr = app.proxy.status().0.unwrap();
+        let url = format!("https://{addr}/v1/models");
+        let models =
+            |client: &reqwest::blocking::Client| client.get(&url).bearer_auth(&key.key).send();
+        assert_eq!(first.get(&url).send().unwrap().status(), 401);
+        assert_eq!(models(&first).unwrap().status(), 200);
+        assert_eq!(
+            first
+                .get(format!("http://{addr}/v1/models"))
+                .bearer_auth(&key.key)
+                .send()
+                .unwrap()
+                .status(),
+            200
+        );
+        assert_eq!(
+            app.proxy_state()["baseUrls"]["openai"],
+            "https://proxy.example:8317/v1"
+        );
+        let second = rotate();
+        assert!(models(&first).is_err());
+        assert_eq!(models(&second).unwrap().status(), 200);
+        std::fs::write(&https.key, "invalid").unwrap();
+        assert!(models(&second).is_err());
+        assert!(https.expires(now).is_err());
+    }
+
+    #[test]
+    fn proxy_public_urls_are_https_origins_only() {
+        use proxy::settings::public_origin;
+        assert_eq!(
+            public_origin("https://proxy.example:8443/").unwrap(),
+            "https://proxy.example:8443"
+        );
+        for bad in [
+            "http://proxy.example",
+            "https://user@proxy.example",
+            "https://proxy.example/v1",
+            "https://proxy.example?x=3",
+            "https://proxy.example#x",
+            "https://$(date).example",
+        ] {
+            assert!(public_origin(bad).is_err());
+        }
+    }
+
+    #[test]
     fn concurrent_proxy_requests_renew_once_without_the_timer_grace() {
         let mut server = mockito::Server::new();
         let e = env(&server.url());

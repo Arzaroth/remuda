@@ -969,16 +969,17 @@ mod tests {
         let (_, proxy) = places(&from);
         crate::fsx::write_json(
             &proxy,
-            &json!({"enabled": true, "port": 9999, "lan": false, "keys": [{"id": "1", "name": "laptop", "key": "rmd-secret", "created": 1}]}),
+            &json!({"enabled": true, "port": 9999, "lan": false, "httpsLan": true,
+                "https": {"certificate":"from.pem","key":"from.key"}, "publicUrl":"https://from.example",
+                "keys": [{"id": "1", "name": "laptop", "key": "rmd-secret", "created": 1}]}),
         )
         .unwrap();
 
         let bundle = bundle_of(&from, &[]).unwrap();
-        assert!(
-            !serde_json::to_string(&bundle)
-                .unwrap()
-                .contains("rmd-secret")
-        );
+        let text = serde_json::to_string(&bundle).unwrap();
+        for local in ["rmd-secret", "from.key", "from.pem", "from.example"] {
+            assert!(!text.contains(local));
+        }
 
         let to = env(&OFFLINE);
         let (_, out) = restore_into(&to, round_trip(&bundle), false);
@@ -989,6 +990,9 @@ mod tests {
         assert!(restored.enabled);
         assert_eq!(restored.port, 9999);
         assert!(restored.keys.is_empty());
+        assert!(!restored.lan);
+        assert!(restored.https.is_none());
+        assert!(restored.public_url.is_none());
     }
 
     #[test]
@@ -1414,7 +1418,9 @@ mod tests {
         let to = env(&OFFLINE);
         crate::fsx::write_json(
             &places(&to).1,
-            &json!({"enabled": false, "port": 8888, "keys": [{"id": "2", "name": "here", "key": "rmd-here", "created": 2}]}),
+            &json!({"enabled": false, "port": 8888,
+                "https": {"certificate":"here.pem","key":"here.key"}, "publicUrl":"https://here.example",
+                "keys": [{"id": "2", "name": "here", "key": "rmd-here", "created": 2}]}),
         )
         .unwrap();
 
@@ -1428,6 +1434,11 @@ mod tests {
         assert_eq!(restored.port, 9999);
         let keys: Vec<&str> = restored.keys.iter().map(|k| k.key.as_str()).collect();
         assert_eq!(keys, ["rmd-here"]);
+        assert_eq!(
+            restored.https.unwrap().key,
+            std::path::Path::new("here.key")
+        );
+        assert_eq!(restored.public_url.as_deref(), Some("https://here.example"));
     }
 
     #[test]

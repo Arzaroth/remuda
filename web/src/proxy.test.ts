@@ -52,6 +52,21 @@ describe('proxy', () => {
     expect(lost.text).toContain('LAN address was not found');
   });
 
+  it('shows the advertised HTTPS origin even without a LAN address', () => {
+    const publicUrl = 'https://proxy.example';
+    const p = proxy({
+      enabled: true,
+      running: 8317,
+      lan: true,
+      host: null,
+      publicUrl,
+      baseUrls: { openai: publicUrl + '/v1', claude: publicUrl },
+    });
+    expect(status(p).text).toContain(publicUrl);
+    expect(exports(p, 'openai', 'rmd-k')).toContain('OPENAI_BASE_URL="https://proxy.example/v1"');
+    expect(exports(p, 'claude', 'rmd-k')).toContain('ANTHROPIC_BASE_URL="https://proxy.example"');
+  });
+
   it('warns only when a firewall may block the lan port', () => {
     const ufw = (open: boolean | null) => ({ name: 'ufw', open, commands: ['sudo ufw allow 8317/tcp'] });
     const on = { enabled: true, running: 8317, lan: true };
