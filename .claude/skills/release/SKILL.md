@@ -79,9 +79,19 @@ Check formatting, clippy with warnings denied, locked tests and
 
 Use babysit-pr to push the release branch to origin and open a ready PR
 on GitHub. Wait for CI, hosted OCR and required approvals.
-Integrate under AGENTS.md and verify the merged commit on GitHub.
-Check the integrated version and changelog before tagging that exact SHA.
-Create an annotated `vx.y.z` tag there and push only that tag to origin.
+Merge under AGENTS.md. Set `merge_sha` to the full merge commit SHA from
+the merged GitHub PR. Fetch master and verify that it contains that commit.
+
+```bash
+git fetch origin refs/heads/master:refs/remotes/origin/master || exit 1
+git merge-base --is-ancestor "${merge_sha:?set the verified PR merge SHA}" origin/master || exit 1
+git show "$merge_sha:Cargo.toml"
+git show "$merge_sha:CHANGELOG.md"
+```
+
+Check the version and release notes at that SHA. Even if master has advanced,
+create the annotated `vx.y.z` tag at `"$merge_sha"` and push only that tag
+to origin.
 
 ## 4. Watch the Release workflow
 

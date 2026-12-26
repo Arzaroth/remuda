@@ -13,8 +13,8 @@ On a release branch, check that `[Unreleased]` contains entries, move them
 into a dated section and bump `Cargo.toml` and `Cargo.lock`. Run the gate on
 the committed branch. Open a ready PR on GitHub and wait for CI,
 the release rehearsal, hosted OCR and required approvals. Merge the PR
-on GitHub. Fetch the resulting commit on master, check its version and
-notes, then tag that commit and push
+on GitHub. Fetch master and confirm it contains the PR’s merge commit.
+Check the version and notes at that exact commit, then tag it and push
 only the annotated `vx.y.z` tag.
 
 The tag starts `.github/workflows/release.yml`, in jobs:
