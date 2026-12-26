@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::fsx::{now_ms, read_json, write_json};
@@ -26,6 +26,11 @@ impl Https {
             certificate: self.certificate.clone(),
             key: self.key.clone(),
         }
+    }
+
+    pub fn fingerprint(&self) -> Result<String> {
+        let (_, leaf) = self.files().load()?;
+        Ok(inferfolio::credentials::digest(&leaf))
     }
 
     pub fn expires(&self, now: i64) -> Result<i64> {
@@ -313,6 +318,46 @@ impl File {
         change(&mut settings)?;
         self.write(&settings)?;
         Ok(settings)
+    }
+
+    pub fn self_signed(&self, url: Option<&str>, replace: bool) -> Result<Settings> {
+        use std::time::{Duration, SystemTime};
+        self.edit(|s| {
+            ensure!(replace || s.https.is_none(), "HTTPS is already configured. Use --replace to rotate the certificate and pair clients again");
+            let origin = match url {
+                Some(url) => public_origin(url)?,
+                None => {
+                    let ip = super::lan_address().context("supply --public-url with the HTTPS address clients use")?;
+                    format!("https://{}", std::net::SocketAddr::new(ip, s.port))
+                }
+            };
+            let parsed = reqwest::Url::parse(&origin)?;
+            let host = parsed.host_str().context("missing proxy host")?.trim_matches(['[', ']']);
+            rustls::pki_types::ServerName::try_from(host).context("invalid certificate host")?;
+            let mut params = rcgen::CertificateParams::new(vec![host.to_owned()])?;
+            let now = SystemTime::now();
+            params.not_before = (now - Duration::from_secs(300)).into();
+            params.not_after = (now + Duration::from_secs(365 * 86400)).into();
+            let key = rcgen::KeyPair::generate()?;
+            let cert = params.self_signed(&key)?;
+            let dir = self.path.with_file_name(".proxy-tls").join(pkce::uuid()?);
+            let https = Https { certificate: dir.join("cert.pem"), key: dir.join("key.pem") };
+            crate::fsx::write_private(&https.key, &key.serialize_pem())?;
+            crate::fsx::write_private(&https.certificate, &cert.pem())?;
+            https.expires(now_ms())?;
+            s.https = Some(https);
+            s.public_url = Some(origin);
+            Ok(())
+        })
+    }
+
+    pub fn disable_https(&self) -> Result<Settings> {
+        self.edit(|s| {
+            s.lan = false;
+            s.https = None;
+            s.public_url = None;
+            Ok(())
+        })
     }
 
     pub fn add_key(&self, name: &str, scope: Option<Scope>) -> Result<Key> {

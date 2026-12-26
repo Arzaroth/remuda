@@ -2316,6 +2316,7 @@ dependencies = [
  "remuda-core",
  "remuda-proxy",
  "reqwest",
+ "rustls",
  "selvedge",
  "serde",
  "serde_json",
