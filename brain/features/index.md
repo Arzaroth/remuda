@@ -11,6 +11,7 @@
 | Team seats | [team-seats.md](team-seats.md) | `ls` |
 | Project policies, shims and scoped keys | [routing.md](routing.md) | `route`, `run`, `shims`, `serve` |
 | Auto mode | [auto-mode.md](auto-mode.md) | `auto`, `serve`, `config.toml` |
+| Planned quota resets | [web-page.md](web-page.md#planned-resets) | `reset plan`, `reset list`, `reset cancel`, Quota |
 | Keep-warm | [keep-warm.md](keep-warm.md) | `serve`, `auto`, `[warm]` in `config.toml` |
 | The local page | [web-page.md](web-page.md) | `serve`, `open`, the service |
 | The page from other machines | [web-page.md](web-page.md#remote-access) | `remote`, the page's Remote access view |
