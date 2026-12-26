@@ -1,5 +1,5 @@
 use std::io::{ErrorKind, Read};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
@@ -74,8 +74,8 @@ pub fn start<B: Backend + 'static>(backend: Weak<B>, port: u16, lan: bool) -> Re
 fn accept<B: Backend + 'static>(listener: TcpListener, backend: Weak<B>, stop: &AtomicBool) {
     let busy = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::SeqCst) && backend.strong_count() > 0 {
-        let stream = match listener.accept() {
-            Ok((stream, _)) => stream,
+        let (stream, peer) = match listener.accept() {
+            Ok(socket) => socket,
             Err(_) => {
                 std::thread::sleep(POLL);
                 continue;
@@ -93,7 +93,7 @@ fn accept<B: Backend + 'static>(listener: TcpListener, backend: Weak<B>, stop: &
         };
         let _ = std::thread::Builder::new().spawn(move || {
             let _slot = slot;
-            let _ = connect(backend.as_ref(), stream);
+            let _ = connect(backend.as_ref(), stream, peer.ip());
         });
     }
 }
@@ -156,11 +156,10 @@ pub(super) fn presented(head: &Head) -> Option<&str> {
         .map(str::trim)
 }
 
-fn connect(backend: &impl Backend, stream: TcpStream) -> Result<()> {
+fn connect(backend: &impl Backend, stream: TcpStream, peer: IpAddr) -> Result<()> {
     let deadline = Instant::now() + HEAD_WITHIN;
-    let peer = stream.peer_addr()?.ip();
     let Some(files) = backend.tls(peer)? else {
-        answer(backend, stream, deadline);
+        answer(backend, stream, peer, deadline);
         return Ok(());
     };
     stream.set_read_timeout(Some(HEAD_WITHIN))?;
@@ -170,29 +169,23 @@ fn connect(backend: &impl Backend, stream: TcpStream) -> Result<()> {
         return Ok(());
     }
     if first[0] == 0x16 {
-        answer(backend, files.accept(stream, deadline)?, deadline);
+        answer(backend, files.accept(stream, deadline)?, peer, deadline);
     } else if peer.is_loopback() {
-        answer(backend, stream, deadline);
+        answer(backend, stream, peer, deadline);
     } else {
         refuse(stream, 400, None, "Use HTTPS on this proxy port");
     }
     Ok(())
 }
 
-fn answer(backend: &impl Backend, mut stream: impl Connection, deadline: Instant) {
+fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, deadline: Instant) {
     let started = Instant::now();
     let at = crate::now_ms();
     let Some(head) = read_head(&mut stream, deadline) else {
         refuse(stream, 400, None, "bad request");
         return;
     };
-    let Ok(peer) = stream.socket().peer_addr() else {
-        return;
-    };
-    if !peer.ip().is_loopback()
-        && !stream.encrypted()
-        && !matches!(backend.tls(peer.ip()), Ok(None))
-    {
+    if !peer.is_loopback() && !stream.encrypted() && !matches!(backend.tls(peer), Ok(None)) {
         return refuse(stream, 400, None, "Use HTTPS on this proxy port");
     }
     let format = format_of(&head.path);
