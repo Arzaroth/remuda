@@ -59,7 +59,18 @@ pub fn visible_logins(
     store: &Store,
     scope: Option<&settings::Scope>,
     providers: &[Box<dyn Inference>],
+    selection: Option<&str>,
 ) -> Result<Vec<Entry>, Refusal> {
+    let entries = |provider: &str| -> Result<Vec<Entry>, Refusal> {
+        match selection {
+            Some(name) => Ok(store
+                .get(provider, name)
+                .map_err(|_| forbidden())?
+                .into_iter()
+                .collect()),
+            None => store.list_checked(provider).map_err(|_| unavailable()),
+        }
+    };
     let rules = scope
         .map(|_| routing::load(store).map(|(rules, _)| rules))
         .transpose()
@@ -67,7 +78,7 @@ pub fn visible_logins(
     let mut visible = Vec::new();
     for p in providers {
         let Some((rules, scope)) = rules.as_ref().zip(scope) else {
-            visible.extend(store.list(p.id()).map_err(|_| unavailable())?);
+            visible.extend(entries(p.id())?);
             continue;
         };
         let mut grants = Vec::new();
@@ -93,7 +104,7 @@ pub fn visible_logins(
         if grants.is_empty() {
             continue;
         }
-        for entry in store.list(p.id()).map_err(|_| unavailable())? {
+        for entry in entries(p.id())? {
             let account = routing::Account::from(&entry);
             if grants.iter().any(|grant| grant.permits_account(&account)) {
                 visible.push(entry);

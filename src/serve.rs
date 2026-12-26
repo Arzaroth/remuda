@@ -1614,7 +1614,7 @@ impl proxy::Backend for App {
                 retry_after_secs: None,
             })?;
         let entries =
-            proxy::scoped::visible_logins(&self.store, key.scope.as_ref(), &self.providers)?;
+            proxy::scoped::visible_logins(&self.store, key.scope.as_ref(), &self.providers, None)?;
         let now = fsx::now_ms();
         let mut logins = Vec::new();
         for entry in entries {

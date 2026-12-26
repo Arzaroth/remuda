@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::AtomicUsize};
 use std::time::{Duration, Instant};
 
 use remuda_core::capture::LoginTarget;
@@ -31,17 +31,20 @@ struct Pending {
 type Slot = Arc<Mutex<Option<Pending>>>;
 
 #[derive(Default)]
-pub(super) struct Sessions(Mutex<HashMap<String, Slot>>);
+pub(super) struct Sessions {
+    pending: Mutex<HashMap<String, Slot>>,
+    active: Arc<AtomicUsize>,
+}
 
 impl Sessions {
     pub fn forget(&self, id: &str) {
-        if let Ok(mut slots) = self.0.lock() {
+        if let Ok(mut slots) = self.pending.lock() {
             slots.remove(id);
         }
     }
 
     pub fn expire(&self) {
-        if let Ok(mut slots) = self.0.lock() {
+        if let Ok(mut slots) = self.pending.lock() {
             slots.retain(|_, slot| {
                 Arc::strong_count(slot) > 1
                     || slot.try_lock().is_ok_and(|pending| {
@@ -54,7 +57,7 @@ impl Sessions {
     }
 
     fn current(&self, id: &str, slot: &Slot) -> bool {
-        self.0
+        self.pending
             .lock()
             .is_ok_and(|slots| slots.get(id).is_some_and(|s| Arc::ptr_eq(s, slot)))
     }
@@ -97,8 +100,12 @@ impl App {
             .iter()
             .find(|p| p.id() == id && p.signs_out())
             .ok_or_else(denied)?;
-        let entries =
-            proxy::scoped::visible_logins(&self.store, key.scope.as_ref(), &self.providers)?;
+        let entries = proxy::scoped::visible_logins(
+            &self.store,
+            key.scope.as_ref(),
+            std::slice::from_ref(p),
+            Some(name),
+        )?;
         if !entries
             .iter()
             .any(|e| e.provider == id && e.name == name && e.has_verified_identity())
@@ -111,13 +118,15 @@ impl App {
     pub(super) fn remote_login(&self, token: &str, body: Value) -> Result<Value, Refusal> {
         let request: Request =
             serde_json::from_value(body).map_err(|_| refuse(400, "invalid sign-in request"))?;
+        let _admission = remuda_proxy::http::Slot::take(&self.relogins.active, 4)
+            .ok_or_else(|| refuse(503, "too many sign-ins in progress, try again later"))?;
         let lock = fsx::lock_within(self.store.root(), Duration::from_secs(2))
             .map_err(|_| unavailable())?
             .ok_or_else(unavailable)?;
         let key = self.permitted_key(token)?;
         let slot = self
             .relogins
-            .0
+            .pending
             .lock()
             .map_err(|_| unavailable())?
             .entry(key.id.clone())
