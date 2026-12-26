@@ -143,6 +143,8 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda label <name> [text]` | Set the label shown beside a credential, or clear it |
 | `remuda rename <name> <new>` | Rename a stored credential |
 | `remuda rm <name>` | Delete a stored credential |
+| `remuda reset plan PROVIDER --at TIME [--login NAME] [--window weekly/session/MINUTES]` | Forecast an announced reset |
+| `remuda reset list` and `remuda reset cancel ID` | Show or cancel plans |
 | `remuda auto` | Say which login auto mode would put each CLI on now, and why |
 | `remuda log [name] [-n N] [--json]` | Show what remuda did: switches and who made them, refreshes, auto mode, keep-warm, the proxy |
 | `remuda doctor [--json]` | Check what remuda relies on (the service, the refresh timer, TokenGauge, the logins, the CLIs' versions) and say how to fix what is wrong |
@@ -324,6 +326,18 @@ hours, each reset filling its login back up, with each login's own burn
 and when it runs dry beside it. A Versions view sets the installed remuda and
 TokenGauge beside their latest releases and updates either. It keeps itself current: a change made from the CLI, by the
 refresh timer or by a TokenGauge fetch shows within a couple of seconds.
+
+When a provider announces an early refill, choose **Plan a reset** in Quota
+or run `remuda reset plan codex --at "2026-12-26 16:00 PST"`. The page uses
+your browser's time zone. The CLI accepts an explicit offset, UTC, PST or PDT.
+Add `--login work --window weekly` to limit the forecast to one login's weekly
+windows. By default it covers all logins and windows of that provider.
+Use `remuda reset list` to find the ID for `remuda reset cancel ID`.
+
+Quota projects each scheduled refill. Balanced auto mode and compatible
+TokenGauge versions adjust pacing immediately. A plan spends no grant and
+adds no available quota. If the refill is late, the plan awaits confirmation
+for up to an hour. Each login's actual limits still apply.
 
 Its Usage tab shows what was spent, per CLI, model and login, priced by
 TokenGauge (0.52 or later, which remuda runs for it), and what the API proxy

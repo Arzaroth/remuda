@@ -180,7 +180,16 @@ fail closed. The trust boundary is the local store. Replacing the whole
 store or pointing Remuda at a different one also changes the policies.
 The credential and sidecar formats read by TokenGauge are unchanged.
 
+## Planned resets
+
+Remuda alone writes `.planned-resets.json` at the store root. TokenGauge
+reads it when the two programs use the same store. The [format and
+expiry rule](../decisions/DEC-20261226-017c90-planned-resets.md) keep plans
+independent of credential files, historical readings and redemption logs.
+
 ## Sources
+
+- [src/planned.rs](../../src/planned.rs) and [tests/cli.rs](../../tests/cli.rs)
 
 - [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs)
 - [Pending installation and sync](../../crates/remuda-core/src/ops.rs) `pending_rotation`, `renew_active`

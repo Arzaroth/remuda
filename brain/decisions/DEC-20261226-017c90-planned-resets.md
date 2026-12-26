@@ -1,0 +1,25 @@
+# DEC-20261226-017c90 Planned resets
+
+**Kind** ADR
+
+**Status** active
+
+**Who** The maintainer requested planned resets in both projects. The implementing agent chose the private file, scope keys, one-hour grace period and confirmation rule.
+
+**When** 2026-12-26
+
+**What** Remuda writes a JSON array to `.planned-resets.json` in the store under the store lock. Entries have a unique id, provider, optional login name and duration in minutes, and at and created in Unix milliseconds. Null scopes cover all logins or durations. Plans can shorten a forecast and affect balanced scores. Only observed deadlines control availability and reservations. An opening at or after a plan confirms that window. Ignore unconfirmed plans after one hour and prune them on the next edit.
+
+**Why** An announced refill changes how fast someone can use quota. Rollouts can arrive late or miss a login. Forecasting a refill must never release an exhausted login or write a false usage record.
+
+**Where** `src/planned.rs#apply` `src/planned.rs#run` `src/auto.rs#score` `src/commands.rs#auto` `src/main.rs#Reset` `src/gauge.rs#window` `src/serve.rs#api` `src/routing/mod.rs#from_entries` `web/src/components/Quota.tsx#PlannedResets` `web/src/quota.ts#deadline` `web/src/quota.ts#project` `web/src/styles.css` `web/src/types.ts#ResetPlan` `brain/impact.json`
+
+**Tests** `tests/cli.rs#planned_resets_are_scoped_sorted_and_cancellable` `src/auto.rs#planned_deadline_changes_balance_but_cannot_free_a_full_login` `src/planned.rs#only_observed_openings_confirm_a_planned_reset` `src/serve.rs#the_page_plans_and_cancels_without_redeeming_a_reset` `src/warm.rs#five` `web/src/quota.test.ts`
+
+**Evidence** The maintainer asked for advance pacing on successive announced Codex resets. TokenGauge records the reader in DEC-20261226-c8ec9e.
+
+**Revisit** When providers publish planned and observed reset events.
+
+**Alternatives** Overwriting resetsAt would make auto mode assume an exhausted window had refilled. A browser preference would be invisible to the CLI and TokenGauge.
+
+**Consequences** Both programs must read the same local store. A scoped plan follows the login name. A forecast assumes an early refill replaces the current deadline and the next window begins on use.

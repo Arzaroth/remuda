@@ -473,6 +473,24 @@ rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
 themes), CLIs their brand colour, outcomes the status colours, each with a
 legend or labelled values.
 
+## Planned resets
+
+In Quota, Plan a reset schedules an announced refill in browser local time.
+The CLI accepts `remuda reset plan codex --at "2026-12-26 16:00 PST"`,
+`reset list` and `reset cancel ID`. The same store-locked handler serves
+`POST /api/planned-resets` with action plan or cancel. The list comes from
+`/api/state`. Login names and durations are optional. A duration covers every
+window of that length, including scoped windows.
+
+Each window keeps its real deadline and a sorted list of matching plans.
+A plan before the deadline replaces that deadline in the projection only.
+A later plan remains queued through a regular refill. The model opens a
+fresh window on first spend. The chart, per-login forecasts and balanced
+scores use these dates. Value, recorded burn, keep-warm and availability
+use only observed data. A past plan waits up to one hour for an opening
+at or after its time. This is evaluated per login and window. See the
+[store contract](../decisions/DEC-20261226-017c90-planned-resets.md).
+
 ## Quota
 
 Every login of a CLI pooled into one allowance, a card per CLI (or the one
@@ -625,6 +643,8 @@ password, `remuda remote on --listen ADDRESS --name HOST` turns it on (both
 repeatable, `--loopback-only` for a front end alone), and `remuda remote off` ends it.
 
 ## Sources
+
+- [src/planned.rs](../../src/planned.rs), [CLI tests](../../tests/cli.rs) and [forecast tests](../../web/src/quota.test.ts)
 
 - [web/src/components/Remote.tsx](../../web/src/components/Remote.tsx), [web/src/remote.ts](../../web/src/remote.ts),
   [web/src/components/SignIn.tsx](../../web/src/components/SignIn.tsx)

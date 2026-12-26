@@ -4,6 +4,8 @@
 
 ### Added
 
+- Plan announced quota resets in Quota or with `remuda reset plan`. Forecasts and balanced login selection use the earlier deadline while actual limits stay in force.
+
 - With TokenGauge 0.70.0 or later, every stored Antigravity login shows its own
   usage, and auto mode can switch between them.
 

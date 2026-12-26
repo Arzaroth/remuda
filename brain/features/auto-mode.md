@@ -83,7 +83,10 @@ each switch, each failed switch (once per error), and each change of decision
    it counts as empty.
 4. **The score**, with `balance` only, within a tier: the headroom left in the login's longest
    window, up to its ceiling, divided by the hours until it resets (at least
-   one). A login close to
+   one). A [planned reset](web-page.md#planned-resets) can shorten that
+   time for the matching login and duration. It leaves tiers, reserved
+   logins, ceilings and the rules for switching running sessions intact.
+   A login close to
    its weekly reset with headroom left beats one whose week has just started.
 5. **Against the active login.**
    - Already on the best pick: stay.
@@ -108,6 +111,8 @@ remuda cannot tell a session in the middle of a request, so a switch does not
 wait for one. Claude Code takes up the new login on its next request.
 
 ## Sources
+
+- [src/planned.rs](../../src/planned.rs) `forecast` and `only_observed_openings_confirm_a_planned_reset`
 
 - [src/auto.rs](../../src/auto.rs)
 - [src/serve.rs](../../src/serve.rs) `watch`, `App::auto_round`
