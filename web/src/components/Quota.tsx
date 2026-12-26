@@ -4,7 +4,7 @@ import { DAY, HOUR } from '../format';
 import { act, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, knownFrom, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Chips';
@@ -255,7 +255,13 @@ function PlannedResets(props: { id: string | null }) {
   }
   async function save(form: HTMLFormElement) {
     const data = new FormData(form);
-    const at = new Date(String(data.get('at'))).toISOString();
+    const input = form.elements.namedItem('at') as HTMLInputElement;
+    const at = localReset(input.value);
+    if (!at) {
+      input.setCustomValidity('Choose a time that exists in your local time zone.');
+      input.reportValidity();
+      return;
+    }
     if (await send({ action: 'plan', provider: provider(), at, login: data.get('login') || null, window: data.get('window') || null })) {
       form.closest('details')?.removeAttribute('open');
     }
@@ -283,7 +289,7 @@ function PlannedResets(props: { id: string | null }) {
               <For each={durations()}>{(m) => <option value={m}>{m === 300 ? '5 hours' : m === 10080 ? 'Weekly' : m + ' minutes'}</option>}</For>
             </select>
           </>}</Show>
-          <label>Reset time ({Intl.DateTimeFormat().resolvedOptions().timeZone}) <input name="at" type="datetime-local" required /></label>
+          <label>Reset time ({Intl.DateTimeFormat().resolvedOptions().timeZone}) <input name="at" type="datetime-local" required onInput={(e) => e.currentTarget.setCustomValidity('')} /></label>
           <button type="submit" class="btn" disabled={busy()}>Save reset</button>
         </form>
       </details>
@@ -413,7 +419,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
             note={pace() === null ? noPace() : ahead().firstEmpty ? when(ahead().firstEmpty!.at) : 'before a reset'}
           />
           <Fig
-            label={each().some((l) => l.planned && l.resetsAt === next()?.at) ? 'Next reset (planned)' : 'Next reset'}
+            label={next()?.planned ? 'Next reset (planned)' : 'Next reset'}
             value={next() ? (pace() === null ? next()!.name : `+${pct(next()!.gain)}`) : 'None'}
             note={next() ? (pace() === null ? when(next()!.at) : `${next()!.name}, ${when(next()!.at)}`) : 'ahead'}
           />

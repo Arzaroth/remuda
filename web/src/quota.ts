@@ -17,7 +17,15 @@ export type Login = {
 export type Instance = { opened: number | null; samples: Point[] };
 
 export type Point = [number, number];
-export type Refill = { at: number; gain: number; name: string };
+export type Refill = { at: number; gain: number; name: string; planned?: boolean };
+
+export function localReset(value: string): string | null {
+  const d = new Date(value);
+  if (!Number.isFinite(d.getTime())) return null;
+  const [year, month, day, hour, minute] = value.split(/[-T:]/).map(Number);
+  if (d.getFullYear() !== year || d.getMonth() + 1 !== month || d.getDate() !== day || d.getHours() !== hour || d.getMinutes() !== minute) return null;
+  return d.toISOString();
+}
 
 export function logins(c: Combined, now: number, written: number | null = null): Login[] {
   const top = Math.max(...c.parts.map((p) => p.weight), 0) || 1;
@@ -197,7 +205,7 @@ export function project(ls: Login[], now: number, pace: Pace, until: number): Pr
     ls.forEach((l, i) => {
       const n = next[i];
       if (n === null || n > t) return;
-      if (left[i] < 100) refills.push({ at: t, gain: l.weight * (100 - left[i]), name: l.name });
+      if (left[i] < 100) refills.push({ at: t, gain: l.weight * (100 - left[i]), name: l.name, ...(n !== natural[i] && { planned: true }) });
       left[i] = 100;
       natural[i] = null;
       next[i] = deadline(l, t, null);
@@ -303,7 +311,7 @@ export function usual(ls: Login[], now: number, offers: Offer[] = []): Usual | n
 function emptyBy(l: Login, at: number, pace: Pace, horizon = Infinity): number | null {
   let left = 100 - l.used;
   if (left <= 0) return at;
-  const end = deadline(l, at) ?? horizon;
+  const end = Math.min(horizon, deadline(l, at) ?? Infinity);
   for (let t = at; t < end; ) {
     const to = Math.min(end, pace.until(t));
     const rate = pace.at(t);

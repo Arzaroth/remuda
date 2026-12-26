@@ -446,8 +446,8 @@ describe('planned resets', () => {
     expect(shares(ls, NOW, 3)[0]).toMatchObject({ resetsAt: NOW + day, planned: true });
     const ahead = project(ls, NOW, steady(1, NOW, []), NOW + 7 * day);
     expect(ahead.refills).toEqual([
-      { at: NOW + day, gain: 64, name: 'work' },
-      { at: NOW + 2 * day, gain: 24, name: 'work' },
+      { at: NOW + day, gain: 64, name: 'work', planned: true },
+      { at: NOW + 2 * day, gain: 24, name: 'work', planned: true },
     ]);
     expect(remaining(ls)).toBe(60);
   });
