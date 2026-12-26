@@ -17,7 +17,12 @@
     "crates/remuda-proxy/src/*.rs",
     "src/proxy/*.rs"
   ],
+  "brain/features/routing.md": [
+    "src/proxy/scoped.rs",
+    "src/routing/mod.rs"
+  ],
   "brain/features/proxy.md": [
+    "src/proxy/scoped.rs",
     "src/proxy/traffic.rs",
     "src/serve/traffic.rs"
   ],

@@ -60,6 +60,16 @@ Errors are written in the client's shape: Anthropic's
 `{type: "error", error: {type, message}}` on `/v1/messages`, OpenAI's
 `{error: {message, type, code}}` elsewhere.
 
+## Read-only sign-in status
+
+The authenticated `GET /remuda/v1/logins` calls `Backend::login_status`.
+Independent hosts default to 404. Remuda waits up to two seconds for the
+store lock, then rechecks the presented key against the current settings.
+Only served providers contribute logins. The response omits emails,
+identity digests, tokens and quota details. It uses the proxy's existing
+`Cache-Control: no-store` response header.
+See [DEC-20261226-f794af](../decisions/DEC-20261226-f794af-proxy-sign-in-status.md).
+
 ## Reaching it from other machines (`mod.rs`, `firewall.rs`)
 
 An optional `publicUrl` HTTPS origin takes precedence in client examples.
@@ -300,3 +310,4 @@ counts as the 5-minute kind.
 - [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs)
 - [TLS handshake](../../crates/remuda-proxy/src/tls.rs) and [listener tests](../../crates/remuda-proxy/src/listen.rs)
 - [Certificate rotation test](../../src/serve.rs) and [downgrade test](../../tests/cli.rs)
+- [Visibility checks](../../src/proxy/scoped.rs) and [proxy status tests](../../src/serve.rs) `proxy_login_status_exposes_only_permitted_names_and_deadlines`

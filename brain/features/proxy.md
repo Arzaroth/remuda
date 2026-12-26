@@ -29,6 +29,13 @@ The page copies both `export` lines for the chosen protocol and key.
 | `POST /v1/responses` | OpenAI responses |
 | `POST /v1/messages`, `/v1/messages/count_tokens` | Anthropic messages |
 | `GET /v1/models` | Anthropic's list shape when `anthropic-version` is sent, else OpenAI's |
+| `GET /remuda/v1/logins` | Read-only sign-in status for the logins this key can use |
+
+Each entry in `logins` contains only `provider`, `name`, `state` and
+`refreshTokenExpiresAt` (Unix milliseconds or null). The states are `ok`,
+`expiring` within a week, `needsSignIn` for expired or refused refresh
+tokens, and `unverified` for a credential whose sidecar no longer matches.
+Checking status never tries to repair a credential or renew a token.
 
 ## Which login answers
 
@@ -162,3 +169,4 @@ never holds a key, a token or anything a request said.
 - [web/src/components/Proxy.tsx](../../web/src/components/Proxy.tsx)
 - [HTTPS command](../../src/main.rs), [settings](../../src/proxy/settings.rs) and [CLI tests](../../tests/cli.rs)
 - [HTTPS and client URL tests](../../src/serve.rs), [page tests](../../web/src/proxy.test.ts)
+- [Visibility checks](../../src/proxy/scoped.rs) and [proxy status tests](../../src/serve.rs) `proxy_login_status_exposes_only_permitted_names_and_deadlines`

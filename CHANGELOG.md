@@ -4,6 +4,9 @@
 
 ### Added
 
+- Proxy clients can monitor sign-in status through `GET /remuda/v1/logins`
+  using their existing key, within its routing permissions.
+
 - `remuda proxy-https` serves HTTPS on the proxy port, reloads renewed
   certificate files and sets the public address shown to clients. Status and
   `remuda doctor` warn about certificates due to expire within 14 days.

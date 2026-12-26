@@ -562,6 +562,12 @@ fails with `EHOSTUNREACH` until remuda is allowed under System Settings,
 Privacy & Security, Local Network. A `serve` started from Terminal or over SSH
 is not held to it.
 
+An authenticated `GET /remuda/v1/logins` on the same port lists each
+login's CLI, name, sign-in state and refresh deadline. An unrestricted
+key sees every stored login on the served CLIs. A scoped key sees only
+verified accounts permitted by both the key and an applicable alias.
+Checking status leaves credentials untouched.
+
 ### HTTPS for the proxy
 
 On the machine running `remuda serve`, point the proxy at a PEM certificate
