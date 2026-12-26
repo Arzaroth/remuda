@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answers, heading, opening, seeded, type Field } from './signin';
+import { answers, heading, opening, seeded, warning, type Field } from './signin';
 
 const region: Field = { name: 'region', label: 'the region', choices: ['global', 'cn'] };
 const management: Field = {
@@ -49,4 +49,14 @@ describe('where a sign-in opens', () => {
     expect(opening(null, 'profile')).toEqual({ by: 'hand' });
     expect(opening(null, undefined)).toEqual({ by: 'hand' });
   });
+});
+
+it('warns for the last week and for a refusal without a known end date', () => {
+  const end = 7 * 86400000;
+  const c = { refreshTokenExpiresAt: end };
+  expect(warning(c, -1)).toBeNull();
+  expect(warning(c, 0)).toContain('sign-in ends');
+  expect(warning(c, end)).toBe('needs sign-in');
+  expect(warning({ refreshTokenExpiresAt: null, needsSignIn: true }, 0)).toBe('needs sign-in');
+  expect(warning({ refreshTokenExpiresAt: null }, 0)).toBeNull();
 });

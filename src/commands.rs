@@ -1625,6 +1625,40 @@ mod tests {
         assert!(report.problems[0].starts_with("claude/dead: the refresh token was rejected"));
         assert!(text(err).contains("claude/dead: the refresh token was rejected"));
         assert_eq!(e.stored_refresh_token("dead").as_deref(), Some("r-dead"));
+        let lives = live(&e, LiveState::SignedOut);
+        let state = list_json(&e.store, &lives).unwrap();
+        assert_eq!(state["credentials"][0]["needsSignIn"], true);
+        let mut out = vec![];
+        list(&e.store, &lives, false, &mut out).unwrap();
+        assert!(text(out).contains("needs sign-in. Run `remuda login dead`"));
+        let mut entry = e.store.get("claude", "dead").unwrap().unwrap();
+        entry.creds[OAUTH_KEY]["refreshToken"] = json!("rotated");
+        assert!(!ops::needs_sign_in(&e.store, &e.claude, &entry, now_ms()));
+        entry.creds[OAUTH_KEY]["refreshToken"] = json!("r-dead");
+        entry.meta.captured_at += 1;
+        assert!(!ops::needs_sign_in(&e.store, &e.claude, &entry, now_ms()));
+    }
+
+    #[test]
+    fn temporary_refresh_failures_leave_the_warning_deadline_alone() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", "/v1/oauth/token")
+            .with_status(503)
+            .with_body(r#"{"error":"invalid_grant"}"#)
+            .create();
+        let e = env(&server.url());
+        e.stored("work", "u-work", HOUR);
+        let mut entry = e.store.get("claude", "work").unwrap().unwrap();
+        assert!(ops::refresh_saved(&e.store, &e.claude, &mut entry).is_err());
+        let end = e.claude.refresh_expires_at(&entry.creds).unwrap();
+        let at = |now| sign_in_warning(&e.store, &e.claude, &entry, now);
+        assert!(at(end - 168 * HOUR - 1).is_none());
+        assert_eq!(
+            at(end - 168 * HOUR).unwrap(),
+            "sign-in ends in 7d. Run `remuda login work`"
+        );
+        assert!(at(end).unwrap().starts_with("needs sign-in"));
     }
 
     /// The verifier each code exchange sent, for checking against the
