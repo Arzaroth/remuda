@@ -731,11 +731,10 @@ pub fn auto(
         return Ok(());
     }
     let mut usage = crate::gauge::read(snapshot);
-    if config.auto.values().any(|auto| auto.balance)
-        && let Some(usage) = &mut usage
-    {
-        crate::planned::forecast(store, usage, lives)?;
-    }
+    let plan_error = usage
+        .as_mut()
+        .filter(|_| config.auto.values().any(|auto| auto.balance))
+        .and_then(|usage| crate::planned::forecast(store, usage, lives).err());
     let switches = remuda_core::switches::switches(store);
     let now = jiff::Zoned::now();
     let mut first = true;
@@ -755,7 +754,10 @@ pub fn auto(
             now: &now,
             in_use: &in_use,
         };
-        let decision = crate::auto::assess(auto, live.provider, &live.state, &cx);
+        let decision = match &plan_error {
+            Some(error) if auto.balance => crate::auto::Decision::hold(format!("{error:#}")),
+            _ => crate::auto::assess(auto, live.provider, &live.state, &cx),
+        };
         crate::auto::describe(
             live.provider.name(),
             auto,

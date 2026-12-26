@@ -92,6 +92,18 @@ fn opening(w: &Value) -> Option<i64> {
     w["openedAt"].as_i64().or_else(estimated)
 }
 
+fn sampled_since(usage: &Value, provider: &str, switched: i64) -> bool {
+    if usage["updatedAt"].as_i64().is_none_or(|at| at < switched) {
+        return false;
+    }
+    let asked = &usage["providers"][provider]["askedAt"];
+    asked.is_null()
+        || asked
+            .as_str()
+            .and_then(|at| at.parse::<Timestamp>().ok())
+            .is_some_and(|at| at.as_millisecond() >= switched)
+}
+
 pub fn apply(
     store: &Store,
     usage: &mut Value,
@@ -99,8 +111,13 @@ pub fn apply(
     now: i64,
     lives: &[commands::Live],
 ) {
+    let switches = remuda_core::switches::switches(store);
     plans.retain(|plan| {
-        let active = active_name(lives, &plan.provider);
+        let active = active_name(lives, &plan.provider).filter(|_| {
+            switches
+                .get(&plan.provider)
+                .is_none_or(|at| sampled_since(usage, &plan.provider, *at))
+        });
         if plan.apply(usage, now, active) {
             return true;
         }
@@ -244,7 +261,20 @@ pub fn run(
         }
         Reset::List => {
             if let Some(mut usage) = gauge::read(snapshot) {
-                apply(store, &mut usage, &mut plans, now, &[]);
+                let relevant: Vec<_> = providers
+                    .iter()
+                    .copied()
+                    .filter(|p| {
+                        usage["providers"][p.id()]["windows"]
+                            .as_array()
+                            .is_some_and(|w| !w.is_empty())
+                            && plans
+                                .iter()
+                                .any(|plan| plan.at <= now && plan.provider == p.id())
+                    })
+                    .collect();
+                let lives = commands::sync_all(store, &relevant)?;
+                apply(store, &mut usage, &mut plans, now, &lives);
             }
             for p in plans {
                 writeln!(
