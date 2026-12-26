@@ -494,6 +494,62 @@ mod tests {
     }
 
     #[test]
+    fn older_proxy_edits_keep_tls_without_restoring_revoked_or_rotated_keys() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, file) = file();
+        let laptop = file.add_key("laptop", None).unwrap();
+        let revoked = file.add_key("old", None).unwrap();
+        let rotated = file.add_key("desktop", None).unwrap();
+        let before = file
+            .edit(|s| {
+                s.enabled = true;
+                s.https = Some(Https {
+                    certificate: "chain.pem".into(),
+                    key: "server.key".into(),
+                });
+                s.lan = true;
+                s.public_url = Some("https://proxy.example".into());
+                for key in &mut s.keys {
+                    key.relogin = true;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let local = file.local_path();
+        assert_eq!(
+            std::fs::metadata(&local).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!std::fs::read_to_string(&local).unwrap().contains("rmd-"));
+        let mut disk = read_json(&file.path).unwrap().unwrap();
+        assert_eq!(disk["lan"], false);
+        assert!(disk.get("https").is_none());
+        let keys = disk["keys"].as_array_mut().unwrap();
+        keys.remove(1);
+        keys[1]["key"] = serde_json::json!("rmd-replaced");
+        for key in &mut *keys {
+            key.as_object_mut().unwrap().remove("relogin");
+        }
+        let old = serde_json::json!({"enabled":true, "lan":false, "port":8765, "keys":keys});
+        write_json(&file.path, &old).unwrap();
+        let after = file.read().unwrap();
+        assert_eq!(after.port, 8765);
+        assert!(after.lan);
+        assert_eq!(after.https, before.https);
+        assert_eq!(after.public_url, before.public_url);
+        assert!(after.matching(&laptop.key).unwrap().relogin);
+        assert!(after.matching(&revoked.key).is_none());
+        assert!(after.matching(&rotated.key).is_none());
+        assert!(!after.matching("rmd-replaced").unwrap().relogin);
+        file.edit(|s| {
+            s.keys[0].relogin = false;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!file.read().unwrap().matching(&laptop.key).unwrap().relogin);
+    }
+
+    #[test]
     fn settings_written_by_hand_keep_their_defaults() {
         let (_tmp, f) = file();
         std::fs::create_dir_all(f.path.parent().unwrap()).unwrap();
