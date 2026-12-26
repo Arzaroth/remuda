@@ -11,7 +11,10 @@ before updating a matching live login. If installation fails, a set-aside
 copy survives a subsequent sync of the old live login. Codex also records
 the outgoing and replacement pair before saving, so an equal or earlier
 expiry cannot make sync overwrite the replacement with the old tokens.
-See the [failed installation test](../../crates/remuda-core/src/capture.rs).
+A retry can fail on either side of the credential write. The private marker
+keeps the digest of the still-pending pair alongside the new one, separated
+by a newline. Another retry retains only the pair that still matches the
+live and stored files. See [DEC-20261226-9abf2a](../decisions/DEC-20261226-9abf2a-codex-pending-retry.md).
 
 ## Layout
 
@@ -194,10 +197,9 @@ The credential and sidecar formats read by TokenGauge are unchanged.
 
 ## Sources
 
-- [LoginTarget and guarded installation](../../crates/remuda-core/src/capture.rs), [sign-in tests](../../src/commands.rs)
-
 - [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs)
 - [Pending installation and sync](../../crates/remuda-core/src/ops.rs) `pending_rotation`, `renew_active`
+- [LoginTarget and guarded installation](../../crates/remuda-core/src/capture.rs) `failed_sign_in_retry_preserves_the_pending_codex_installation`, [sign-in tests](../../src/commands.rs)
 - [Early recovery and budget tests](../../src/recovery.rs)
 - [Scheduled rotation tests](../../tests/cli.rs)
 - [Shim links](../../src/shims.rs) `CLIS`, and [tests/cli.rs](../../tests/cli.rs) `a_routed_grok_starts_in_the_project_on_a_copy_that_cannot_renew`

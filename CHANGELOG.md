@@ -38,6 +38,8 @@
 
 - Sign in on the page or run `remuda login work` to renew the same account
   in both the store and the active CLI. No sign-out or `--force` is needed.
+- If Codex cannot install a renewed login, a failed sign-in retry now
+  preserves the last credentials saved in the store.
 
 ## [0.54.0] - 2026-12-25
 

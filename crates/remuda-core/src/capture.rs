@@ -293,6 +293,68 @@ mod tests {
     }
 
     #[test]
+    fn failed_sign_in_retry_preserves_the_pending_codex_installation() {
+        use crate::codex::testing::{auth, codex};
+        let e = env(&OFFLINE);
+        let p = codex(e.tmp.path(), &OFFLINE);
+        let login = |token| {
+            let creds = auth("acct-1", token, token, 1_900_000_000);
+            let id = p.identify(&creds).unwrap();
+            Entry::new("codex", "work", creds, id, 1)
+        };
+        let live = login("old").creds;
+        crate::fsx::write_json(&e.tmp.path().join("auth.json"), &live).unwrap();
+        let install = e
+            .tmp
+            .path()
+            .join(format!(".auth.json.remuda-{}", std::process::id()));
+        let save = e
+            .store
+            .root()
+            .join(format!("codex/.work.json.remuda-{}", std::process::id()));
+        std::fs::create_dir(&install).unwrap();
+        let pending = login("pending");
+        let attempt = |entry: &Entry| persist_login(&e.store, &p, entry, Some(live.clone()));
+        assert!(
+            attempt(&pending)
+                .unwrap_err()
+                .to_string()
+                .contains("could not update")
+        );
+        for token in ["retry", "another"] {
+            std::fs::create_dir(&save).unwrap();
+            assert!(
+                attempt(&login(token))
+                    .unwrap_err()
+                    .to_string()
+                    .contains("could not save")
+            );
+            std::fs::remove_dir(&save).unwrap();
+            crate::ops::sync_live(&e.store, &p).unwrap();
+            assert_eq!(
+                e.store.get("codex", "work").unwrap().unwrap().creds,
+                pending.creds
+            );
+        }
+        let next = login("saved");
+        assert!(
+            attempt(&next)
+                .unwrap_err()
+                .to_string()
+                .contains("could not update")
+        );
+        crate::ops::sync_live(&e.store, &p).unwrap();
+        assert_eq!(
+            e.store.get("codex", "work").unwrap().unwrap().creds,
+            next.creds
+        );
+        assert_eq!(p.live().unwrap(), Some(live.clone()));
+        std::fs::remove_dir(install).unwrap();
+        attempt(&next).unwrap();
+        assert_eq!(p.live().unwrap(), Some(next.creds));
+    }
+
+    #[test]
     fn failed_codex_install_keeps_equal_expiry_tokens_through_sync() {
         use crate::codex::testing::{auth, codex};
         let e = env(&OFFLINE);
