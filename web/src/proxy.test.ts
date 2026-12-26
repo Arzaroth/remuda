@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseUrl, blocked, exports, keyLabel, masked, scopeAliases, status } from './proxy';
+import { baseUrl, blocked, exports, keyLabel, masked, pairingDetails, pairingTarget, scopeAliases, status } from './proxy';
 import type { Proxy } from './types';
 
 const proxy = (over: Partial<Proxy> = {}): Proxy => ({
@@ -99,5 +99,22 @@ describe('scoped key labels', () => {
     expect(keyLabel(key({ aliases: ['claude-opus-5-5', 'ocr'], fallback: 'claude-opus-5-5', policy: 'work' }))).toBe(
       'ci · claude-opus-5-5, ocr, others to claude-opus-5-5 / work',
     );
+  });
+});
+
+describe('proxy pairing', () => {
+  const url = 'https://[::1]:8317';
+  const fingerprint = 'ab'.repeat(32);
+
+  it('round-trips an origin and a full fingerprint without a key', () => {
+    expect(pairingTarget(pairingDetails(url, fingerprint.toUpperCase()))).toEqual({ url, fingerprint });
+    expect(pairingTarget(url)).toEqual({ url, fingerprint: null });
+  });
+
+  it('never treats malformed pairing details as ordinary trust', () => {
+    for (const fragment of ['', 'sha256=abc', 'sha256=' + fingerprint + '#', 'sha256=' + 'x'.repeat(64)]) {
+      expect(pairingTarget(url + '#' + fragment)).toBeNull();
+    }
+    expect(pairingTarget(pairingDetails('http://127.0.0.1', fingerprint))).toBeNull();
   });
 });

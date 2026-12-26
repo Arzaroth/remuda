@@ -14,7 +14,7 @@
 
 **Where** `Cargo.toml` `Cargo.lock` `src/main.rs#ProxyHttps` `src/proxy/settings.rs#self_signed` `src/watch.rs#Key` `src/watch/login.rs#send` `src/watch/pin.rs#verify_server_cert` `src/serve.rs#certificate_state` `web/src/components/Pairing.tsx#Certificate` `web/src/components/Health.tsx#AddWatch` `web/src/components/Proxy.tsx#Certificate` `web/src/proxy.ts#pairingTarget` `web/src/types.ts` `web/src/styles.css`
 
-**Tests** `src/serve.rs#proxy_https_reloads_files_without_downgrading_a_failed_handshake`
+**Tests** `src/serve.rs#proxy_pairing_checks_the_leaf_before_saving_and_after_rotation` `src/serve.rs#watched_sign_in_uses_the_pin_for_both_requests_and_refresh` `src/watch/pin.rs#matching_fingerprint_still_requires_the_right_host_and_dates` `tests/cli.rs#proxy_https_generates_private_files_and_requires_explicit_rotation` `web/src/proxy.test.ts`
 
 **Evidence** The maintainer requested web setup after the 0.56.0 release. DEC-20261226-709272 introduced file-backed HTTPS. DEC-20261226-15eb25 introduced watches.
 

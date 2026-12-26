@@ -175,6 +175,57 @@ impl Home {
 }
 
 #[test]
+fn proxy_https_generates_private_files_and_requires_explicit_rotation() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.ok(&["watch"]);
+    let args = [
+        "proxy-https",
+        "--self-signed",
+        "--public-url",
+        "https://[::1]:8317",
+    ];
+    let show = ["proxy-https", "--show"];
+    home.fails(&show);
+    let output = home.ok(&args);
+    let line = output
+        .lines()
+        .find(|line| line.starts_with("Pairing details: "))
+        .unwrap();
+    let details = line.strip_prefix("Pairing details: ").unwrap();
+    let pin = details.strip_prefix("https://[::1]:8317#sha256=").unwrap();
+    assert_eq!(pin.len(), 64);
+    assert!(!output.contains("PRIVATE KEY"));
+    let file = home.path(".local/share/remuda/credentials/.proxy.local.json");
+    let local = read(&file);
+    assert_eq!(local["httpsLan"], false);
+    for field in ["key", "certificate"] {
+        let path = Path::new(local["https"][field].as_str().unwrap());
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    home.fails(&args);
+    home.fails(&[
+        "proxy-https",
+        "--self-signed",
+        "--replace",
+        "--public-url",
+        "http://bad.example",
+    ]);
+    assert!(home.ok(&show).contains(details));
+    assert!(
+        home.fails(&["watch", "add", details, "--fingerprint", pin])
+            .contains("only once")
+    );
+    let replaced = home.ok(&[args[0], args[1], args[2], args[3], "--replace"]);
+    assert!(!replaced.contains(pin));
+    home.ok(&["proxy-https", "--off"]);
+    home.fails(&show);
+}
+
+#[test]
 fn proxy_https_keeps_older_listeners_local_and_rejects_bad_updates() {
     let home = Home::new();
     let file = home.path(".local/share/remuda/credentials/.proxy.json");

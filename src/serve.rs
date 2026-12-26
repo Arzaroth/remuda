@@ -2809,7 +2809,14 @@ mod tests {
         assert_eq!(here["watched"][0]["name"], "box");
         assert!(!here.to_string().contains("rmd-private"));
         assert!(state(true).get("watched").is_none());
-        for path in ["/api/watch/login", "/api/watch/login/finish"] {
+        assert!(state(true)["proxy"]["certificate"].is_null());
+        for path in [
+            "/api/watch/login",
+            "/api/watch/login/finish",
+            "/api/watch/add",
+            "/api/watch/remove",
+            "/api/proxy/https",
+        ] {
             let error = app
                 .api(
                     "POST",
@@ -4093,6 +4100,96 @@ mod tests {
     }
 
     #[test]
+    fn proxy_pairing_checks_the_leaf_before_saving_and_after_rotation() {
+        let server = env(&OFFLINE);
+        let proxy = Arc::new(app(&server, &OFFLINE));
+        let key = proxy.proxy_file().add_key("desktop", None).unwrap();
+        proxy
+            .proxy_file()
+            .edit(|s| {
+                s.enabled = true;
+                s.port = 0;
+                Ok(())
+            })
+            .unwrap();
+        proxy.start();
+        let addr = proxy.proxy.status().0.unwrap();
+        let url = format!("https://{addr}");
+        let cert = || proxy.proxy_state(true)["certificate"].clone();
+        let change = |action: &str, registration: &Value, replace: bool| {
+            call(
+                &proxy,
+                "POST",
+                "/api/proxy/https",
+                json!({"action":action,"registration":registration,"replace":replace,"url":url}),
+            )
+        };
+        let initial = cert();
+        let (status, msg) = change("generate", &initial["registration"], false);
+        assert_eq!(status, 200, "{msg}");
+        let first = cert();
+        assert_eq!(first["selfIssued"], true);
+        let pin = first["fingerprint"].as_str().unwrap();
+        assert_eq!(pin.len(), 64);
+        assert!(first["expires"].as_i64().unwrap() > fsx::now_ms());
+        assert_eq!(change("generate", &initial["registration"], true).0, 400);
+        assert_eq!(change("generate", &first["registration"], false).0, 400);
+        assert!(!proxy.proxy_file().read().unwrap().lan);
+        let desktop = env(&OFFLINE);
+        let page = app(&desktop, &OFFLINE);
+        let add = |base: &str, pin: Value| {
+            call(
+                &page,
+                "POST",
+                "/api/watch/add",
+                json!({
+                    "name":"desk","url":base,"fingerprint":pin,"key":key.key
+                }),
+            )
+        };
+        let watched = || crate::watch::summaries(&desktop.store).unwrap();
+        for bad in [Value::Null, json!(""), json!("00".repeat(32)), json!(false)] {
+            let (status, reply) = add(&url, bad);
+            assert_eq!(status, 400);
+            assert!(!reply.to_string().contains(&key.key));
+        }
+        assert_eq!(add(&format!("http://{addr}"), json!(pin)).0, 400);
+        assert!(watched().as_array().unwrap().is_empty());
+        let (status, reply) = add(&url, json!(pin.to_uppercase()));
+        assert_eq!(status, 200, "{reply}");
+        assert_eq!(watched()[0]["fingerprint"], pin);
+        assert!(!watched().to_string().contains(&key.key));
+        let old = watched()[0]["registration"].clone();
+        assert_eq!(change("generate", &first["registration"], true).0, 200);
+        let second = cert();
+        assert_ne!(second["fingerprint"], pin);
+        let mut out = Vec::new();
+        assert!(crate::watch::run(&desktop.store, None, false, &mut out).is_err());
+        assert!(
+            watched()[0]["problem"]
+                .as_str()
+                .unwrap()
+                .contains("pinned certificate")
+        );
+        let remove = |registration: &Value| {
+            call(
+                &page,
+                "POST",
+                "/api/watch/remove",
+                json!({"name":"desk","registration":registration}),
+            )
+        };
+        assert_eq!(remove(&old).0, 200);
+        assert_eq!(add(&url, second["fingerprint"].clone()).0, 200);
+        assert_eq!(remove(&old).0, 400);
+        assert_eq!(remove(&watched()[0]["registration"]).0, 200);
+        assert!(watched().as_array().unwrap().is_empty());
+        assert_eq!(change("off", &second["registration"], false).0, 200);
+        assert!(!proxy.proxy_file().read().unwrap().lan);
+        assert!(cert()["fingerprint"].is_null());
+    }
+
+    #[test]
     fn proxy_https_reloads_files_without_downgrading_a_failed_handshake() {
         let e = env(&OFFLINE);
         let app = Arc::new(app(&e, &OFFLINE));
@@ -5040,15 +5137,20 @@ mod tests {
 
     #[test]
     fn watched_sign_in_from_status_renews_only_the_server_and_updates_the_desktop() {
-        watched_sign_in(false);
+        watched_sign_in(false, false);
     }
 
     #[test]
     fn watched_sign_in_refreshes_status_and_reports_a_failed_active_install() {
-        watched_sign_in(true);
+        watched_sign_in(true, false);
     }
 
-    fn watched_sign_in(block_install: bool) {
+    #[test]
+    fn watched_sign_in_uses_the_pin_for_both_requests_and_refresh() {
+        watched_sign_in(false, true);
+    }
+
+    fn watched_sign_in(block_install: bool, pinned: bool) {
         let mut provider = mockito::Server::new();
         let token = provider
             .mock("POST", "/v1/oauth/token")
@@ -5084,14 +5186,34 @@ mod tests {
         let desktop = env(&OFFLINE);
         let page = app(&desktop, &OFFLINE);
         let watch = desktop.store.root().join(".watch.json");
-        fsx::write_json(
-            &watch,
-            &json!({"box":{
-                "origin":format!("http://{}",proxy.proxy.status().0.unwrap()),
-                "key":key.key,"updated":1,"logins":[],"delivered":{},"offline":false
-            }}),
-        )
-        .unwrap();
+        if pinned {
+            let url = format!("https://{}", proxy.proxy.status().0.unwrap());
+            let pin = settings
+                .self_signed(Some(&url), false)
+                .unwrap()
+                .https
+                .unwrap()
+                .inspect(fsx::now_ms())
+                .unwrap()
+                .fingerprint;
+            crate::watch::add(
+                &desktop.store,
+                &url,
+                Some("box"),
+                key.key.clone(),
+                Some(&pin),
+            )
+            .unwrap();
+        } else {
+            fsx::write_json(
+                &watch,
+                &json!({"box":{
+                    "origin":format!("http://{}",proxy.proxy.status().0.unwrap()),
+                    "key":key.key,"updated":1,"logins":[],"delivered":{},"offline":false
+                }}),
+            )
+            .unwrap();
+        }
         let registration =
             call(&page, "GET", "/api/state", Value::Null).1["watched"][0]["registration"].clone();
         let original = fsx::read_json(&watch).unwrap().unwrap();

@@ -84,3 +84,35 @@ impl ServerCertVerifier for Pin {
             .supported_schemes()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_fingerprint_still_requires_the_right_host_and_dates() {
+        let mut params = rcgen::CertificateParams::new(vec!["box.example".into()]).unwrap();
+        params.not_before = rcgen::date_time_ymd(2026, 1, 1);
+        params.not_after = rcgen::date_time_ymd(2027, 1, 1);
+        let cert = params
+            .self_signed(&rcgen::KeyPair::generate().unwrap())
+            .unwrap();
+        let verifier = Pin {
+            fingerprint: inferfolio::credentials::digest(cert.der()),
+            provider: Arc::new(crypto::aws_lc_rs::default_provider()),
+        };
+        let check = |host: &'static str, seconds| {
+            verifier.verify_server_cert(
+                cert.der(),
+                &[],
+                &ServerName::try_from(host).unwrap(),
+                &[],
+                UnixTime::since_unix_epoch(std::time::Duration::from_secs(seconds)),
+            )
+        };
+        assert!(check("box.example", 1780000000).is_ok());
+        assert!(check("other.example", 1780000000).is_err());
+        assert!(check("box.example", 1750000000).is_err());
+        assert!(check("box.example", 1810000000).is_err());
+    }
+}
