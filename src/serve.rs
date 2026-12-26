@@ -1909,6 +1909,111 @@ mod tests {
     }
 
     #[test]
+    fn proxy_login_status_exposes_only_permitted_names_and_deadlines() {
+        let e = env(&OFFLINE);
+        let now = fsx::now_ms();
+        for name in ["team", "personal", "excluded", "other"] {
+            e.stored(name, name, -HOUR);
+        }
+        let mut team = e.store.get("claude", "team").unwrap().unwrap();
+        team.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now - 1);
+        e.store.save(&team).unwrap();
+        let mut personal = e.store.get("claude", "personal").unwrap().unwrap();
+        personal.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now + HOUR);
+        e.store.save(&personal).unwrap();
+        let app = Arc::new(app(&e, &OFFLINE));
+        let grant =
+            |name| crate::routing::Account::from(&e.store.get("claude", name).unwrap().unwrap()).id;
+        let rules = json!({
+            "groups":[],"projects":[],"unmatched":"deny",
+            "policies":[
+                {"name":"alias","accounts":[grant("team"),grant("personal")],"groups":[],"useAuto":false,"requireQuota":false},
+                {"name":"client","accounts":[grant("team"),grant("excluded")],"groups":[],"useAuto":false,"requireQuota":false}
+            ],
+            "aliases":[{"name":"work","policy":"alias","models":["claude/first"]}]
+        });
+        let (status, saved) = call(
+            &app,
+            "POST",
+            "/api/routing",
+            json!({"routing":rules,"version":""}),
+        );
+        assert_eq!(status, 200, "{saved}");
+        let file = app.proxy_file();
+        let limited = file
+            .add_key(
+                "client",
+                Some(proxy::settings::Scope {
+                    policy: "client".into(),
+                    aliases: vec!["work".into()],
+                    fallback: None,
+                }),
+            )
+            .unwrap();
+        let full = file.add_key("personal", None).unwrap();
+        file.edit(|s| {
+            s.port = 0;
+            s.enabled = true;
+            Ok(())
+        })
+        .unwrap();
+        app.start();
+        let url = format!("http://{}/remuda/v1/logins", app.proxy.status().0.unwrap());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let get = |key: &str| client.get(&url).bearer_auth(key).send().unwrap();
+        assert_eq!(client.get(&url).send().unwrap().status(), 401);
+        let reply = get(&limited.key);
+        assert_eq!(reply.status(), 200);
+        assert_eq!(reply.headers()["cache-control"], "no-store");
+        let permitted = json!({"logins":[{"provider":"claude","name":"team","state":"needsSignIn","refreshTokenExpiresAt":now-1}]});
+        assert_eq!(reply.json::<Value>().unwrap(), permitted);
+        let all = get(&full.key).json::<Value>().unwrap();
+        let rows = all["logins"].as_array().unwrap();
+        assert_eq!(rows.len(), 4);
+        assert!(rows.iter().all(|r| r.as_object().unwrap().len() == 4));
+        assert!(
+            rows.iter()
+                .any(|r| r["name"] == "personal" && r["state"] == "expiring")
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r["name"] == "other" && r["state"] == "ok")
+        );
+        assert_eq!(e.stored_refresh_token("team").as_deref(), Some("r-team"));
+        let path = e.store.root().join("claude/team.json");
+        let mut changed = team.creds;
+        changed[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now + HOUR);
+        crate::fsx::write_json(&path, &changed).unwrap();
+        assert_eq!(
+            get(&limited.key).json::<Value>().unwrap(),
+            json!({"logins":[]})
+        );
+        assert!(
+            get(&full.key).json::<Value>().unwrap()["logins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["name"] == "team" && r["state"] == "unverified")
+        );
+        e.stored("team", "replacement", HOUR);
+        assert_eq!(
+            get(&limited.key).json::<Value>().unwrap(),
+            json!({"logins":[]})
+        );
+        file.remove_key(&limited.id).unwrap();
+        assert_eq!(get(&limited.key).status(), 401);
+        assert_eq!(
+            proxy::Backend::login_status(app.as_ref(), &limited.key)
+                .unwrap_err()
+                .status,
+            401
+        );
+    }
+
+    #[test]
     fn scoped_routing_checks_both_policies_on_every_attempt_and_never_uses_the_live_login() {
         let mut server = mockito::Server::new();
         let e = env(&server.url());
