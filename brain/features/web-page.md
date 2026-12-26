@@ -656,11 +656,14 @@ repeatable, `--loopback-only` for a front end alone), and `remuda remote off` en
 
 On the server's local API proxy card, **Proxy HTTPS** can generate a
 certificate, replace one after confirmation or clear HTTPS and restrict
-the listener to loopback. The server checks the displayed configuration
+Remuda's listener to loopback. Clearing leaves reverse proxies and access keys
+in place. A pending first setup shows which origin can recover LAN access.
+The server checks the displayed configuration
 before making changes. The page accepts a URL and never accepts private key
 paths or material. Self-signed pairing details include the URL and fingerprint.
 On the desktop, **Watch another machine** in Status takes these details
-or a trusted URL plus a separately entered proxy key. The server verifies
+or a trusted URL plus a separately entered proxy key. Numeric loopback HTTP
+shows a plaintext warning before submission. The desktop verifies
 connectivity before saving. **Stop watching** confirms the displayed
 registration and forgets the key on this desktop. These actions use
 `/api/proxy/https`, `/api/watch/add` and `/api/watch/remove` locally.

@@ -683,7 +683,9 @@ remuda proxy-https --self-signed --public-url https://192.168.1.20:8317
 remuda proxy-https --show
 ```
 
-Without a URL, generation uses the detected LAN address and configured port.
+Omit `--public-url` to keep the configured URL. If none is saved, Remuda uses
+the detected LAN address and configured port. If first-time setup is interrupted,
+retry with the same URL to restore the previous LAN setting over HTTPS.
 On the desktop, pass the entire pairing string as one argument to
 `remuda watch add 'https://192.168.1.20:8317#sha256=…' --name box`,
 replacing the ellipsis with the full fingerprint. Alternatively, pass the
@@ -694,7 +696,8 @@ The certificate lasts one year. To replace it, confirm in the API proxy card
 or repeat the generation command with `--replace`. Remove the old watch and
 pair again with the new fingerprint. Other clients such as Claude Code and
 Codex need their own certificate trust configuration. `--show` prints the
-public certificate path. Keep the private key on the server.
+public certificate path, fingerprint and expiry even after expiration.
+Keep the private key on the server.
 
 #### Existing certificates and reverse proxies
 
@@ -720,7 +723,9 @@ If a reverse proxy already handles HTTPS, keep Remuda on loopback and set
 only `remuda proxy-https --public-url https://proxy.example.com`. This
 changes the URLs the page offers clients. It leaves Remuda's own transport
 unchanged. Run `remuda proxy-https --off` to clear both settings and
-return to loopback. The web page has separate remote access settings.
+bind Remuda's own listener to loopback. Existing keys and external forwarding
+remain active. Disable forwarding at the reverse proxy or revoke the keys to
+stop access through it. The web page has separate remote access settings.
 
 If you temporarily run an older version without proxy HTTPS, leave
 "Reachable from other machines" off. Turning it on there exposes HTTP.

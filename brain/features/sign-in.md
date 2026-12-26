@@ -148,9 +148,11 @@ The page offers the same flow in two calls; see [web-page.md](web-page.md).
 `remuda login --on MACHINE NAME` and the local Status page start with
 the saved URL and proxy key. The page offers this action when the last check reported renewal permission. The desktop checks the provider link before
 showing it. The [pinned verifier](../../src/watch/pin.rs) applies on begin, finish
-and status refresh. A change to the URL, fingerprint or key during authorization invalidates
-the attempt. The desktop forwards the pasted code or waits for device
-authorization and refreshes the watch results after confirmation.
+and status refresh. Before sending the finish request, the desktop checks
+the saved URL, fingerprint and key against the original registration. A change
+detected then stops the request. A request already in flight can finish
+against its original destination. The desktop checks the binding again
+before refreshing status and skips the refresh if the watch changed.
 The local page binds Begin to the displayed registration. When the login was
 saved but the active CLI write failed, the desktop refreshes status and
 directs the user to the server for recovery. See the [failure test](../../src/serve.rs)

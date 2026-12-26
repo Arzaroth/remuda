@@ -66,7 +66,14 @@ Errors are written in the client's shape: Anthropic's
 
 [Generation](../../src/proxy/settings.rs) writes a fresh certificate and
 matching private key under a unique private directory before committing the
-paths. Only the local API proxy card can change these settings through the web.
+paths. During first setup on an HTTP LAN proxy, the primary file records
+`lan: false` and a temporary `pendingHttpsLan` origin together. The marker
+never enables HTTP. It lets self-signed setup restore the TLS LAN choice for
+the same origin after an interruption. A successful write clears it after the
+TLS companion is in place. See [the retry decision](../decisions/DEC-20261226-c89282-proxy-https-retry.md)
+and [the interrupted write test](../../src/proxy/settings.rs)
+`interrupted_https_setup_recovers_lan_only_for_the_same_origin`.
+Only the local API proxy card can change these settings through the web.
 The [watch verifier](../../src/watch/pin.rs) compares the full SHA-256 digest
 of the leaf DER to the trusted fingerprint, then verifies that certificate
 as its own trust anchor with rustls, including hostname, validity and the

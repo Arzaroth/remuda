@@ -123,17 +123,21 @@ The page's own listener is unchanged.
 
 Use **Proxy HTTPS** on the local API proxy card or
 `remuda proxy-https --self-signed --public-url https://server.example:8317`.
-The URL determines the certificate's name or IP. The CLI can infer the LAN IP
-and port when the URL is omitted. Creation leaves enablement and reachability
-unchanged. Check that clients can reach the advertised port. Copy pairing
+The URL determines the certificate's name or IP. Without an override the CLI
+keeps the configured URL, falling back to the LAN address and configured port.
+An interrupted first setup for a LAN proxy leaves HTTP on loopback. Retrying
+the same origin restores LAN over HTTPS. Clearing the setting cancels recovery. Check that clients can reach the advertised port. Copy pairing
 details to desktop Status or use `remuda proxy-https --show` for the
-fingerprint, expiry and public certificate path. The proxy key travels
+fingerprint, expiry and public certificate path. Expired and future certificates
+show the date problem and omit pairing details. The proxy key travels
 separately. Client trust for inference is independent of watch pairing.
 
 The certificate lasts one year. Confirm replacement in the card or supply
 `--replace` with `--self-signed`, then pair desktops again. See
 [the generation and rotation test](../../tests/cli.rs)
-`proxy_https_generates_private_files_and_requires_explicit_rotation`.
+`proxy_https_generates_private_files_and_requires_explicit_rotation`,
+`proxy_https_rotation_reuses_the_saved_origin_until_overridden` and
+`proxy_https_show_reports_invalid_dates_without_offering_pairing`.
 
 ### LAN access
 
