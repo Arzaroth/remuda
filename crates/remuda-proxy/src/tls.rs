@@ -94,3 +94,32 @@ impl Connection for StreamOwned<ServerConnection, Transport> {
         let _ = self.flush();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    #[test]
+    fn tls_transport_rechecks_the_deadline_between_reads() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let mut transport = Transport {
+            stream: listener.accept().unwrap().0,
+            deadline: Instant::now() + Duration::from_secs(2),
+            handshaking: false,
+        };
+        client.write_all(b"abc").unwrap();
+        let mut byte = [0];
+        transport.read_exact(&mut byte).unwrap();
+        transport.deadline = Instant::now();
+        assert_eq!(
+            transport.read(&mut byte).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        transport.deadline = Instant::now() + Duration::from_secs(2);
+        transport.read_exact(&mut byte).unwrap();
+        assert_eq!(&byte, b"b");
+    }
+}
