@@ -7,7 +7,9 @@
 - Renew an existing login on a watched server with `remuda login --on` or
   the local Status page. Each proxy key can opt in to remote sign-in for
   accounts within its permissions. The switch is off by default.
-  Reminders say where to sign in based on that permission.
+  Reminders say where to sign in based on that permission. If the server
+  saves a login but cannot update the active CLI, the desktop reports which
+  step failed.
 
 - `remuda watch` monitors sign-ins on multiple proxies, lists the last
   results on the local Status page and sends desktop reminders even when

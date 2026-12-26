@@ -118,7 +118,12 @@ that if the credential cannot follow.
 CLI's login; see [distribution.md](distribution.md). `<store>/.last-refresh.json`
 records the last scheduled refresh for the page; see
 [../features/refresh.md](../features/refresh.md). `<store>/.proxy.json` holds
-the proxy's settings and access keys; see [proxy.md](proxy.md).
+the proxy's keys, port and HTTP settings. The private
+`.proxy.local.json` keeps TLS paths, the HTTPS LAN switch, public URL and
+digests of key registrations opted into renewal. A key must still exist and
+match its ID, creation time, secret and scope. See [proxy.md](proxy.md)
+and [the rollback test](../../src/proxy/settings.rs)
+`older_proxy_edits_keep_tls_without_restoring_revoked_or_rotated_keys`.
 `<store>/.last-switch.json`
 records when each provider was last switched; see
 [../features/switching.md](../features/switching.md). None is under a

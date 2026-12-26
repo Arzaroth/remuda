@@ -198,7 +198,8 @@ Without a URL, `remuda watch add` offers to reuse an Anthropic or OpenAI
 base URL and matching Remuda key from the environment. The command checks
 the connection before saving the key in the private local store. A
 restricted key shows only the logins it can use. For a tunnel, you can
-also use HTTP on a numeric loopback address.
+also use HTTP on a numeric loopback address. IPv6 addresses get a name
+starting with `ipv6-`. Use `--name` to choose a shorter one.
 
 Enable the refresh timer on your desktop to check watched machines every
 30 minutes. Reminders follow the local sign-in schedule. A machine that has not
@@ -217,7 +218,10 @@ remuda login --on box -p codex work
 
 Open the provider link and follow the prompt. Choose the same account.
 The server keeps the new credentials. Remote sign-in cannot add a login,
-replace it with a different account or take `--force`.
+replace it with a different account or take `--force`. If Remuda reports
+that the login was saved but the active CLI update failed, close that CLI
+on the server. Run `remuda doctor` there and check that the service can
+write the CLI's login files before using the saved login again.
 
 To stop monitoring a machine and delete its saved key from your desktop,
 run `remuda watch remove box`. The key still works on the server.
@@ -676,6 +680,12 @@ changes the URLs the page offers clients. It leaves Remuda's own transport
 unchanged. Run `remuda proxy-https --off` to clear both settings and
 return to loopback. The web page has separate remote access settings.
 
+If you temporarily run an older version without proxy HTTPS, leave
+"Reachable from other machines" off. Turning it on there exposes HTTP.
+When you upgrade again, Remuda reads the local HTTPS settings and keeps
+remote sign-in enabled only for matching keys. Removing or rotating a key
+in the older version still takes effect.
+
 ## How a switch works
 
 For Claude Code, a switch rewrites two keys and nothing else: `claudeAiOauth` in
@@ -797,6 +807,8 @@ copilot/<name>.json       {"key": ...}, a GitHub token
                           organization: <accountUuid>__<organizationUuid>),
                           email, capturedAt, label, the credential's
                           credsDigest, and Claude's oauthAccount block
+.proxy.json               proxy keys, port and HTTP listener settings
+.proxy.local.json         certificate paths, HTTPS listener settings, public URL and renewal grants
 .watch.json               watched machines, proxy keys and last results
 .sign-in-notices.json     last desktop reminder for each local login
 .dirs.json                where the last interactive command found each

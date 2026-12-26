@@ -16,7 +16,7 @@ handling. Remuda enables it explicitly.
 
 `App` holds a `proxy::Control` and a weak reference to itself, set by
 `App::start` once `main` has put it in an `Arc`. `App::apply_proxy` reads
-`<store>/.proxy.json` and passes the binding to `Control::apply`, which starts, moves or
+`<store>/.proxy.json` and its optional `.proxy.local.json` companion and passes the binding to `Control::apply`, which starts, moves or
 stops the listener to match `enabled`, `port` and `lan`; a port it cannot bind is kept
 as the error the page shows, and `/api/proxy/settings` answers it as an error.
 It runs at start, after every `/api/proxy/settings`, and from `serve::watch`
@@ -39,8 +39,10 @@ runs on its own thread.
    listener rechecks remote plaintext after reading the head in case the
    settings changed. rustls loads the certificate chain and matching key
    for each handshake. Invalid files fail the handshake. On disk, HTTPS
-   stores the LAN switch as `httpsLan` and writes `lan: false`, keeping older
-   listeners on loopback.
+   stores the LAN switch as `httpsLan` in the companion and writes
+   `lan: false` in the key file, keeping older listeners on loopback.
+   Each socket read beneath rustls checks the remaining head, body or
+   drain deadline, even when one plaintext read needs several TCP reads.
 2. The key, `Authorization: Bearer` or `x-api-key`, is checked against every
    key in `.proxy.json` in full, before any body is read
    (`Settings::matching`, which also says which key it was, for the log). No `Host` or
@@ -65,7 +67,10 @@ Errors are written in the client's shape: Anthropic's
 The authenticated `GET /remuda/v1/logins` calls `Backend::login_status`.
 Independent hosts default to 404. Remuda waits up to two seconds for the
 store lock, then rechecks the presented key against the current settings.
-Only served providers contribute logins. [The permission flag](../decisions/DEC-20261226-7a8ae3-watched-login-actions.md)
+Only served providers contribute logins. A missing sidecar or malformed
+entry in a provider being listed returns a generic 503 without identifying
+any affected account. The desktop retains its last contact time and delivery
+records until it receives a complete report. [The permission flag](../decisions/DEC-20261226-7a8ae3-watched-login-actions.md)
 guides the desktop. Every request still checks current access. The response omits emails,
 identity digests, tokens and quota details. It uses the proxy's existing
 `Cache-Control: no-store` response header.
@@ -77,8 +82,11 @@ See [DEC-20261226-f794af](../decisions/DEC-20261226-f794af-proxy-sign-in-status.
 and TLS outside loopback. `Backend::relogin` defaults to 404. Remuda
 accepts `begin` with provider and name, then `finish` with the returned ID
 and optional code. The server binds each attempt to its key, rechecks
-scope before the grant and under the store lock before saving, and returns
-only a success flag on completion. The exchange runs outside the store lock.
+scope before the grant and under the store lock before saving, and reads only
+the requested login for those checks. Up to four calls may run at once.
+A fifth gets 503. The exchange runs outside the store lock. A successful
+completion returns `renewed: true`. If the save succeeds and the active CLI
+write fails, the response carries `saved: true` and `installed: false`.
 The proxy never passes provider error bodies or tokens to a client.
 
 ## Reaching it from other machines (`mod.rs`, `firewall.rs`)

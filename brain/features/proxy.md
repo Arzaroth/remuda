@@ -95,7 +95,10 @@ works only on a provider that takes Anthropic requests. A request that Codex get
 The card makes keys (`rmd-` and 32 random bytes), shows one masked with a
 button to reveal or copy it, and removes them. With no key, every client is
 refused. Keys, `enabled`, `port` and `lan` live in `<store>/.proxy.json` (0600),
-beside `.last-refresh.json`, outside any provider's directory. Switching the
+beside `.last-refresh.json`, outside any provider's directory. The private
+[`.proxy.local.json`](../decisions/DEC-20261226-f6c8f7-proxy-local-settings.md)
+stores HTTPS, the public URL and per-key renewal permissions. Older versions
+leave it alone when editing keys. Keep LAN off while running an older version. Switching the
 proxy on or off, or changing its port, takes effect at once, from the page or
 from a hand edit of the file; a port that cannot be bound is said on the card.
 

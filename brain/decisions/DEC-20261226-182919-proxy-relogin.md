@@ -8,7 +8,7 @@
 
 **When** 2026-12-26
 
-**What** Require TLS on non-loopback connections for `POST /remuda/v1/login`. A key with remote sign-in enabled can start a browser or device login only for an existing verified account it can monitor. Bind the pending grant to that key. Recheck permissions before finishing and under the store lock before saving. The server exchanges the code and returns only a success flag. A different account, concurrent replacement, session conflict or revoked permission stops the save.
+**What** Require TLS on non-loopback connections for `POST /remuda/v1/login`. A key with remote sign-in enabled can start a browser or device login only for an existing verified account it can monitor. Bind the pending grant to that key. Recheck permissions before finishing and under the store lock before saving. The server exchanges the code and returns only outcome flags (DEC-20261226-680fbb). A different account, concurrent replacement, session conflict or revoked permission stops the save.
 
 **Why** Proxy keys are often installed in unattended clients. A holder should gain renewal authority only by explicit choice, without receiving provider credentials, adding a new account or switching the active CLI.
 

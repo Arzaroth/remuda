@@ -150,6 +150,10 @@ the saved URL and proxy key. The page offers this action when the last check rep
 showing it. A change to the URL or key during authorization invalidates
 the attempt. The desktop forwards the pasted code or waits for device
 authorization and refreshes the watch results after confirmation.
+The local page binds Begin to the displayed registration. When the login was
+saved but the active CLI write failed, the desktop refreshes status and
+directs the user to the server for recovery. See the [failure test](../../src/serve.rs)
+`watched_sign_in_refreshes_status_and_reports_a_failed_active_install`.
 See [DEC-20261226-e8741e](../decisions/DEC-20261226-e8741e-login-on.md).
 
 ## Sources

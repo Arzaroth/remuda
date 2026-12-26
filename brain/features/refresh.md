@@ -48,7 +48,10 @@ could not be synced), but not `Failed` itself, which only counts them. The
 page's health line reads it. Only a run with no store at all records nothing.
 Interactive runs record nothing.
 
-After recording the run, Remuda checks stored logins for every provider
+After recording the run, Remuda releases the store lock and takes the
+reminder lock. It then reads a fresh snapshot under the store lock and
+holds the reminder lock through delivery. This prevents delayed runs from
+erasing newer deliveries. Remuda checks stored logins for every provider
 whose directories matched, including on a failed refresh. It releases the
 store lock before asking `notify-send` on Linux or Notification Center on
 macOS to show the login and sign-in command. An unavailable desktop leaves
@@ -66,7 +69,8 @@ See [DEC-20261226-8b809d](../decisions/DEC-20261226-8b809d-sign-in-notifications
 `remuda watch add URL [--name NAME]` reads a proxy key with terminal echo
 off or from stdin. With no URL, it asks before using an Anthropic or OpenAI
 environment pair with a Remuda key. It checks the proxy before saving and
-accepts HTTPS, plus HTTP on a numeric loopback address. Each request has
+accepts HTTPS, plus HTTP on a numeric loopback address. An IPv6 host
+gets the prefix `ipv6-` with colons converted to hyphens. Each request has
 an eight-second deadline and refuses redirects. `remuda watch` checks all
 machines. `remuda watch remove NAME` forgets one. Reminders include
 `login --on` when allowed, otherwise the command to run on the server.
