@@ -125,7 +125,7 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 
 | Command | Does |
 | --- | --- |
-| `remuda import <name> [-p <cli>]` | Store the login the CLI is signed into right now |
+| `remuda import <name> [-p <cli>] [--force]` | Store the current CLI login. Use `--force` to replace an existing name |
 | `remuda login <name> [-p <cli>] [--force] [--no-browser] [--browser <id>] [--window private\|profile\|normal] [--paste\|--no-paste]` | Sign in through the browser. Reusing the name renews the same account and updates the CLI if active. Only an inactive login can be replaced with a different account using `--force`. Prints the link first; Enter opens it where `[login]` in config.toml says, unless `--no-browser` is given or there is no display (`DISPLAY` or `WAYLAND_DISPLAY`), when you open it yourself. Claude and Codex call back to this machine; `--paste` lets a browser elsewhere finish, with a code to paste (Claude) or a device code (Codex), the default over SSH or, on Linux, with no display, and `--no-paste` asks for the callback anyway |
 | `remuda use <name>` | Make a stored credential the one its CLI uses |
 | `remuda export [file] [--move <name>] [--without-s3-keys]` | Send this machine's logins and settings to another one, through wyrmyon or magic-wormhole, or sealed into a file under a passphrase |
@@ -138,7 +138,7 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda shell-init <shell>` | Print functions that start `claude`, `codex` and `grok` on the login pinned where they run |
 | `remuda env <name>` | Print the `export` line that selects a stored API key in a shell |
 | `remuda` | Show every stored login, the one each CLI uses (`●`), and when its credential file was last written |
-| `remuda ls [--json]` | List stored credentials, mark the active ones and show sign-in warnings |
+| `remuda ls [--json]` | List stored credentials and mark active ones. Text warns up to seven days before sign-in expires. In JSON, check `refreshTokenExpiresAt` (Unix milliseconds, or `null` if unknown) for advance notice. `needsSignIn` becomes true on expiry or a recorded refresh refusal |
 | `remuda refresh [name] [--force] [--within MIN]` | Refresh the inactive credentials expiring within `MIN` minutes (default 60), and active logins after `[refresh] active_after` minutes of expiry or repeated Codex usage rejection (default 15) |
 | `remuda label <name> [text]` | Set the label shown beside a credential, or clear it |
 | `remuda rename <name> <new>` | Rename a stored credential |
@@ -313,10 +313,17 @@ to add to `~/.claude/settings.json`. `remuda doctor` says whether they are in.
 
 `remuda serve` listens on `127.0.0.1:7429` and opens a page listing each CLI's
 credentials, with use, refresh, label, rename and remove, an import button for
-a live login nobody stored yet, and sign-in for a new account. Choose
-**Sign in** on an existing login to renew the same account. **Refresh tokens**
-on Status renews tokens that are due for refresh. The page also shows how
-long each credential's tokens have left, what `remuda doctor` finds (the
+a live login nobody stored yet, and sign-in for a new account.
+
+Choose **Sign in** to renew the same account. End any `remuda run` session
+using that login first. For an active API key, **Sign in** is disabled.
+Update the key in the CLI or its environment, then import it. For example,
+after changing `Z_AI_API_KEY` in your shell, run `remuda import -p glm work --force`
+to replace the stored GLM key named `work`.
+
+**Refresh tokens** on Status renews tokens that are due for refresh.
+The page also shows how long each credential's tokens have left,
+what `remuda doctor` finds (the
 service, the refresh timer and its last run, the logins that need signing in
 again), and, when
 [TokenGauge](https://github.com/Arzaroth/TokenGauge) is installed, each login's
@@ -630,8 +637,9 @@ one there, adding it when opencode does not hold it yet, and touches no other
 provider's login. opencode 1, and opencode 2 before it has imported
 `auth.json`, keep it in `auth.json` in opencode's data directory, and a switch
 rewrites the `opencode-go` entry there and nothing else.
-GLM reads `Z_AI_API_KEY` and nothing else, and a program cannot change a
-running shell's environment, so `use` says to run
+For GLM, remuda reads the first nonempty value of `Z_AI_API_KEY` and
+`ZAI_API_TOKEN`.
+A program cannot change a running shell's environment, so `use` says to run
 `eval "$(remuda env glm/<name>)"` instead. The same goes for opencode when
 `OPENCODE_API_KEY` or `OPENCODE_GO_API_KEY` is set, since it wins over the
 stored key.
