@@ -175,6 +175,124 @@ impl Home {
 }
 
 #[test]
+fn proxy_https_generates_private_files_and_requires_explicit_rotation() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.ok(&["watch"]);
+    let args = [
+        "proxy-https",
+        "--self-signed",
+        "--public-url",
+        "https://[::1]:8317",
+    ];
+    let show = ["proxy-https", "--show"];
+    home.fails(&show);
+    let output = home.ok(&args);
+    let line = output
+        .lines()
+        .find(|line| line.starts_with("Pairing details: "))
+        .unwrap();
+    let details = line.strip_prefix("Pairing details: ").unwrap();
+    let pin = details.strip_prefix("https://[::1]:8317#sha256=").unwrap();
+    assert_eq!(pin.len(), 64);
+    assert!(!output.contains("PRIVATE KEY"));
+    let file = home.path(".local/share/remuda/credentials/.proxy.local.json");
+    let local = read(&file);
+    assert_eq!(local["httpsLan"], false);
+    for field in ["key", "certificate"] {
+        let path = Path::new(local["https"][field].as_str().unwrap());
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    home.fails(&args);
+    home.fails(&[
+        "proxy-https",
+        "--self-signed",
+        "--replace",
+        "--public-url",
+        "http://bad.example",
+    ]);
+    assert!(home.ok(&show).contains(details));
+    assert!(
+        home.fails(&["watch", "add", details, "--fingerprint", pin])
+            .contains("only once")
+    );
+    let replaced = home.ok(&[args[0], args[1], args[2], args[3], "--replace"]);
+    assert!(!replaced.contains(pin));
+    home.ok(&["proxy-https", "--off"]);
+    home.fails(&show);
+}
+
+#[test]
+fn proxy_https_rotation_reuses_the_saved_origin_until_overridden() {
+    use rustls::pki_types::pem::PemObject;
+    let home = Home::new();
+    home.ok(&["watch"]);
+    let generate = ["proxy-https", "--self-signed"];
+    let rotate = [generate[0], generate[1], "--replace"];
+    let original = "https://desk.example:9393";
+    let first = home.ok(&[generate[0], generate[1], "--public-url", original]);
+    let second = home.ok(&rotate);
+    assert!(second.contains(&format!("Pairing details: {original}#sha256=")));
+    let pin = first
+        .lines()
+        .find(|line| line.starts_with("SHA-256 fingerprint:"))
+        .unwrap();
+    assert!(!second.contains(pin));
+    let local = read(&home.path(".local/share/remuda/credentials/.proxy.local.json"));
+    assert_eq!(local["publicUrl"], original);
+    let path = Path::new(local["https"]["certificate"].as_str().unwrap());
+    let cert = std::fs::read(path).unwrap();
+    let leaf = rustls::pki_types::CertificateDer::from_pem_slice(&cert).unwrap();
+    let parsed = rustls::server::ParsedCertificate::try_from(&leaf).unwrap();
+    rustls::client::verify_server_name(&parsed, &"desk.example".try_into().unwrap()).unwrap();
+    let third = home.ok(&[
+        rotate[0],
+        rotate[1],
+        rotate[2],
+        "--public-url",
+        "https://new.example:8443",
+    ]);
+    assert!(third.contains("Proxy URL: https://new.example:8443"));
+}
+
+#[test]
+fn proxy_https_show_reports_invalid_dates_without_offering_pairing() {
+    let home = Home::new();
+    home.ok(&["watch"]);
+    home.ok(&[
+        "proxy-https",
+        "--self-signed",
+        "--public-url",
+        "https://desk.example:8317",
+    ]);
+    let local = read(&home.path(".local/share/remuda/credentials/.proxy.local.json"));
+    let cert_path = local["https"]["certificate"].as_str().unwrap();
+    let key_path = local["https"]["key"].as_str().unwrap();
+    for (year, problem) in [(2001, "expired"), (2080, "not valid yet")] {
+        let mut params = rcgen::CertificateParams::new(vec!["desk.example".into()]).unwrap();
+        params.not_before = rcgen::date_time_ymd(year, 1, 1);
+        params.not_after = rcgen::date_time_ymd(year, 12, 31);
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = params.self_signed(&key).unwrap();
+        std::fs::write(cert_path, cert.pem()).unwrap();
+        std::fs::write(key_path, key.serialize_pem()).unwrap();
+        let shown = home.ok(&["proxy-https", "--show"]);
+        let fingerprint = inferfolio::credentials::digest(cert.der());
+        assert!(shown.contains(&format!("SHA-256 fingerprint: {fingerprint}")));
+        assert!(shown.contains(&format!("Expires: {year}-12-31T00:00:00Z")));
+        assert!(shown.contains(problem));
+        assert!(!shown.contains("Pairing details:"));
+        assert!(
+            home.fails(&["proxy-https", "--cert", cert_path, "--key", key_path])
+                .contains(problem)
+        );
+    }
+}
+
+#[test]
 fn proxy_https_keeps_older_listeners_local_and_rejects_bad_updates() {
     let home = Home::new();
     let file = home.path(".local/share/remuda/credentials/.proxy.json");

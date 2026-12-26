@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
+import { Certificate } from './Pairing';
 import { ProviderIcon } from './ProviderIcon';
 import { createConfirm } from '../confirm';
 import { copyText } from '../copy';
@@ -87,6 +88,7 @@ export function Proxy() {
       </div>
       <div class={`proxy-status ${status(p()).tone}`}>{status(p()).text}</div>
 
+      <Show when={p().certificate}><Certificate proxy={p()} /></Show>
       <div class="proxy-lan">
         <div>
           <div class="lan-title">Reachable from other machines</div>
@@ -94,7 +96,7 @@ export function Proxy() {
             Listens on every interface.{' '}
             {p().https
               ? 'Other machines must use HTTPS. Local clients can still use HTTP.'
-              : 'Keys and requests travel over plain HTTP. Use remuda proxy-https to configure a certificate.'}
+              : 'Keys and requests travel over plain HTTP. Set up HTTPS on the server before enabling remote access.'}
           </p>
         </div>
         <button

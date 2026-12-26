@@ -25,9 +25,11 @@ clap_complete = "4"
 inferfolio = { git = "https://github.com/Arzaroth/inferfolio", tag = "v0.2.0" }
 jiff = "0.2"
 libc = "0.2"
+rcgen = "0.14"
 remuda-core = { path = "crates/remuda-core" }
 remuda-proxy = { path = "crates/remuda-proxy", features = ["claude"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 selvedge = { git = "https://github.com/Arzaroth/selvedge", tag = "v0.21.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -38,7 +40,6 @@ x509-cert = { version = "0.2.5", default-features = false, features = ["std"] }
 [dev-dependencies]
 base64 = "0.22"
 mockito = "1"
-rcgen = "0.14"
 remuda-core = { path = "crates/remuda-core", features = ["test-support"] }
 sha2 = "0.10"
 tempfile = "3"

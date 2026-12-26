@@ -623,9 +623,35 @@ impl App {
         }
     }
 
+    fn certificate_state(&self, s: &proxy::settings::Settings) -> Value {
+        let info = s.https.as_ref().and_then(|c| c.inspect(fsx::now_ms()).ok());
+        let fingerprint = info.as_ref().map(|c| &c.fingerprint);
+        let pending = self.proxy_file().pending_lan(s).ok().flatten();
+        let registration = inferfolio::credentials::digest(
+            json!([s.https, s.public_url, s.port, s.lan, fingerprint, pending])
+                .to_string()
+                .as_bytes(),
+        );
+        let suggested = pending
+            .clone()
+            .or_else(|| s.public_url.clone())
+            .or_else(|| {
+                (self.places.lan_address)()
+                    .map(|ip| format!("https://{}", std::net::SocketAddr::new(ip, s.port)))
+            });
+        json!({
+            "registration": registration,
+            "suggested": suggested,
+            "pendingLan": pending,
+            "fingerprint": fingerprint,
+            "selfIssued": info.as_ref().is_some_and(|c| c.self_issued),
+            "expires": info.as_ref().map(|c| c.expires),
+        })
+    }
+
     /// A settings file that cannot be read shows as the proxy's error, not as
     /// a page that cannot load.
-    fn proxy_state(&self) -> Value {
+    fn proxy_state(&self, local: bool) -> Value {
         let (s, unreadable) = match self.proxy_file().read() {
             Ok(s) => (s, None),
             Err(e) => (proxy::settings::Settings::default(), Some(format!("{e:#}"))),
@@ -667,6 +693,7 @@ impl App {
             "port": s.port,
             "lan": s.lan,
             "https": s.https.is_some(),
+            "certificate": local.then(|| self.certificate_state(&s)),
             "publicUrl": s.public_url,
             "host": host,
             "firewall": self.proxy_firewall(&s),
@@ -992,6 +1019,35 @@ impl App {
         }
         match (method, path) {
             ("GET", "/api/token") => return Ok(json!({})),
+            ("POST", "/api/watch/add" | "/api/watch/remove") => {
+                if caller.remote {
+                    bail!("open the local page to manage watched machines");
+                }
+                if path == "/api/watch/remove" {
+                    crate::watch::remove(
+                        store,
+                        spec()?,
+                        Some(
+                            text("registration")
+                                .context("reload Status before removing a watch")?,
+                        ),
+                    )?;
+                    return Ok(json!({"message":"Stopped watching this machine"}));
+                }
+                let fingerprint = match body.get("fingerprint") {
+                    Some(Value::String(pin)) => Some(pin.as_str()),
+                    Some(Value::Null) => None,
+                    _ => bail!("choose the certificate verification method"),
+                };
+                let name = crate::watch::add(
+                    store,
+                    text("url").context("proxy URL is required")?,
+                    text("name").filter(|n| !n.is_empty()),
+                    text("key").context("proxy key is required")?.to_owned(),
+                    fingerprint,
+                )?;
+                return Ok(json!({"message": format!("Watching {name}")}));
+            }
             ("POST", "/api/watch/login" | "/api/watch/login/finish") => {
                 if caller.remote {
                     bail!("open the local page to renew a watched login");
@@ -1072,7 +1128,7 @@ impl App {
                 state["shown"] = shown::shown(&state);
                 state["auto"] = json!(*self.auto.lock().unwrap());
                 state["warm"] = json!(*self.warm.lock().unwrap());
-                state["proxy"] = self.proxy_state();
+                state["proxy"] = self.proxy_state(!caller.remote);
                 state["remote"] = self.remote_state(caller);
                 Ok(state)
             }
@@ -1157,6 +1213,35 @@ impl App {
                 self.config()
             }
             ("POST", "/api/remote") => self.set_remote(&body),
+            ("POST", "/api/proxy/https") => {
+                if caller.remote {
+                    bail!("open the local page to manage proxy HTTPS");
+                }
+                let file = self.proxy_file();
+                let current = file.read()?;
+                if self.certificate_state(&current)["registration"] != body["registration"] {
+                    bail!("proxy settings changed, reload the page");
+                }
+                let message = match text("action") {
+                    Some("generate") => {
+                        file.self_signed(
+                            Some(text("url").context("proxy URL is required")?),
+                            flag("replace"),
+                        )?;
+                        "Certificate saved. Use its fingerprint when pairing a desktop."
+                    }
+                    Some("off") => {
+                        file.disable_https()?;
+                        "HTTPS cleared. Remuda listens only on loopback. External forwarding and proxy keys are unchanged."
+                    }
+                    _ => bail!("unknown proxy HTTPS action"),
+                };
+                self.apply_proxy();
+                if let (_, Some(e)) = self.proxy.status() {
+                    bail!("saved, but the proxy is not running: {e}");
+                }
+                Ok(json!({"message":message}))
+            }
             ("POST", "/api/proxy/settings") => {
                 let enabled = body.get("enabled").and_then(Value::as_bool);
                 let lan = body.get("lan").and_then(Value::as_bool);
@@ -2729,7 +2814,14 @@ mod tests {
         assert_eq!(here["watched"][0]["name"], "box");
         assert!(!here.to_string().contains("rmd-private"));
         assert!(state(true).get("watched").is_none());
-        for path in ["/api/watch/login", "/api/watch/login/finish"] {
+        assert!(state(true)["proxy"]["certificate"].is_null());
+        for path in [
+            "/api/watch/login",
+            "/api/watch/login/finish",
+            "/api/watch/add",
+            "/api/watch/remove",
+            "/api/proxy/https",
+        ] {
             let error = app
                 .api(
                     "POST",
@@ -4013,6 +4105,106 @@ mod tests {
     }
 
     #[test]
+    fn proxy_pairing_checks_the_leaf_before_saving_and_after_rotation() {
+        let server = env(&OFFLINE);
+        let proxy = Arc::new(app(&server, &OFFLINE));
+        let key = proxy.proxy_file().add_key("desktop", None).unwrap();
+        proxy
+            .proxy_file()
+            .edit(|s| {
+                s.enabled = true;
+                s.port = 0;
+                Ok(())
+            })
+            .unwrap();
+        proxy.start();
+        let addr = proxy.proxy.status().0.unwrap();
+        let url = format!("https://{addr}");
+        let cert = || proxy.proxy_state(true)["certificate"].clone();
+        let change = |action: &str, registration: &Value, replace: bool| {
+            call(
+                &proxy,
+                "POST",
+                "/api/proxy/https",
+                json!({"action":action,"registration":registration,"replace":replace,"url":url}),
+            )
+        };
+        let initial = cert();
+        let (status, msg) = change("generate", &initial["registration"], false);
+        assert_eq!(status, 200, "{msg}");
+        let first = cert();
+        assert_eq!(first["selfIssued"], true);
+        let pin = first["fingerprint"].as_str().unwrap();
+        assert_eq!(pin.len(), 64);
+        assert!(first["expires"].as_i64().unwrap() > fsx::now_ms());
+        assert_eq!(change("generate", &initial["registration"], true).0, 400);
+        assert_eq!(change("generate", &first["registration"], false).0, 400);
+        assert!(!proxy.proxy_file().read().unwrap().lan);
+        let desktop = env(&OFFLINE);
+        let page = app(&desktop, &OFFLINE);
+        let add = |base: &str, pin: Value| {
+            call(
+                &page,
+                "POST",
+                "/api/watch/add",
+                json!({
+                    "name":"desk","url":base,"fingerprint":pin,"key":key.key
+                }),
+            )
+        };
+        let watched = || crate::watch::summaries(&desktop.store).unwrap();
+        for bad in [Value::Null, json!(""), json!("00".repeat(32)), json!(false)] {
+            let (status, reply) = add(&url, bad);
+            assert_eq!(status, 400);
+            assert!(!reply.to_string().contains(&key.key));
+        }
+        assert_eq!(add(&format!("http://{addr}"), json!(pin)).0, 400);
+        assert!(watched().as_array().unwrap().is_empty());
+        let (status, reply) = add(&url, json!(pin.to_uppercase()));
+        assert_eq!(status, 200, "{reply}");
+        assert_eq!(watched()[0]["fingerprint"], pin);
+        assert!(!watched().to_string().contains(&key.key));
+        let old = watched()[0]["registration"].clone();
+        assert_eq!(change("generate", &first["registration"], true).0, 200);
+        let second = cert();
+        assert_ne!(second["fingerprint"], pin);
+        let mut out = Vec::new();
+        assert!(crate::watch::run(&desktop.store, None, false, &mut out).is_err());
+        assert!(
+            watched()[0]["problem"]
+                .as_str()
+                .unwrap()
+                .contains("pinned certificate")
+        );
+        let remove = |registration: &Value| {
+            call(
+                &page,
+                "POST",
+                "/api/watch/remove",
+                json!({"name":"desk","registration":registration}),
+            )
+        };
+        assert_eq!(remove(&old).0, 200);
+        assert_eq!(add(&url, second["fingerprint"].clone()).0, 200);
+        assert_eq!(remove(&old).0, 400);
+        assert_eq!(remove(&watched()[0]["registration"]).0, 200);
+        assert!(watched().as_array().unwrap().is_empty());
+        let (status, cleared) = change("off", &second["registration"], false);
+        assert_eq!(status, 200);
+        assert!(
+            cleared["message"]
+                .as_str()
+                .unwrap()
+                .contains("External forwarding")
+        );
+        let settings = proxy.proxy_file().read().unwrap();
+        assert!(!settings.lan);
+        assert!(settings.enabled);
+        assert!(settings.matching(&key.key).is_some());
+        assert!(cert()["fingerprint"].is_null());
+    }
+
+    #[test]
     fn proxy_https_reloads_files_without_downgrading_a_failed_handshake() {
         let e = env(&OFFLINE);
         let app = Arc::new(app(&e, &OFFLINE));
@@ -4062,7 +4254,7 @@ mod tests {
             200
         );
         assert_eq!(
-            app.proxy_state()["baseUrls"]["openai"],
+            app.proxy_state(true)["baseUrls"]["openai"],
             "https://proxy.example:8317/v1"
         );
         let second = rotate();
@@ -4960,15 +5152,20 @@ mod tests {
 
     #[test]
     fn watched_sign_in_from_status_renews_only_the_server_and_updates_the_desktop() {
-        watched_sign_in(false);
+        watched_sign_in(false, false);
     }
 
     #[test]
     fn watched_sign_in_refreshes_status_and_reports_a_failed_active_install() {
-        watched_sign_in(true);
+        watched_sign_in(true, false);
     }
 
-    fn watched_sign_in(block_install: bool) {
+    #[test]
+    fn watched_sign_in_uses_the_pin_for_both_requests_and_refresh() {
+        watched_sign_in(false, true);
+    }
+
+    fn watched_sign_in(block_install: bool, pinned: bool) {
         let mut provider = mockito::Server::new();
         let token = provider
             .mock("POST", "/v1/oauth/token")
@@ -5004,14 +5201,34 @@ mod tests {
         let desktop = env(&OFFLINE);
         let page = app(&desktop, &OFFLINE);
         let watch = desktop.store.root().join(".watch.json");
-        fsx::write_json(
-            &watch,
-            &json!({"box":{
-                "origin":format!("http://{}",proxy.proxy.status().0.unwrap()),
-                "key":key.key,"updated":1,"logins":[],"delivered":{},"offline":false
-            }}),
-        )
-        .unwrap();
+        if pinned {
+            let url = format!("https://{}", proxy.proxy.status().0.unwrap());
+            let pin = settings
+                .self_signed(Some(&url), false)
+                .unwrap()
+                .https
+                .unwrap()
+                .inspect(fsx::now_ms())
+                .unwrap()
+                .fingerprint;
+            crate::watch::add(
+                &desktop.store,
+                &url,
+                Some("box"),
+                key.key.clone(),
+                Some(&pin),
+            )
+            .unwrap();
+        } else {
+            fsx::write_json(
+                &watch,
+                &json!({"box":{
+                    "origin":format!("http://{}",proxy.proxy.status().0.unwrap()),
+                    "key":key.key,"updated":1,"logins":[],"delivered":{},"offline":false
+                }}),
+            )
+            .unwrap();
+        }
         let registration =
             call(&page, "GET", "/api/state", Value::Null).1["watched"][0]["registration"].clone();
         let original = fsx::read_json(&watch).unwrap().unwrap();

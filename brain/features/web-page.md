@@ -654,17 +654,31 @@ repeatable, `--loopback-only` for a front end alone), and `remuda remote off` en
 
 ## Watched machines
 
+On the server's local API proxy card, **Proxy HTTPS** can generate a
+certificate, replace one after confirmation or clear HTTPS and restrict
+Remuda's listener to loopback. Clearing leaves reverse proxies and access keys
+in place. A pending first setup shows which origin can recover LAN access.
+The server checks the displayed configuration
+before making changes. The page accepts a URL and never accepts private key
+paths or material. Self-signed pairing details include the URL and fingerprint.
+On the desktop, **Watch another machine** in Status takes these details
+or a trusted URL plus a separately entered proxy key. Numeric loopback HTTP
+shows a plaintext warning before submission. The desktop verifies
+connectivity before saving. **Stop watching** confirms the displayed
+registration and forgets the key on this desktop. These actions use
+`/api/proxy/https`, `/api/watch/add` and `/api/watch/remove` locally.
+
 Status on the local page shows the last successful contact, any error and
 the most recent login states from `remuda watch` or the timer. Reading page
-state performs no remote request. The page never receives watch keys.
+state performs no remote request. The service never returns saved watch keys.
 Remote page sessions receive no watch data. Only local sessions can call
 `/api/watch/login` and `/api/watch/login/finish`. [Status](../../web/src/components/Health.tsx)
 shows the checked provider link and the code prompt or device instructions.
 [Desktop sign-in](../../src/watch/login.rs) keeps the proxy key outside the page.
 Before contacting a server, the desktop compares the displayed registration
-with the [digest of the origin and key](../../src/watch.rs). Reload Status
-if either changes. Removing and re-adding the same name with the same origin
-and key leaves the registration valid. Status offers Sign in when the last
+with the [digest of the origin, key and optional pin](../../src/watch.rs).
+Reload Status if any of them changes. Re-adding the same name with all three
+unchanged leaves the registration valid. Status offers Sign in when the last
 response included `canRelogin: true`.
 Otherwise a warning directs the user to the server. See [the two-store
 test](../../src/serve.rs) `watched_sign_in_from_status_renews_only_the_server_and_updates_the_desktop`.
@@ -676,6 +690,8 @@ the switch updates only that key and never starts a sign-in. The server
 checks its current value before storing a login.
 
 ## Sources
+
+- [Certificate and watch controls](../../web/src/components/Pairing.tsx), [pairing details tests](../../web/src/proxy.test.ts) and [local session tests](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`
 
 - [src/planned.rs](../../src/planned.rs), [CLI tests](../../tests/cli.rs) and [forecast tests](../../web/src/quota.test.ts)
 

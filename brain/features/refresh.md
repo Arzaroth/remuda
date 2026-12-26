@@ -66,6 +66,18 @@ See [DEC-20261226-8b809d](../decisions/DEC-20261226-8b809d-sign-in-notifications
 
 ## Watched machines
 
+On a new monitoring desktop, interactive `remuda watch` writes the directory
+record before checking watches. This starts the private store needed by
+`serve` without a local login. The timer still refuses a missing store.
+
+For a [self-signed certificate](proxy.md#self-signed-certificates), copy the
+pairing details from the server through a trusted channel. Supply the entire
+`https://host:port#sha256=…` string as the URL, or use `--fingerprint` with
+the 64 hexadecimal digits separately. The desktop checks the leaf, host
+and dates before sending a key. On rotation, verify the new fingerprint,
+remove the old watch and add it again. The local Status page supports both
+operations. Standard HTTPS watches keep system trust.
+
 `remuda watch add URL [--name NAME]` reads a proxy key with terminal echo
 off or from stdin. With no URL, it asks before using an Anthropic or OpenAI
 environment pair with a Remuda key. It checks the proxy before saving and
@@ -181,6 +193,8 @@ The daemon nudge requests fresh readings.
 Routing still applies its own identity, freshness and quota checks.
 
 ## Sources
+
+- [Pinned verifier](../../src/watch/pin.rs) `matching_fingerprint_still_requires_the_right_host_and_dates` and [pairing test](../../src/serve.rs) `proxy_pairing_checks_the_leaf_before_saving_and_after_rotation`
 
 - [src/commands.rs](../../src/commands.rs) `refresh`
 - [crates/remuda-core/src/ops.rs](../../crates/remuda-core/src/ops.rs) `refresh_entry`, `refresh_active_with_recovery`

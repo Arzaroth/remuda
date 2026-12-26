@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
+import { AddWatch, RemoveWatch } from './Pairing';
 import { ago, date, plural } from '../format';
 import { act, load, now, toast } from '../state';
 import { api } from '../api';
@@ -84,6 +85,9 @@ function Machine(props: { machine: Watched; disabled: boolean; start: (target: T
           <b>{machine().name}</b> {machine().origin}
         </div>
         <div class="vital-fix">Last reached {ago(machine().updated, now())}</div>
+        <Show when={machine().fingerprint}>
+          {(pin) => <details><summary>Pinned certificate</summary><code>{pin()}</code></details>}
+        </Show>
         <Show when={problem()}>{problem()}</Show>
         <Show when={!problem() && !machine().logins.length}>No logins visible to this key</Show>
         <For each={machine().logins}>
@@ -105,6 +109,7 @@ function Machine(props: { machine: Watched; disabled: boolean; start: (target: T
             </div>
           )}
         </For>
+        <RemoveWatch machine={machine()} disabled={props.disabled} />
       </div>
     </div>
   );
@@ -148,6 +153,7 @@ export function Health(props: { state: State }) {
           Refresh tokens
         </button>
         <For each={props.state.health.vitals}>{(v) => <Row v={v} />}</For>
+        <Show when={props.state.watched}><AddWatch disabled={busy() || !!pending()} /></Show>
         <Show when={props.state.watchError}><div>{props.state.watchError}</div></Show>
         <For each={props.state.watched}>
           {(machine) => <Machine machine={machine} start={start} disabled={busy() || !!pending()} />}

@@ -9,6 +9,7 @@
     "crates/remuda-core/src/ops.rs"
   ],
   "brain/features/refresh.md": [
+    "src/watch/pin.rs",
     "src/watch.rs",
     "src/notify.rs",
     "src/recovery.rs",
@@ -24,6 +25,7 @@
     "src/watch/login.rs"
   ],
   "brain/architecture/proxy.md": [
+    "src/watch/pin.rs",
     "src/serve/relogin.rs",
     "crates/remuda-proxy/src/*.rs",
     "src/proxy/*.rs"
@@ -33,6 +35,7 @@
     "src/routing/mod.rs"
   ],
   "brain/features/proxy.md": [
+    "src/proxy/settings.rs",
     "src/proxy/scoped.rs",
     "src/proxy/traffic.rs",
     "src/serve/traffic.rs"
@@ -52,6 +55,8 @@
     ".repo/test"
   ],
   "brain/features/web-page.md": [
+    "web/src/components/Pairing.tsx",
+    "web/src/proxy.ts",
     "web/src/components/Health.tsx",
     "web/src/components/Proxy.tsx",
     "src/planned.rs",

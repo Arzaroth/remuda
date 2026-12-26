@@ -137,6 +137,14 @@ export type Proxy = {
   port: number;
   lan: boolean;
   https?: boolean;
+  certificate?: {
+    registration: string;
+    suggested: string | null;
+    pendingLan: string | null;
+    selfIssued: boolean;
+    fingerprint: string | null;
+    expires: number | null;
+  } | null;
   publicUrl?: string | null;
   host: string | null;
   firewall: Firewall | null;
@@ -183,6 +191,7 @@ export type LogEvent = {
 };
 
 export type Watched = {
+  fingerprint?: string | null;
   registration: string;
   name: string;
   origin: string;

@@ -331,6 +331,15 @@ enum Cmd {
         key: Option<std::path::PathBuf>,
         #[arg(long)]
         public_url: Option<String>,
+        /// Generate a certificate for the public URL or the detected LAN address.
+        #[arg(long, conflicts_with_all=["cert","key","off"])]
+        self_signed: bool,
+        /// Replace existing HTTPS settings. Clients must pair again.
+        #[arg(long, requires = "self_signed")]
+        replace: bool,
+        /// Print the current certificate fingerprint and expiry.
+        #[arg(long, conflicts_with_all=["cert","key","off","public_url","self_signed"])]
+        show: bool,
         /// Remove HTTPS settings and restrict the proxy to loopback.
         #[arg(long, conflicts_with_all=["cert","key","public_url"])]
         off: bool,
@@ -1407,17 +1416,22 @@ fn main() -> Result<()> {
         cert,
         key,
         public_url,
+        self_signed,
+        replace,
+        show,
         off,
     } = &command
     {
         let _lock = store.lock()?;
         let file = proxy::settings::File::at(store.root().join(".proxy.json"));
-        file.edit(|s| {
-            if *off {
-                s.lan = false;
-                s.https = None;
-                s.public_url = None;
-            } else {
+        let settings = if *off {
+            file.disable_https()?
+        } else if *self_signed {
+            file.self_signed(public_url.as_deref(), *replace)?
+        } else if *show {
+            file.read()?
+        } else {
+            file.edit(|s| {
                 if let (Some(certificate), Some(key)) = (cert, key) {
                     let https = proxy::settings::Https {
                         certificate: std::path::absolute(certificate)?,
@@ -1431,10 +1445,31 @@ fn main() -> Result<()> {
                 if let Some(url) = public_url {
                     s.public_url = Some(proxy::settings::public_origin(url)?);
                 }
+                Ok(())
+            })?
+        };
+        if !show {
+            writeln!(out, "Saved proxy settings")?;
+        }
+        if *show || *self_signed {
+            if let Some(url) = &settings.public_url {
+                writeln!(out, "Proxy URL: {url}")?;
             }
-            Ok(())
-        })?;
-        println!("Saved proxy settings");
+            let https = settings
+                .https
+                .context("no certificate configured on this proxy")?;
+            let cert = https.metadata()?;
+            writeln!(out, "SHA-256 fingerprint: {}", cert.fingerprint)?;
+            if let Err(problem) = cert.validate(fsx::now_ms()) {
+                writeln!(out, "Status: {problem}")?;
+            } else if cert.self_issued
+                && let Some(url) = settings.public_url
+            {
+                writeln!(out, "Pairing details: {url}#sha256={}", cert.fingerprint)?;
+            }
+            writeln!(out, "Certificate: {}", https.certificate.display())?;
+            writeln!(out, "Expires: {}", fsx::rfc3339(cert.expires))?;
+        }
         return Ok(());
     }
     if let Cmd::Remote { what } = &command {

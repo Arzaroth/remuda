@@ -68,7 +68,7 @@ store commands the sequence is as follows.
 1. `main` builds `Claude` and `Codex` and resolves the name (`commands::resolve`)
    or the `-p` flag (`commands::find`) to one provider.
 2. A missing store stops every command that works on one (`Cmd::needs_store`)
-   except `import` and `login`, which create it (0700) through the
+   except `import`, `login` and interactive `watch`, which can create it (0700) through the
    directories record and the lock. Then it
    takes `<store>/.lock` (except `login`, which takes it only to save, and
    `completions`/`--update`/`open`, which need no store). Plain `remuda`
