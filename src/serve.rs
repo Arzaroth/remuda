@@ -3481,6 +3481,106 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_proxy_requests_renew_once_without_the_timer_grace() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        e.stored("work", "u-work", -1);
+        e.sign_in(
+            e.store.get("claude", "work").unwrap().unwrap().creds,
+            account("u-work"),
+        );
+        let app = Arc::new(app(&e, &server.url()));
+        let key = app.proxy_file().add_key("desk", None).unwrap();
+        app.proxy_file()
+            .edit(|s| {
+                s.port = 0;
+                s.enabled = true;
+                Ok(())
+            })
+            .unwrap();
+        app.start();
+        let url = format!("http://{}/v1/messages", app.proxy.status().0.unwrap());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let request = || {
+            client
+                .post(&url)
+                .bearer_auth(&key.key)
+                .json(&json!({"model":"claude-x","messages":[]}))
+                .send()
+                .unwrap()
+        };
+        let grant = server
+            .mock("POST", "/v1/oauth/token")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({"refresh_token":"r-work"}),
+            ))
+            .with_body(
+                json!({"access_token":"a-fresh","refresh_token":"r-fresh","expires_in":3600})
+                    .to_string(),
+            )
+            .expect(1)
+            .create();
+        server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("u-work"))
+            .create();
+        let sent = server
+            .mock("POST", "/v1/messages")
+            .match_query(mockito::Matcher::Any)
+            .match_header("authorization", "Bearer a-fresh")
+            .with_body("ok")
+            .expect(2)
+            .create();
+        std::thread::scope(|s| {
+            let other = s.spawn(request);
+            assert_eq!(request().status(), 200);
+            assert_eq!(other.join().unwrap().status(), 200);
+        });
+        grant.assert();
+        sent.assert();
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-fresh"));
+        assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-fresh"));
+    }
+
+    #[test]
+    fn the_proxy_only_asks_for_sign_in_on_a_definitive_refusal() {
+        for (status, expected, enabled) in [(400, 401, true), (503, 503, true), (400, 401, false)] {
+            let mut server = mockito::Server::new();
+            let e = env(&server.url());
+            e.stored("work", "u-work", -1);
+            e.sign_in(
+                e.store.get("claude", "work").unwrap().unwrap().creds,
+                account("u-work"),
+            );
+            let app = app(&e, &server.url());
+            if !enabled {
+                std::fs::write(&app.places.config, "[refresh]\nactive = false\n").unwrap();
+            }
+            let grant = server
+                .mock("POST", "/v1/oauth/token")
+                .with_status(status)
+                .with_body(r#"{"error":"invalid_grant","detail":"private-value"}"#)
+                .expect(usize::from(enabled))
+                .create();
+            let renew = || proxy::Backend::renew_expired(&app, &e.claude).unwrap_err();
+            let refusal = renew();
+            assert_eq!(refusal.status, expected);
+            assert!(!refusal.message.contains("private-value"));
+            if status == 400 && enabled {
+                assert!(refusal.message.contains("claude/work"));
+                assert!(refusal.message.contains("remuda login work"));
+                assert_eq!(renew().status, 401);
+            } else {
+                assert!(!refusal.message.contains("remuda login"));
+            }
+            grant.assert();
+        }
+    }
+
+    #[test]
     fn the_proxy_names_the_stored_login_it_spends_and_logs_each_request() {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
