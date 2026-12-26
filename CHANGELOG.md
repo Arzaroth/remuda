@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-26
+
 ### Added
 
 - Create and rotate a self-signed certificate from the API proxy card or
