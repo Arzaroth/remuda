@@ -8,6 +8,6 @@
 | [providers.md](providers.md) | The `Provider` trait, each CLI and its OAuth details, and the API key providers and where their keys live |
 | [config.md](config.md) | `config.toml`: auto mode's settings, their checks, writes that keep comments |
 | [web.md](web.md) | `remuda serve` and `open`: the listener, its guards, remote access, the API the page calls, the service |
-| [proxy.md](proxy.md) | The API proxy, HTTPS, key checks, routing, renewal on expiry, sign-in status and remote sign-in |
+| [proxy.md](proxy.md) | The API proxy, HTTPS, certificate pinning, key checks, routing, renewal on expiry, sign-in status and remote sign-in |
 | [distribution.md](distribution.md) | Release workflow, installer, refresh timer, serve service, self-update |
 | [testing.md](testing.md) | How the suite stays off the network and off real logins |
