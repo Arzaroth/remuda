@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from 'solid-js';
 import { plural } from '../format';
-import { now } from '../state';
+import { act, now } from '../state';
 import type { State, Vital } from '../types';
 import { detail, parts, tone, worst } from '../vitals';
 
@@ -71,6 +71,9 @@ export function Health(props: { state: State }) {
   return (
     <div class="health">
       <div class="health-line">
+        <button class="btn" onClick={() => act('/api/refresh', {})} title="Renew tokens due for refresh">
+          Refresh tokens
+        </button>
         <For each={props.state.health.vitals}>{(v) => <Row v={v} />}</For>
         <div>
           <span>
