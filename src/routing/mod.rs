@@ -345,6 +345,7 @@ pub struct Inputs {
     accounts: Vec<Account>,
     config: Config,
     metered: bool,
+    plan_error: Option<String>,
     figures: Result<BTreeMap<String, Figures>, String>,
     now: Zoned,
 }
@@ -373,7 +374,12 @@ impl Inputs {
         entries: &[Entry],
     ) -> Result<Self> {
         let now = Zoned::now();
-        let usage = crate::planned::forecast(store, snapshot);
+        let mut usage = crate::gauge::read(snapshot);
+        let plan_error = usage.as_mut().and_then(|usage| {
+            crate::planned::forecast(store, usage, &[])
+                .err()
+                .map(|e| format!("{e:#}"))
+        });
         let metered = usage
             .as_ref()
             .and_then(|u| u["providers"].get(provider))
@@ -419,6 +425,7 @@ impl Inputs {
         Ok(Self {
             accounts,
             metered,
+            plan_error,
             config: config::load(config)?.config,
             figures,
             now,
@@ -557,6 +564,11 @@ impl Routing {
                 ..Default::default()
             }
         };
+        if ranking.balance
+            && let Some(error) = &inputs.plan_error
+        {
+            anyhow::bail!("cannot balance logins: {error}");
+        }
         // Strip every name outside the intersection before evaluating the
         // schedule. A missing figure alone is never an authorization check.
         ranking.logins.retain(|n| names.contains(n));

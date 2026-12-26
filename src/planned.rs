@@ -65,12 +65,19 @@ pub fn read(store: &Store, now: i64) -> Result<Vec<Plan>> {
     Ok(plans)
 }
 
-pub fn forecast(store: &Store, snapshot: &Path) -> Option<Value> {
+pub fn forecast(store: &Store, usage: &mut Value, lives: &[commands::Live]) -> Result<()> {
     let now = fsx::now_ms();
-    let mut usage = gauge::read(snapshot)?;
-    let mut plans = read(store, now).unwrap_or_default();
-    apply(&mut usage, &mut plans, now);
-    Some(usage)
+    for plan in read(store, now)? {
+        plan.apply(usage, now, active_name(lives, &plan.provider));
+    }
+    Ok(())
+}
+
+fn active_name<'a>(lives: &'a [commands::Live], provider: &str) -> Option<&'a str> {
+    match &lives.iter().find(|l| l.provider.id() == provider)?.state {
+        crate::ops::LiveState::Stored { name, synced: true } => Some(name),
+        _ => None,
+    }
 }
 
 fn opening(w: &Value) -> Option<i64> {
@@ -82,26 +89,61 @@ fn opening(w: &Value) -> Option<i64> {
             .as_millisecond();
         end.checked_sub(w["minutes"].as_i64()?.checked_mul(60_000)?)
     };
-    w["openedAt"].as_i64().max(estimated())
+    w["openedAt"].as_i64().or_else(estimated)
 }
 
-pub fn apply(usage: &mut Value, plans: &mut Vec<Plan>, now: i64) {
+pub fn apply(
+    store: &Store,
+    usage: &mut Value,
+    plans: &mut Vec<Plan>,
+    now: i64,
+    lives: &[commands::Live],
+) {
     plans.retain(|plan| {
+        let active = active_name(lives, &plan.provider);
+        if plan.apply(usage, now, active) {
+            return true;
+        }
+        let provider = &usage["providers"][&plan.provider];
+        plan.login.is_none()
+            && store.list(&plan.provider).map_or(true, |entries| {
+                entries.iter().any(|entry| {
+                    provider["accounts"].get(&entry.name).is_none()
+                        && (active != Some(&entry.name)
+                            || !provider["windows"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .any(|w| plan.matches(w)))
+                })
+            })
+    });
+}
+
+impl Plan {
+    fn matches(&self, window: &Value) -> bool {
+        self.minutes
+            .is_none_or(|minutes| window["minutes"] == minutes)
+    }
+
+    pub fn apply(&self, usage: &mut Value, now: i64, active: Option<&str>) -> bool {
         let Some(provider) = usage
             .get_mut("providers")
-            .and_then(|p| p.get_mut(&plan.provider))
+            .and_then(|p| p.get_mut(&self.provider))
         else {
             return true;
         };
         let mut matched = false;
         let mut outstanding = false;
         let mut mark = |account: &mut Value| {
+            let mut observed = false;
             for w in account["windows"].as_array_mut().into_iter().flatten() {
-                if plan.minutes.is_some_and(|m| w["minutes"] != m) {
+                if !self.matches(w) {
                     continue;
                 }
+                observed = true;
                 matched = true;
-                if opening(w).is_some_and(|start| start >= plan.at && start <= now) {
+                if opening(w).is_some_and(|start| start >= self.at && start <= now) {
                     continue;
                 }
                 outstanding = true;
@@ -109,22 +151,28 @@ pub fn apply(usage: &mut Value, plans: &mut Vec<Plan>, now: i64) {
                     w["plannedResets"] = json!([]);
                 }
                 if let Some(times) = w["plannedResets"].as_array_mut() {
-                    times.push(plan.at.into());
+                    times.push(self.at.into());
                 }
             }
+            observed
         };
-        if plan.login.is_none() {
-            mark(provider)
+        let fallback = self
+            .login
+            .as_deref()
+            .is_some_and(|name| active == Some(name) && provider["accounts"].get(name).is_none());
+        if self.login.is_none() || fallback {
+            mark(provider);
         }
+        let mut missing = false;
         if let Some(accounts) = provider["accounts"].as_object_mut() {
             for (name, account) in accounts {
-                if plan.login.as_ref().is_none_or(|n| n == name) {
-                    mark(account)
+                if self.login.as_ref().is_none_or(|n| n == name) {
+                    missing |= !mark(account);
                 }
             }
         }
-        !matched || outstanding
-    });
+        !matched || outstanding || missing
+    }
 }
 
 pub fn run(
@@ -196,7 +244,7 @@ pub fn run(
         }
         Reset::List => {
             if let Some(mut usage) = gauge::read(snapshot) {
-                apply(&mut usage, &mut plans, now);
+                apply(store, &mut usage, &mut plans, now, &[]);
             }
             for p in plans {
                 writeln!(
@@ -247,7 +295,7 @@ mod tests {
         .unwrap();
         let mut plans = read(&store, ms).unwrap();
         assert_eq!(plans.len(), 2);
-        apply(&mut usage, &mut plans, ms);
+        apply(&store, &mut usage, &mut plans, ms, &[]);
         let accounts = &usage["providers"]["codex"]["accounts"];
         assert_eq!(
             accounts["work"]["windows"][0]["plannedResets"],
@@ -262,7 +310,7 @@ mod tests {
         assert_eq!(w[0].used, 100);
         assert_eq!(w[0].planned_at.unwrap().as_millisecond(), ms + GRACE);
         usage["providers"]["codex"]["accounts"]["work"]["windows"][0] = window(ms);
-        apply(&mut usage, &mut plans, ms);
+        apply(&store, &mut usage, &mut plans, ms, &[]);
         assert_eq!(plans.len(), 1);
         assert_eq!(plans[0].at, ms + GRACE);
     }

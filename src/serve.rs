@@ -467,11 +467,12 @@ impl App {
                 return;
             }
         };
-        let usage = crate::planned::forecast(&self.store, &self.places.snapshot);
+        let mut usage = gauge::read(&self.places.snapshot);
         let Ok(_lock) = self.store.lock() else {
             return;
         };
         let switches = remuda_core::switches::switches(&self.store);
+        let plans = crate::planned::read(&self.store, now.timestamp().as_millisecond());
         let before = self.auto.lock().unwrap().clone();
         let mut after = BTreeMap::new();
         let mut switched = false;
@@ -479,6 +480,16 @@ impl App {
             let Some(p) = self.providers().into_iter().find(|p| p.id() == id) else {
                 continue;
             };
+            if !settings.enabled {
+                after.insert(id.clone(), json!({"enabled": false}));
+                continue;
+            }
+            let synced = ops::sync_live(&self.store, p);
+            if let (Ok(live), Ok(plans), Some(usage)) = (&synced, &plans, &mut usage) {
+                for plan in plans.iter().filter(|plan| plan.provider == *id) {
+                    plan.apply(usage, now.timestamp().as_millisecond(), live.active_name());
+                }
+            }
             let in_use = |name: &str| crate::session::in_use(&self.store, p.id(), name);
             let cx = auto::Context {
                 schedules: &config.schedules,
@@ -487,15 +498,11 @@ impl App {
                 now,
                 in_use: &in_use,
             };
-            if !settings.enabled {
-                after.insert(id.clone(), json!({"enabled": false}));
-                continue;
-            }
-            let synced = ops::sync_live(&self.store, p);
-            let readable = synced.is_ok();
-            let decision = match synced {
-                Ok(live) => auto::assess(settings, p, &live, &cx),
-                Err(e) => auto::Decision::hold(format!("{e:#}")),
+            let readable = synced.is_ok() && (!settings.balance || plans.is_ok());
+            let decision = match (synced, &plans) {
+                (Err(e), _) => auto::Decision::hold(format!("{e:#}")),
+                (_, Err(e)) if settings.balance => auto::Decision::hold(format!("{e:#}")),
+                (Ok(live), _) => auto::assess(settings, p, &live, &cx),
             };
             let at = now.timestamp().as_millisecond();
             let mut seen = json!({"enabled": true, "at": at, "decision": decision});
@@ -1007,7 +1014,13 @@ impl App {
                 state["usage"] = gauge::read(&self.places.snapshot).unwrap_or(Value::Null);
                 match crate::planned::read(store, fsx::now_ms()) {
                     Ok(mut plans) => {
-                        crate::planned::apply(&mut state["usage"], &mut plans, fsx::now_ms());
+                        crate::planned::apply(
+                            store,
+                            &mut state["usage"],
+                            &mut plans,
+                            fsx::now_ms(),
+                            &lives,
+                        );
                         state["plannedResets"] = json!(plans);
                     }
                     Err(e) => state["planError"] = json!(format!("{e:#}")),

@@ -696,7 +696,12 @@ pub fn auto(
         )?;
         return Ok(());
     }
-    let usage = crate::planned::forecast(store, snapshot);
+    let mut usage = crate::gauge::read(snapshot);
+    if config.auto.values().any(|auto| auto.balance)
+        && let Some(usage) = &mut usage
+    {
+        crate::planned::forecast(store, usage, lives)?;
+    }
     let switches = remuda_core::switches::switches(store);
     let now = jiff::Zoned::now();
     let mut first = true;

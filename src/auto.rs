@@ -140,15 +140,14 @@ pub fn current(f: &Figures, now: Timestamp) -> Figures {
 fn score(auto: &Auto, name: &str, windows: &[Window], now: Timestamp) -> Option<f64> {
     let w = longest(windows)?;
     let room = cap(auto, name, windows, w).saturating_sub(w.used);
-    let until = w
+    let remaining = |at: Timestamp| (at.as_millisecond() - now.as_millisecond()) as f64 / HOUR_MS;
+    let natural = w
         .resets_at
-        .into_iter()
-        .chain(w.planned_at.filter(|at| *at > now))
-        .min();
-    let hours = match until {
-        Some(at) => (at.as_millisecond() - now.as_millisecond()) as f64 / HOUR_MS,
-        None => w.minutes.map_or(168.0, |m| m as f64 / 60.0),
-    };
+        .map_or_else(|| w.minutes.map_or(168.0, |m| m as f64 / 60.0), remaining);
+    let hours = w
+        .planned_at
+        .filter(|at| *at > now)
+        .map_or(natural, |at| natural.min(remaining(at)));
     Some(room as f64 / hours.max(1.0))
 }
 
