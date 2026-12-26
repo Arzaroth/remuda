@@ -108,6 +108,8 @@ const FIREWALL_FRESH: Duration = Duration::from_secs(10);
 /// one the default route leaves from.
 type Facing = (u16, Option<std::net::IpAddr>);
 
+type Renewal = OnceLock<Result<(), remuda_proxy::Refusal>>;
+
 /// The last firewall verdicts, asked on a thread of its own so that no
 /// request waits on firewall-cmd under the store's lock.
 #[derive(Default)]
@@ -138,6 +140,7 @@ pub struct App {
     /// Provider to why the proxy last turned its active login down, until
     /// it next spends it.
     refused: Mutex<BTreeMap<String, String>>,
+    renewals: Mutex<BTreeMap<&'static str, Weak<Renewal>>>,
     spent: Mutex<BTreeMap<(u32, bool), (Instant, Value)>>,
     versions: Mutex<Option<(Instant, Value)>>,
     firewall: Mutex<FirewallSeen>,
@@ -284,6 +287,7 @@ impl App {
             routes: Default::default(),
             traffic: Default::default(),
             refused: Mutex::new(BTreeMap::new()),
+            renewals: Mutex::new(BTreeMap::new()),
             spent: Mutex::new(BTreeMap::new()),
             versions: Mutex::new(None),
             firewall: Mutex::default(),
@@ -1470,7 +1474,12 @@ impl App {
                     p.name()
                 ),
             )),
-            Err(_) if ops::needs_sign_in(&self.store, p, &entry, fsx::now_ms()) => Err(sign_in()),
+            Err(error)
+                if error.is::<remuda_core::oauth::Rejected>()
+                    || ops::needs_sign_in(&self.store, p, &entry, fsx::now_ms()) =>
+            {
+                Err(sign_in())
+            }
             Err(_) => Err(unavailable()),
         }
     }
@@ -1514,7 +1523,18 @@ impl proxy::Backend for App {
     }
 
     fn renew_expired(&self, p: &Self::Provider) -> Result<(), remuda_proxy::Refusal> {
-        self.renew_proxy_login(p)
+        let renewal = {
+            let mut active = self.renewals.lock().unwrap_or_else(|e| e.into_inner());
+            let slot = active.entry(p.id()).or_default();
+            if let Some(current) = slot.upgrade() {
+                current
+            } else {
+                let current = Arc::new(Renewal::new());
+                *slot = Arc::downgrade(&current);
+                current
+            }
+        };
+        renewal.get_or_init(|| self.renew_proxy_login(p)).clone()
     }
 
     fn spent(&self, provider: &str, refused: Option<&str>) {

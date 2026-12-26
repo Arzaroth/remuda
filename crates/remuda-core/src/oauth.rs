@@ -14,7 +14,7 @@ pub fn client() -> Result<reqwest::blocking::Client> {
 }
 
 #[derive(Debug)]
-pub(crate) struct Rejected(pub String);
+pub struct Rejected(pub(crate) String);
 
 impl std::fmt::Display for Rejected {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

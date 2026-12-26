@@ -30,7 +30,7 @@ pub struct Call<'a> {
 }
 
 /// Refused before anything was written back.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Refusal {
     pub status: u16,
     pub message: String,
