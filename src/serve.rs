@@ -1278,6 +1278,13 @@ impl App {
                 )?;
                 let name = spec()?;
                 let force = flag("force");
+                let target = remuda_core::capture::LoginTarget::read(store, p, name, force)?;
+                if flag("again") && !target.exists() {
+                    bail!("that login no longer exists");
+                }
+                if !flag("again") && !force && target.exists() {
+                    bail!("{}/{name} already exists", p.id());
+                }
                 let mut pending = self.pending.lock().map_err(|_| anyhow!("poisoned"))?;
                 pending.retain(|_, l| {
                     let keep = l.provider != p.id();
@@ -1290,10 +1297,6 @@ impl App {
                     Some(paste) => paste,
                     None => caller.remote || self.login_settings().paste,
                 };
-                let target = remuda_core::capture::LoginTarget::read(store, p, name, force)?;
-                if flag("again") && !target.exists() {
-                    bail!("that login no longer exists");
-                }
                 let login = p.begin_login(paste)?;
                 let id = pkce::random()?;
                 let url = login.url().to_owned();

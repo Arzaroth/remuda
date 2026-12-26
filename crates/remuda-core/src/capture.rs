@@ -96,7 +96,14 @@ pub fn save_login_if(
     done: crate::provider::Login,
     may: impl FnOnce() -> Result<()>,
 ) -> Result<Entry> {
-    LoginTarget::read(store, p, name, force)?.save(store, p, done, may)
+    let target = LoginTarget::read(store, p, name, force)?;
+    if !force && target.exists() {
+        bail!(
+            "{}/{name} already exists, pass --force to replace it",
+            p.id()
+        );
+    }
+    target.save(store, p, done, may)
 }
 
 #[derive(Clone)]
@@ -184,14 +191,23 @@ impl LoginTarget {
             }
         }
         ensure_new_account(store, &entry)?;
-        if let Err(error) = store.save(&entry) {
+        let save = || {
+            let marker = outgoing
+                .as_ref()
+                .filter(|live| p.id() == "codex" && **live != entry.creds)
+                .map(|live| crate::ops::mark_rotation(store, &entry, live))
+                .transpose()?;
+            store.save(&entry)?;
+            Ok(marker)
+        };
+        let marker = save().or_else(|error: anyhow::Error| {
             let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
-            return Err(error.context(format!(
+            Err(error.context(format!(
                 "could not save {}, its tokens are in {}",
                 entry.qualified(),
                 kept.display()
-            )));
-        }
+            )))
+        })?;
         if let Some(live) = outgoing
             && let Err(error) = p.install(&entry, Some(&live))
         {
@@ -202,6 +218,9 @@ impl LoginTarget {
                 p.name(),
                 kept.display()
             )));
+        }
+        if let Some(marker) = marker {
+            let _ = std::fs::remove_file(marker);
         }
         let message = format!("signed in and {}", stored_message(p, &entry));
         logbook::note(

@@ -187,11 +187,15 @@ fn rotation_digest(outgoing: &Value, replacement: &Value) -> Result<String> {
     ))?))
 }
 
-fn mark_rotation(store: &Store, entry: &Entry, outgoing: &Value) -> Result<()> {
+pub(crate) fn mark_rotation(
+    store: &Store,
+    entry: &Entry,
+    outgoing: &Value,
+) -> Result<std::path::PathBuf> {
     let (marker, _) = install_marker(store, entry)?;
     crate::fsx::write_private(&marker, &rotation_digest(outgoing, &entry.creds)?)?;
     std::fs::File::open(store.root())?.sync_all()?;
-    Ok(())
+    Ok(marker)
 }
 
 enum PendingRotation {
