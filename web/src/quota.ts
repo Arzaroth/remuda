@@ -6,6 +6,7 @@ export type Login = {
   weight: number;
   used: number;
   resetsAt: number | null;
+  plans?: number[];
   length: number | null;
   samples: [number, number][];
   trailed: boolean;
@@ -29,6 +30,7 @@ export function logins(c: Combined, now: number, written: number | null = null):
       weight: p.weight / top,
       used: p.window.usedPercent,
       resetsAt: Number.isFinite(at) ? at : null,
+      plans: p.window.plannedResets?.filter((t) => t > now),
       length: p.window.minutes ? p.window.minutes * MIN : null,
       samples: [...trail, ...(p.window.trail && until < now ? [[until, p.window.usedPercent] as Point] : []), [now, p.window.usedPercent]],
       trailed: trail.length > 0,
@@ -103,17 +105,24 @@ export type Share = {
   name: string;
   weight: number;
   left: number;
+  planned?: boolean;
   resetsAt: number | null;
   own: number | null;
   pooled: number | null;
   empty: number | null;
 };
 
+function deadline(l: Login, at: number, natural = l.resetsAt): number | null {
+  const planned = l.plans?.find((t) => t > at);
+  return planned !== undefined && (natural === null || planned < natural) ? planned : natural;
+}
+
 export function shares(ls: Login[], at: number, hours: number, week: Usual | null = null, offers: Offer[] = []): Share[] {
   const from = since(ls, at, hours);
   return ls.map((l, i) => {
     const slots = week?.own[i] ?? null;
     const own = week ? (slots ? (slots.reduce((a, v) => a + v, 0) / slots.length) * offerAt(offers, at) : null) : from === null ? null : perHour(rise(l, from, at, offers), from, at, offers);
+    const resetsAt = deadline(l, at);
     const dry = slots
       ? emptyBy(l, at, weekly(slots, offers), at + 14 * 24 * HOUR)
       : own
@@ -123,10 +132,11 @@ export function shares(ls: Login[], at: number, hours: number, week: Usual | nul
       name: l.name,
       weight: l.weight,
       left: 100 - l.used,
-      resetsAt: l.resetsAt,
+      resetsAt,
+      ...(resetsAt !== l.resetsAt && { planned: true }),
       own,
       pooled: own === null ? null : own * l.weight,
-      empty: dry !== null && (l.resetsAt === null || dry < l.resetsAt) ? dry : null,
+      empty: dry !== null && (resetsAt === null || dry < resetsAt) ? dry : null,
     };
   });
 }
@@ -156,7 +166,8 @@ export function weekly(slots: number[], offers: Offer[]): Pace {
 
 export function project(ls: Login[], now: number, pace: Pace, until: number): Projection {
   const left = ls.map((l) => 100 - l.used);
-  const next = ls.map((l) => l.resetsAt);
+  const natural = ls.map((l) => l.resetsAt);
+  const next = ls.map((l) => deadline(l, now));
   const pool = () => ls.reduce((a, l, i) => a + l.weight * left[i], 0);
   const points: Point[] = [[now, pool()]];
   const refills: Refill[] = [];
@@ -167,7 +178,10 @@ export function project(ls: Login[], now: number, pace: Pace, until: number): Pr
     const rate = pace.at(t);
     const open = ls.map((_, i) => i).filter((i) => left[i] > 0);
     const d = open.length ? open.reduce((a, i) => ((next[i] ?? Infinity) < (next[a] ?? Infinity) ? i : a)) : null;
-    if (d !== null && rate > 0 && next[d] === null && ls[d].length) next[d] = t + ls[d].length;
+    if (d !== null && rate > 0 && natural[d] === null && ls[d].length) {
+      natural[d] = t + ls[d].length;
+      next[d] = deadline(ls[d], t, natural[d]);
+    }
     const soonest = Math.max(t, Math.min(...next.map((n) => n ?? Infinity)));
     const dry = d !== null && rate > 0 ? t + ((left[d] * ls[d].weight) / rate) * HOUR : Infinity;
     const to = Math.min(dry, soonest, until, pace.until(t));
@@ -185,7 +199,8 @@ export function project(ls: Login[], now: number, pace: Pace, until: number): Pr
       if (n === null || n > t) return;
       if (left[i] < 100) refills.push({ at: t, gain: l.weight * (100 - left[i]), name: l.name });
       left[i] = 100;
-      next[i] = null;
+      natural[i] = null;
+      next[i] = deadline(l, t, null);
       refilled = true;
     });
     if (refilled) points.push([t, pool()]);
@@ -288,7 +303,7 @@ export function usual(ls: Login[], now: number, offers: Offer[] = []): Usual | n
 function emptyBy(l: Login, at: number, pace: Pace, horizon = Infinity): number | null {
   let left = 100 - l.used;
   if (left <= 0) return at;
-  const end = l.resetsAt ?? horizon;
+  const end = deadline(l, at) ?? horizon;
   for (let t = at; t < end; ) {
     const to = Math.min(end, pace.until(t));
     const rate = pace.at(t);
