@@ -19,7 +19,7 @@ export function Certificate(props: { proxy: Proxy }) {
     const replace = !!p().https;
     const target = address().trim();
     const warning = action === 'off'
-      ? 'Clear HTTPS and restrict the proxy to this machine?'
+      ? 'Bind Remuda to loopback and clear HTTPS? External reverse proxies can still forward requests.'
       : replace ? 'Replace the certificate? Paired desktops will need to pair again.'
         : 'Replace the advertised proxy URL and enable built-in HTTPS?';
     if ((action === 'off' || replace || p().publicUrl) &&

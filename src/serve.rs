@@ -1232,7 +1232,7 @@ impl App {
                     }
                     Some("off") => {
                         file.disable_https()?;
-                        "HTTPS cleared. The proxy is restricted to this machine."
+                        "HTTPS cleared. Remuda listens only on loopback. External forwarding and proxy keys are unchanged."
                     }
                     _ => bail!("unknown proxy HTTPS action"),
                 };
