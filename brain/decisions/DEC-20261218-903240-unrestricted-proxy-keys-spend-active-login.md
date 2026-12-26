@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer committed the proxy rule on branch feature/proxy (c5f20f4) and narrowed it to unrestricted keys on branch feature/routing (6b352c7). The commits do not say who first proposed it.
 

@@ -38,7 +38,7 @@ at all it prints the store path.
 
 `--json` prints `{store, credentials: [...], live: [...]}`. Each credential has
 `provider`, `name`, `label`, `email`, `accountId`, `plan`, `active`,
-`expiresAt`, `refreshTokenExpiresAt`, `verified`, `team` and `seat`
+`expiresAt`, `refreshTokenExpiresAt`, `needsSignIn` (expired or refused), `verified`, `team` and `seat`
 ([team-seats.md](team-seats.md)), and `region` for a MiniMax key (null for
 the rest); each live entry has `provider` and a
 `state`: `signed_out`, `stored` (with `name` and `confirmed`), `unstored` (with

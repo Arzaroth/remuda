@@ -544,8 +544,10 @@ other models are answered by Opus.
 With an unrestricted key, the model name picks the CLI whose login answers (`claude-*` Claude Code,
 `gpt-*` Codex, `grok-*`, `kimi-*`, `glm-*`, or `provider/model`, which opencode
 Go needs), and the request spends that CLI's active login: `remuda use`
-switches the proxy too. The proxy never refreshes that login, so once its
-access token expires, run the CLI once or switch. Any format reaches any CLI:
+switches the proxy too. When its access token expires, the next request
+renews it immediately unless active refresh is off or a session holds it.
+If the login needs a new sign-in, the error names the command to run on
+the server. Any format reaches any CLI:
 remuda translates where the CLI's endpoint speaks another, so Claude Code runs
 on a Codex login with `--model gpt-5` and an OpenAI SDK on a Claude login. It
 listens on `127.0.0.1` unless "Reachable from other machines" is switched on,
@@ -642,7 +644,12 @@ before expiry, once Codex sessions have closed. Older TokenGauge versions
 keep the usual expiry behavior. A second early attempt requires fresh quota
 confirming recovery or a new sign-in. If the grant fails and the login stays
 unusable, sign in again. In `config.toml`, `[refresh] active_after` sets the
-grace in minutes and `active = false` turns off both forms of active renewal.
+timer grace in minutes and `active = false` turns off all active renewal.
+
+Check `remuda ls` or `remuda doctor` for refused or expired sign-ins. The
+page and `remuda run` also warn a week ahead when the provider supplies an
+end date. Run `remuda login work` for Claude or `remuda login -p codex work`
+for Codex. Close any Codex or associated `remuda run` sessions first.
 
 ## The store
 

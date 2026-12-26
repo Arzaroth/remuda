@@ -20,9 +20,11 @@ turns amber when a vital is a warning and red when one is bad (`healthTone`,
 has a newer release (`updates.ts`: the sidebar asks `/api/versions` when the
 page opens and every 30 minutes, answered from the server's 15-minute cache
 of GitHub's reply, and the Versions view sets it from every check and update
-it makes). Its foot holds Add a login, Refresh tokens,
-the theme switch and the look switch. In a window up to 1040 px high the
-entries sit closer together and the two buttons share a line. On a narrow
+it makes). Its foot holds Add a login,
+the theme switch and the look switch. Refresh tokens is on Status.
+Every view shows a Sign in action when a login needs attention or expires
+within seven days ([warning tests](../../web/src/signin.test.ts)). In a window
+up to 1040 px high the entries sit closer together. On a narrow
 screen the sidebar becomes a bar
 along the top with the logo, the page's name and a menu button, which opens
 every place as a panel of tiles under it, in the same groups and order, with

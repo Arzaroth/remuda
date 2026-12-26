@@ -54,6 +54,15 @@ figures back without waiting for its next poll. A run that refreshed nothing,
 such as most timer runs, leaves TokenGauge alone. The page's refresh always
 asks, since someone is looking at it.
 
+## When to sign in
+
+`ops::needs_sign_in` checks the provider deadline and any explicit refusal
+for this provider, account, capture time and refresh token. A successful
+grant clears that private marker. A rotation or sign-in invalidates it.
+Transport and server failures leave it alone. The CLI and page warn in the
+last seven days if the deadline is known. See [the regression tests](../../src/commands.rs)
+and [decision](../decisions/DEC-20261226-1f1a38-sign-in-health.md).
+
 ## The active login
 
 A CLI in use renews its login before the access token runs out, so a token
@@ -77,8 +86,8 @@ the CLI's expired login and installs it without refreshing again. When the
 store write fails instead, the tokens are in the CLI's files and sync back;
 when both fail they go to a `.set-aside-...` file. It prints `refreshed while active`.
 `--force` does not reach the active login, and `[refresh] active = false`
-leaves it to the CLI as before. The proxy and keep-warm still never refresh
-it ([proxy](../decisions/DEC-20261218-903240-unrestricted-proxy-keys-spend-active-login.md), [keep-warm](../decisions/DEC-20261218-e8c63f-keep-warm-spends-active-login.md)).
+leaves it to the CLI as before. The [proxy](proxy.md) uses zero grace for an expired access token on demand.
+[Keep-warm](../decisions/DEC-20261218-e8c63f-keep-warm-spends-active-login.md) still never renews it.
 
 ## Early Codex recovery
 

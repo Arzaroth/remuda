@@ -41,10 +41,11 @@ proxy speaks.
 
 An unrestricted request spends that provider's active login, the one `remuda use` made
 live, read again on every request, so a switch switches the proxy too. The
-proxy never refreshes it ([decision](../decisions/DEC-20261218-903240-unrestricted-proxy-keys-spend-active-login.md)): an expired access
-token answers 401 and says to run the CLI once or switch, until `refresh`
-renews it past its grace ([refresh.md](refresh.md#the-active-login)), and a
-signed-out CLI answers 503.
+proxy [renews an expired access token on demand](../decisions/DEC-20261226-aff1a5-proxy-expiry.md)
+without the [timer grace](refresh.md#the-active-login). It respects the
+session checks and the active refresh opt-out. A dead login answers 401
+with the sign-in command. A temporary failure or signed-out CLI answers 503.
+Scoped routing still skips expired credentials. See [proxy tests](../../src/serve.rs).
 
 Any client format reaches any provider. Each provider's endpoint speaks
 some formats; a request in another is translated on the way in and its answer
