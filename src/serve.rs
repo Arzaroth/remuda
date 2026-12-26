@@ -1404,6 +1404,49 @@ impl proxy::Backend for App {
         Ok(settings.https.map(|h| h.files()))
     }
 
+    fn login_status(&self, presented: &str) -> Result<Value, remuda_proxy::Refusal> {
+        let unavailable = || remuda_proxy::Refusal {
+            status: 503,
+            message: "login status unavailable".into(),
+            retry_after_secs: None,
+        };
+        let _lock = fsx::lock_within(self.store.root(), Duration::from_secs(2))
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?;
+        let settings = self.proxy_file().read().map_err(|_| unavailable())?;
+        let key = settings
+            .matching(presented)
+            .filter(|_| settings.enabled)
+            .ok_or_else(|| remuda_proxy::Refusal {
+                status: 401,
+                message: self.authentication_hint().into(),
+                retry_after_secs: None,
+            })?;
+        let entries =
+            proxy::scoped::visible_logins(&self.store, key.scope.as_ref(), &self.providers)?;
+        let now = fsx::now_ms();
+        let mut logins = Vec::new();
+        for entry in entries {
+            let p = self
+                .providers
+                .iter()
+                .find(|p| p.id() == entry.provider)
+                .ok_or_else(unavailable)?;
+            let deadline = p.refresh_expires_at(&entry.creds);
+            let state = if ops::needs_sign_in(&self.store, p.as_ref(), &entry, now) {
+                "needsSignIn"
+            } else if !entry.verified {
+                "unverified"
+            } else if deadline.is_some_and(|end| end <= now + 7 * 86_400_000) {
+                "expiring"
+            } else {
+                "ok"
+            };
+            logins.push(json!({"provider": p.id(), "name": entry.name, "state": state, "refreshTokenExpiresAt": deadline}));
+        }
+        Ok(json!({"logins": logins}))
+    }
+
     fn authentication_hint(&self) -> &'static str {
         "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one"
     }

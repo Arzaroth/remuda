@@ -189,8 +189,9 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
         return refuse(stream, 400, None, "Use HTTPS on this proxy port");
     }
     let format = format_of(&head.path);
-    let key = presented(&head).and_then(|k| backend.authorize(k));
-    let Some(key) = key else {
+    let Some((token, key)) =
+        presented(&head).and_then(|k| backend.authorize(k).map(|key| (k, key)))
+    else {
         refuse(stream, 401, format, backend.authentication_hint());
         return;
     };
@@ -202,6 +203,13 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
         return;
     }
     match (head.method.as_str(), head.path.as_str(), format) {
+        ("GET", "/remuda/v1/logins", _) => {
+            let response = match backend.login_status(token) {
+                Ok(status) => Response::json(200, status),
+                Err(e) => Response::json(e.status, error_body(None, e.status, &e.message)),
+            };
+            return close_with(stream, &response, LINGER);
+        }
         ("GET", "/v1/models" | "/models", _) => {
             let anthropic = head.header("anthropic-version").is_some();
             let body = forward::models(backend, anthropic, key.scope.as_ref()).to_string();

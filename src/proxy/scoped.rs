@@ -55,6 +55,54 @@ fn forbidden() -> Refusal {
     refuse(403, "model outside key scope")
 }
 
+pub fn visible_logins(
+    store: &Store,
+    scope: Option<&settings::Scope>,
+    providers: &[Box<dyn Inference>],
+) -> Result<Vec<Entry>, Refusal> {
+    let rules = scope
+        .map(|_| routing::load(store).map(|(rules, _)| rules))
+        .transpose()
+        .map_err(|_| unavailable())?;
+    let mut visible = Vec::new();
+    for p in providers {
+        let Some((rules, scope)) = rules.as_ref().zip(scope) else {
+            visible.extend(store.list(p.id()).map_err(|_| unavailable())?);
+            continue;
+        };
+        let mut grants = Vec::new();
+        for name in &scope.aliases {
+            let alias = rules
+                .aliases
+                .iter()
+                .find(|a| a.name == *name)
+                .ok_or_else(forbidden)?;
+            let grant = rules
+                .grants(&[&alias.policy, &scope.policy])
+                .map_err(|_| forbidden())?;
+            if grant.permits_provider(p.id())
+                && alias.targets().iter().any(|target| {
+                    target
+                        .split_once('/')
+                        .is_some_and(|(id, model)| id == p.id() && !p.formats(model).is_empty())
+                })
+            {
+                grants.push(grant);
+            }
+        }
+        if grants.is_empty() {
+            continue;
+        }
+        for entry in store.list(p.id()).map_err(|_| unavailable())? {
+            let account = routing::Account::from(&entry);
+            if grants.iter().any(|grant| grant.permits_account(&account)) {
+                visible.push(entry);
+            }
+        }
+    }
+    Ok(visible)
+}
+
 impl<'a> Router<'a> {
     pub fn choose(
         self,

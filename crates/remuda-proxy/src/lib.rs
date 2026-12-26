@@ -110,6 +110,13 @@ pub trait Backend: Send + Sync {
             retry_after_secs: None,
         })
     }
+    fn login_status(&self, _presented: &str) -> Result<serde_json::Value, Refusal> {
+        Err(Refusal {
+            status: 404,
+            message: "the proxy has no such endpoint".into(),
+            retry_after_secs: None,
+        })
+    }
     fn authentication_hint(&self) -> &'static str {
         "send a valid proxy key as a bearer token or x-api-key"
     }
