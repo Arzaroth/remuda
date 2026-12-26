@@ -187,7 +187,9 @@ to show the account balance.
 ## Monitor sign-ins on another machine
 
 Standard HTTPS monitoring needs Remuda 0.56.0 or later on both machines.
-For self-signed HTTPS, use a build with [desktop pairing](#self-signed-https) on both.
+For [self-signed HTTPS](#self-signed-https), use Remuda 0.57.0 or later
+on both machines. Restart any running `remuda serve` after upgrading to
+load the new page.
 On a fresh desktop with no local logins, run `remuda watch` once to initialize
 the private store, then `remuda open` if installed with `--serve` or
 `remuda serve` otherwise.
@@ -236,6 +238,11 @@ write the CLI's login files before using the saved login again.
 
 To stop monitoring a machine and delete its saved key from your desktop,
 run `remuda watch remove box`. The key still works on the server.
+
+Before downgrading a desktop to 0.56.0, use **Stop watching** or
+`remuda watch remove <name>` for each machine paired with a fingerprint.
+Even one pinned entry prevents 0.56.0 from reading the entire watch list.
+You can keep watches that use standard HTTPS trust.
 
 ## Another machine
 

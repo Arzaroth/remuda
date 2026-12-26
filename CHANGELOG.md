@@ -2,13 +2,27 @@
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-26
+
 ### Added
 
 - Create and rotate a self-signed certificate from the API proxy card or
   `remuda proxy-https --self-signed`. Copy the URL and SHA-256 fingerprint
   to pair a desktop without changing system trust.
-- Add and remove watched machines in local Status. The desktop checks the
-  pinned certificate before sending a proxy key or renewing a sign-in.
+- Inspect the certificate fingerprint and expiry with `remuda proxy-https --show`,
+  even after the certificate expires. After rotation, verify the new fingerprint
+  and pair each desktop again.
+- Add and remove watched machines from the local Status page. Paste the
+  pairing details there or pass them to `remuda watch add`. The desktop
+  checks the pinned certificate before sending a proxy key or renewing a sign-in.
+
+### Compatibility
+
+- For self-signed pairing, upgrade both machines to 0.57.0 or later. Restart
+  any running `remuda serve` to load the new page.
+- Before downgrading a desktop to 0.56.0, remove each pinned watch with
+  `remuda watch remove <name>`. Version 0.56.0 cannot read a watch list
+  that contains a certificate pin. Standard HTTPS watches can stay.
 
 ## [0.56.0] - 2026-12-26
 
