@@ -1008,6 +1008,15 @@ impl App {
                     })
                     .collect();
                 state["health"] = self.health(&lives);
+                if !caller.remote {
+                    match crate::watch::summaries(store) {
+                        Ok(machines) => state["watched"] = machines,
+                        Err(_) => {
+                            state["watchError"] =
+                                json!("Cannot read watched machines. Check remuda watch.")
+                        }
+                    }
+                }
                 state["usage"] = gauge::read(&self.places.snapshot).unwrap_or(Value::Null);
                 state["shown"] = shown::shown(&state);
                 state["auto"] = json!(*self.auto.lock().unwrap());

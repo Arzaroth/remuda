@@ -179,7 +179,22 @@ export type LogEvent = {
   message: string;
 };
 
+export type Watched = {
+  name: string;
+  origin: string;
+  updated: number;
+  problem: string | null;
+  logins: {
+    provider: string;
+    name: string;
+    state: 'ok' | 'expiring' | 'unverified' | 'needsSignIn';
+    refreshTokenExpiresAt: number | null;
+  }[];
+};
+
 export type State = {
+  watched?: Watched[];
+  watchError?: string;
   store: string;
   providers: Provider[];
   credentials: Credential[];

@@ -1,7 +1,7 @@
 import { createSignal, For, Show } from 'solid-js';
-import { plural } from '../format';
+import { ago, date, plural } from '../format';
 import { act, now } from '../state';
-import type { State, Vital } from '../types';
+import type { State, Vital, Watched } from '../types';
 import { detail, parts, tone, worst } from '../vitals';
 
 export function healthTone(s: State): '' | 'warn' | 'bad' {
@@ -67,6 +67,34 @@ function Row(props: { v: Vital }) {
   );
 }
 
+function Machine(props: { machine: Watched }) {
+  const machine = () => props.machine;
+  const labels = { ok: 'OK', expiring: 'Sign-in ending soon', unverified: 'Unverified', needsSignIn: 'Sign in again' };
+  const problem = () => machine().problem;
+  const attention = () => machine().logins.some((row) => row.state !== 'ok');
+  return (
+    <div class="vital">
+      <span class={`dot ${problem() ? 'bad' : attention() ? 'warn' : 'good'}`} />
+      <div class="vital-body">
+        <div>
+          <b>{machine().name}</b> {machine().origin}
+        </div>
+        <div class="vital-fix">Last reached {ago(machine().updated, now())}</div>
+        <Show when={problem()}>{problem()}</Show>
+        <Show when={!problem() && !machine().logins.length}>No logins visible to this key</Show>
+        <For each={machine().logins}>
+          {(login) => (
+            <div>
+              <code>{login.provider}/{login.name}</code> · {labels[login.state]}
+              <Show when={login.refreshTokenExpiresAt}>{(end) => ` · ${date(end())}`}</Show>
+            </div>
+          )}
+        </For>
+      </div>
+    </div>
+  );
+}
+
 export function Health(props: { state: State }) {
   return (
     <div class="health">
@@ -75,6 +103,8 @@ export function Health(props: { state: State }) {
           Refresh tokens
         </button>
         <For each={props.state.health.vitals}>{(v) => <Row v={v} />}</For>
+        <Show when={props.state.watchError}><div>{props.state.watchError}</div></Show>
+        <For each={props.state.watched}>{(machine) => <Machine machine={machine} />}</For>
         <div>
           <span>
             Store <code>{props.state.store}</code>
