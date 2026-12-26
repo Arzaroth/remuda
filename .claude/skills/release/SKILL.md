@@ -9,7 +9,8 @@ The release tag starts publication. Verify the integrated commit first.
 
 ## 1. Pre-flight
 
-- Use a clean Worktrunk release branch based on the latest `origin/master`.
+- Check both URLs using [GitHub origin](../../../AGENTS.md#github-origin).
+  Fetch `origin/master` and start a clean Worktrunk release branch from it.
 - Anything still on a feature branch is not in this release: finish it first
   (the **babysit-pr** skill) or leave it out on purpose.
 - For a new release, choose an unused version above the existing tags on
@@ -77,10 +78,20 @@ Check formatting, clippy with warnings denied, locked tests and
 `cargo run -q --locked -- --version`. Run `BASE_REF=origin/master mise run gate`.
 
 Use babysit-pr to push the release branch to origin and open a ready PR
-on the GitHub mirror. Wait for CI, hosted OCR and required approvals.
-Integrate under AGENTS.md and verify the resulting master on both hosts.
-Check the integrated version and changelog before tagging that exact SHA.
-Create an annotated `vx.y.z` tag there and push only that tag to origin.
+on GitHub. Wait for CI, hosted OCR and required approvals.
+Merge under AGENTS.md. Set `merge_sha` to the full merge commit SHA from
+the merged GitHub PR. Fetch master and verify that it contains that commit.
+
+```bash
+git fetch origin refs/heads/master:refs/remotes/origin/master || exit 1
+git merge-base --is-ancestor "${merge_sha:?set the verified PR merge SHA}" origin/master || exit 1
+git show "$merge_sha:Cargo.toml"
+git show "$merge_sha:CHANGELOG.md"
+```
+
+Check the version and release notes at that SHA. Even if master has advanced,
+create the annotated `vx.y.z` tag at `"$merge_sha"` and push only that tag
+to origin.
 
 ## 4. Watch the Release workflow
 

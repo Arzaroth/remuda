@@ -18,6 +18,23 @@ Never expose tokens in logs or arguments. Preserve provider isolation and
 TokenGauge's sidecar contract (ADR 0003). Run the web build before shipping.
 The core and proxy libraries must also work outside the CLI workspace defaults.
 
+## GitHub origin
+
+Before using `origin`, check `git remote get-url --all origin` and
+`git remote get-url --push --all origin`. Both must point only to
+`Arzaroth/remuda` on GitHub (HTTPS or SSH). For an existing Forgejo
+checkout with a single fetch and push destination, migrate both URLs.
+
+```bash
+git remote set-url origin https://github.com/Arzaroth/remuda.git
+git remote set-url --push origin https://github.com/Arzaroth/remuda.git
+git remote get-url --all origin
+git remote get-url --push --all origin
+```
+
+Check every URL again before fetching or pushing. If there are multiple
+destinations or an unexpected fork, stop and inspect the remote configuration.
+
 ## Completion
 
 - Preserve layered commits with bracketed branch subjects.
@@ -31,9 +48,9 @@ The core and proxy libraries must also work outside the CLI workspace defaults.
   The Linux Rust coverage floor is 94% on the way to 98%.
   Use `mise run audit` for full history, dependency and documentation checks.
 - Use the shared `babysit-pr` skill and a topic branch for every change.
-  Open a PR on the GitHub mirror and make it ready for hosted OCR.
+  Open a PR on GitHub and make it ready for hosted OCR.
   Coordinate shared review slots. Never land a draft or push work directly
-  to master. Publish only the verified PR integration to the primary.
+  to master. Merge the verified PR on GitHub. Forgejo pulls a read-only copy.
 - Require the publisher's matching `OCR / review` report on the reviewed
   SHA. Inspect scope, exclusions and findings. Require current CI and
   `OCR / baseline` on the final head. Neither proves model review.
@@ -49,5 +66,4 @@ The core and proxy libraries must also work outside the CLI workspace defaults.
   report both SHAs. A missing verdict never proves exhaustion.
   Only push to origin. Use [release](.claude/skills/release/SKILL.md) for releases.
 
-Preserve layered history by fast-forwarding master on origin after CI and
-review. Check signing, upgrade compatibility and release rehearsal jobs.
+Preserve layered history with a GitHub merge commit after CI and review. Check signing, upgrade compatibility and release rehearsal jobs.
