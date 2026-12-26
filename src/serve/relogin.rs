@@ -200,3 +200,36 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::testing::{OFFLINE, env};
+
+    #[test]
+    fn renewal_capacity_is_separate_from_status_and_survives_revocation() {
+        let e = env(&OFFLINE);
+        let app = super::super::tests::app(&e, &OFFLINE);
+        let file = app.proxy_file();
+        let key = file.add_key("watch", None).unwrap();
+        file.edit(|s| {
+            s.enabled = true;
+            Ok(())
+        })
+        .unwrap();
+        let slots: Vec<_> = (0..4)
+            .map(|_| remuda_proxy::http::Slot::take(&app.relogins.active, 4).unwrap())
+            .collect();
+        app.relogins.forget(&key.id);
+        let begin = || {
+            app.remote_login(
+                &key.key,
+                json!({"action":"begin","provider":"claude","name":"work"}),
+            )
+        };
+        assert_eq!(begin().unwrap_err().status, 503);
+        assert!(proxy::Backend::login_status(&app, &key.key).is_ok());
+        drop(slots);
+        assert_eq!(begin().unwrap_err().status, 403);
+    }
+}

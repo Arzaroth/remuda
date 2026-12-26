@@ -2149,6 +2149,13 @@ mod tests {
                     && r["state"] == "unverified"
                     && r["canRelogin"] == false)
         );
+        std::fs::remove_file(e.store.root().join("claude/team.meta.json")).unwrap();
+        for key in [&limited.key, &full.key] {
+            let response = get(key);
+            assert_eq!(response.status(), 503);
+            let error = response.text().unwrap();
+            assert!(!error.contains("team") && !error.contains("personal"));
+        }
         e.stored("team", "replacement", HOUR);
         assert_eq!(
             get(&limited.key).json::<Value>().unwrap(),
@@ -4953,6 +4960,15 @@ mod tests {
 
     #[test]
     fn watched_sign_in_from_status_renews_only_the_server_and_updates_the_desktop() {
+        watched_sign_in(false);
+    }
+
+    #[test]
+    fn watched_sign_in_refreshes_status_and_reports_a_failed_active_install() {
+        watched_sign_in(true);
+    }
+
+    fn watched_sign_in(block_install: bool) {
         let mut provider = mockito::Server::new();
         let token = provider
             .mock("POST", "/v1/oauth/token")
@@ -4996,30 +5012,65 @@ mod tests {
             }}),
         )
         .unwrap();
+        let registration =
+            call(&page, "GET", "/api/state", Value::Null).1["watched"][0]["registration"].clone();
+        let original = fsx::read_json(&watch).unwrap().unwrap();
+        let mut replacement = original.clone();
+        replacement["box"]["key"] = json!("rmd-replacement");
+        fsx::write_json(&watch, &replacement).unwrap();
+        let (status, stale) = call(
+            &page,
+            "POST",
+            "/api/watch/login",
+            json!({"machine":"box","provider":"claude","name":"team","registration":registration}),
+        );
+        assert_eq!(status, 400);
+        assert!(stale["error"].as_str().unwrap().contains("changed"));
+        fsx::write_json(&watch, &original).unwrap();
         let (status, pending) = call(
             &page,
             "POST",
             "/api/watch/login",
             json!({"machine":"box","provider":"claude","name":"team",
-                "registration":crate::watch::summaries(&desktop.store).unwrap()[0]["registration"]}),
+                "registration":registration}),
         );
         assert_eq!(status, 200, "{pending}");
         assert!(!pending.to_string().contains(&key.key));
         let url = reqwest::Url::parse(pending["url"].as_str().unwrap()).unwrap();
         let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1;
+        if block_install {
+            std::fs::create_dir(
+                server
+                    .tmp
+                    .path()
+                    .join(format!("..claude.json.remuda-{}", std::process::id())),
+            )
+            .unwrap();
+        }
         let (status, result) = call(
             &page,
             "POST",
             "/api/watch/login/finish",
             json!({"machine":"box","id":pending["id"],"binding":pending["binding"],"code":format!("c#{state}")}),
         );
-        assert_eq!(status, 200, "{result}");
-        assert_eq!(result, json!({"renewed":true}));
         assert_eq!(
             server.stored_refresh_token("team").as_deref(),
             Some("r-remote")
         );
-        assert_eq!(server.live_refresh_token().as_deref(), Some("r-remote"));
+        if block_install {
+            assert_eq!(status, 400, "{result}");
+            let message = result["error"].as_str().unwrap();
+            assert!(
+                message.contains("saved on box") && message.contains("active CLI update failed"),
+                "{message}"
+            );
+            assert!(!message.contains("r-remote") && !message.contains(".json"));
+            assert_eq!(server.live_refresh_token().as_deref(), Some("r-team"));
+        } else {
+            assert_eq!(status, 200, "{result}");
+            assert_eq!(result, json!({"renewed":true}));
+            assert_eq!(server.live_refresh_token().as_deref(), Some("r-remote"));
+        }
         assert!(desktop.store.get("claude", "team").unwrap().is_none());
         assert!(desktop.live_refresh_token().is_none());
         let state = call(&page, "GET", "/api/state", Value::Null).1;
@@ -5058,7 +5109,14 @@ mod tests {
             e.store.get("claude", "team").unwrap().unwrap().creds,
             account("company"),
         );
-        let app = Arc::new(app(&e, &server.url()));
+        let mut application = app(&e, &server.url());
+        application.providers.push(Box::new(crate::codex::Codex::at(
+            e.tmp.path(),
+            crate::codex::Api::local(&server.url()),
+            0,
+        )));
+        std::fs::write(e.store.root().join("codex"), "not a directory").unwrap();
+        let app = Arc::new(application);
         let file = app.proxy_file();
         let key = file.add_key("laptop", None).unwrap();
         let second = file.add_key("desktop", None).unwrap();

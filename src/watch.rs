@@ -389,6 +389,13 @@ mod tests {
             "https://proxy.example"
         );
         assert_eq!(origin("http://[::1]:8317").unwrap(), "http://[::1]:8317");
+        for host in ["http://[::1]:8317", "https://[2001:db8::1]"] {
+            valid_name(&default_name(&origin(host).unwrap()).unwrap()).unwrap();
+        }
+        assert_eq!(
+            default_name("https://server.example").unwrap(),
+            "server.example"
+        );
         let mut server = mockito::Server::new();
         let followed = server.mock("GET", "/other").expect(0).create();
         let redirect = server
@@ -417,6 +424,16 @@ mod tests {
             true
         });
         assert_eq!(machine.delivered.len(), 1);
+        let incomplete = server
+            .mock("GET", "/remuda/v1/logins")
+            .with_status(503)
+            .create();
+        machine.check(now + 1);
+        incomplete.assert();
+        assert_eq!(machine.updated, now);
+        assert!(machine.problem.is_some());
+        assert_eq!(machine.delivered.len(), 1);
+        incomplete.remove();
         let healthy = server.mock("GET", "/remuda/v1/logins")
             .with_body(json!({"logins":[{"provider":"claude","name":"work","state":"ok","canRelogin":true}]}).to_string())
             .expect(1).create();

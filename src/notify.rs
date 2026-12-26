@@ -236,6 +236,50 @@ mod tests {
     }
 
     #[test]
+    fn reminder_lock_spans_snapshot_and_delivery_but_store_lock_does_not() {
+        let e = env(&OFFLINE);
+        let now = fsx::now_ms();
+        e.stored("work", "u-work", DAY);
+        let mut work = e.store.get("claude", "work").unwrap().unwrap();
+        work.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now - 1);
+        e.store.save(&work).unwrap();
+        let check_lock = || {
+            let lock = std::fs::File::open(e.store.root().join(".sign-in-notices.lock")).unwrap();
+            assert!(matches!(
+                lock.try_lock(),
+                Err(std::fs::TryLockError::WouldBlock)
+            ));
+        };
+        let cli = &["claude".into()];
+        deliver_local(
+            &e.store,
+            &[&e.claude],
+            cli,
+            || {
+                check_lock();
+                now
+            },
+            |_, _| {
+                check_lock();
+                assert!(
+                    fsx::lock_within(e.store.root(), Duration::ZERO)
+                        .unwrap()
+                        .is_some()
+                );
+                true
+            },
+        );
+        deliver_local(
+            &e.store,
+            &[&e.claude],
+            cli,
+            || now,
+            |_, _| panic!("duplicate"),
+        );
+        assert!(e.store.root().join(".sign-in-notices.json").exists());
+    }
+
+    #[test]
     fn a_refusal_needs_no_known_deadline() {
         assert!(Stage::for_login(false, None, 0).is_none());
         assert!(Stage::for_login(true, None, 0) == Some(Stage::Required));

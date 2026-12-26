@@ -380,6 +380,7 @@ mod tests {
             .join(format!(".auth.json.remuda-{}", std::process::id()));
         std::fs::create_dir(&block).unwrap();
         let err = persist_login(&e.store, &p, &entry, Some(old.clone())).unwrap_err();
+        assert!(err.is::<SavedButNotInstalled>());
         assert!(err.to_string().contains("could not update"), "{err:#}");
         crate::ops::sync_live(&e.store, &p).unwrap();
         assert_eq!(e.store.get("codex", "work").unwrap().unwrap().creds, next);
