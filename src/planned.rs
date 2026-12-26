@@ -102,7 +102,10 @@ fn opening(w: &Value) -> Option<i64> {
             .as_millisecond();
         end.checked_sub(w["minutes"].as_i64()?.checked_mul(60_000)?)
     };
-    w["openedAt"].as_i64().or_else(estimated)
+    w["openedAt"]
+        .as_i64()
+        .or_else(|| w["elapsedOpenedAt"].as_i64())
+        .or_else(estimated)
 }
 
 fn sampled_since(usage: &Value, provider: &str, switched: i64) -> bool {

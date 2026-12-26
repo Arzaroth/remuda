@@ -439,12 +439,16 @@ fn window(
             .map(|(opened, samples)| json!({"openedAt": opened, "samples": samples}))
             .collect::<Vec<_>>(),
     });
-    if let Some(at) = w["openedAt"]
+    let reported = w["openedAt"]
         .as_str()
         .and_then(|s| s.parse::<Timestamp>().ok())
-        .filter(|_| !elapsed)
-    {
-        result["openedAt"] = at.as_millisecond().into();
+        .map(|at| at.as_millisecond());
+    if elapsed {
+        if let Some(at) = reported.or(opened) {
+            result["elapsedOpenedAt"] = at.into();
+        }
+    } else if let Some(at) = reported {
+        result["openedAt"] = at.into();
     }
     Some(result)
 }
