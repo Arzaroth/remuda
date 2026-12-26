@@ -200,7 +200,12 @@ independent of credential files, historical readings and redemption logs.
 A reported opening takes precedence over a start inferred from the
 deadline. A missing login or a reading with no matching window leaves a
 provider-wide plan visible for cancellation until confirmation or expiry.
-See [the partial snapshot tests](../../src/serve.rs) and [opening tests](../../src/planned.rs).
+Both Quota and `remuda reset list` can confirm a plan from an unnamed
+window for the verified active login. After a switch, the snapshot and
+the provider's sample time, when present, must both be at least as recent
+as the switch. Listing plans leaves the plan file unchanged.
+See the [partial snapshot tests](../../src/serve.rs), [CLI tests](../../tests/cli.rs)
+and [opening tests](../../src/planned.rs).
 
 ## Sources
 

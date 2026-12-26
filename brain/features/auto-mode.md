@@ -88,8 +88,10 @@ each switch, each failed switch (once per error), and each change of decision
    deadline, the normal window length still bounds the score. A named
    plan follows an unnamed reading only for the confirmed active login
    when it has no named reading. If plans cannot be read, balanced auto
-   mode holds and balanced routing reports the error. Ordinary priority
-   order still works. A plan leaves tiers, reserved
+   mode holds and balanced routing reports the error. The [CLI preview](../../src/commands.rs)
+   still shows ordinary priority decisions and keep-warm status alongside
+   each hold. See the [mixed-provider test](../../tests/cli.rs).
+   A plan leaves tiers, reserved
    logins, ceilings and the rules for switching running sessions intact.
    A login close to
    its weekly reset with headroom left beats one whose week has just started.

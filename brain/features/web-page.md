@@ -494,7 +494,9 @@ A later plan remains queued through a regular refill. The model opens a
 fresh window on first spend. The chart, per-login forecasts and balanced
 scores use these dates. Value, recorded burn, keep-warm and availability
 use only observed data. A past plan waits up to one hour for an opening
-at or after its time. This is evaluated per login and window. See the
+at or after its time. This is evaluated per login and window. An unnamed
+reading from before the last switch cannot confirm the active login's
+reset or hide the cancellation control. See the
 [store contract](../decisions/DEC-20261226-017c90-planned-resets.md).
 
 ## Quota
