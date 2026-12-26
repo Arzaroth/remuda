@@ -147,6 +147,7 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda reset list` and `remuda reset cancel ID` | Show or cancel plans |
 | `remuda auto` | Say which login auto mode would put each CLI on now, and why |
 | `remuda log [name] [-n N] [--json]` | Show what remuda did: switches and who made them, refreshes, auto mode, keep-warm, the proxy |
+| `remuda proxy-https --cert PATH --key PATH [--public-url URL]` | [Enable HTTPS on the proxy port](#https-for-the-proxy) |
 | `remuda watch add [url] [--name name]` | Check a proxy and remember its key on this machine |
 | `remuda watch` | Check all watched machines and list their sign-ins |
 | `remuda login --on <machine> <name>` | Renew the same account on a watched machine |
@@ -184,13 +185,13 @@ to show the account balance.
 
 ## Monitor sign-ins on another machine
 
-On your desktop, add each server once. Use its HTTPS proxy address and
-enter the Remuda proxy key when prompted.
+Use a version of Remuda that supports watching on both your desktop and
+each server. [Set up HTTPS on the server's proxy](#https-for-the-proxy),
+then add it on your desktop. Enter the Remuda proxy key when prompted.
 
 ```sh
 remuda watch add https://proxy.example.com:8317 --name box
 remuda watch
-remuda watch remove box
 ```
 
 Without a URL, `remuda watch add` offers to reuse an Anthropic or OpenAI
@@ -199,8 +200,8 @@ the connection before saving the key in the private local store. A
 restricted key shows only the logins it can use. For a tunnel, you can
 also use HTTP on a numeric loopback address.
 
-The refresh timer checks watched machines every 30 minutes. Desktop
-reminders follow the local sign-in schedule. A machine that has not
+Enable the refresh timer on your desktop to check watched machines every
+30 minutes. Reminders follow the local sign-in schedule. A machine that has not
 answered successfully for a day gets one alert until it recovers.
 The local page's Status view shows the last results. You can leave
 the page closed and run the timer without TokenGauge.
@@ -218,12 +219,16 @@ Open the provider link and follow the prompt. Choose the same account.
 The server keeps the new credentials. Remote sign-in cannot add a login,
 replace it with a different account or take `--force`.
 
+To stop monitoring a machine and delete its saved key from your desktop,
+run `remuda watch remove box`. The key still works on the server.
+
 ## Another machine
 
 `remuda export` on this machine and `remuda restore` on the new one copy the
-logins, `config.toml`, the proxy's settings (without its client keys) and
-TokenGauge's fleet, S3 keys included unless `--without-s3-keys`, so the new
-machine joins the fleet on its own. That needs TokenGauge on both machines,
+logins, `config.toml`, the proxy's settings and TokenGauge's
+fleet. Proxy keys, certificate and key paths, the public URL and watched
+machines stay local. The fleet includes S3 keys unless you pass
+`--without-s3-keys`, so the new machine can join on its own. That needs TokenGauge on both machines,
 with `--sync-export` on this one and `--sync-join` on the new one; when
 TokenGauge or its fleet key is missing here, export says so and goes on
 without the fleet. With wyrmyon or magic-wormhole installed,
