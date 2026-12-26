@@ -59,6 +59,12 @@ impl Drop for Slot {
 
 pub trait Connection: Read + Write {
     fn socket(&self) -> &TcpStream;
+    fn encrypted(&self) -> bool {
+        false
+    }
+    fn finish(&mut self) {
+        let _ = self.flush();
+    }
 }
 
 impl Connection for TcpStream {
@@ -78,6 +84,7 @@ pub fn close_with(mut stream: impl Connection, response: &Response, linger: Dura
         .socket()
         .set_write_timeout(Some(Duration::from_secs(1)));
     let _ = write_response(&mut stream, response);
+    stream.finish();
     let _ = stream.socket().shutdown(std::net::Shutdown::Write);
     let until = Instant::now() + linger;
     let mut sink = [0u8; 4096];

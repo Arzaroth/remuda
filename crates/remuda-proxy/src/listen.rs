@@ -1,5 +1,5 @@
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::io::{ErrorKind, Read};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
@@ -93,7 +93,7 @@ fn accept<B: Backend + 'static>(listener: TcpListener, backend: Weak<B>, stop: &
         };
         let _ = std::thread::Builder::new().spawn(move || {
             let _slot = slot;
-            answer(backend.as_ref(), stream);
+            let _ = connect(backend.as_ref(), stream);
         });
     }
 }
@@ -156,13 +156,45 @@ pub(super) fn presented(head: &Head) -> Option<&str> {
         .map(str::trim)
 }
 
-fn answer(backend: &impl Backend, mut stream: impl Connection) {
+fn connect(backend: &impl Backend, stream: TcpStream) -> Result<()> {
+    let deadline = Instant::now() + HEAD_WITHIN;
+    let peer = stream.peer_addr()?.ip();
+    let Some(files) = backend.tls(peer)? else {
+        answer(backend, stream, deadline);
+        return Ok(());
+    };
+    stream.set_read_timeout(Some(HEAD_WITHIN))?;
+    stream.set_write_timeout(Some(HEAD_WITHIN))?;
+    let mut first = [0];
+    if stream.peek(&mut first)? == 0 {
+        return Ok(());
+    }
+    if first[0] == 0x16 {
+        answer(backend, files.accept(stream, deadline)?, deadline);
+    } else if peer.is_loopback() {
+        answer(backend, stream, deadline);
+    } else {
+        refuse(stream, 400, None, "Use HTTPS on this proxy port");
+    }
+    Ok(())
+}
+
+fn answer(backend: &impl Backend, mut stream: impl Connection, deadline: Instant) {
     let started = Instant::now();
     let at = crate::now_ms();
-    let Some(head) = read_head(&mut stream, Instant::now() + HEAD_WITHIN) else {
+    let Some(head) = read_head(&mut stream, deadline) else {
         refuse(stream, 400, None, "bad request");
         return;
     };
+    let Ok(peer) = stream.socket().peer_addr() else {
+        return;
+    };
+    if !peer.ip().is_loopback()
+        && !stream.encrypted()
+        && !matches!(backend.tls(peer.ip()), Ok(None))
+    {
+        return refuse(stream, 400, None, "Use HTTPS on this proxy port");
+    }
     let format = format_of(&head.path);
     let key = presented(&head).and_then(|k| backend.authorize(k));
     let Some(key) = key else {
@@ -221,11 +253,12 @@ fn answer(backend: &impl Backend, mut stream: impl Connection) {
                 if let Some(seconds) = e.retry_after_secs {
                     response = response.with("Retry-After", seconds.to_string());
                 }
-                close_with(stream, &response, LINGER);
+                return close_with(stream, &response, LINGER);
             }
         }
-        _ => refuse(stream, 404, format, "the proxy has no such endpoint"),
+        _ => return refuse(stream, 404, format, "the proxy has no such endpoint"),
     }
+    stream.finish();
 }
 
 /// Reads with a deadline for each read and one for them all.

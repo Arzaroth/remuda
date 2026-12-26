@@ -11,6 +11,7 @@ mod listen;
 mod ping;
 mod provider;
 pub mod route;
+pub mod tls;
 mod translate;
 
 pub use ping::ping;
@@ -89,6 +90,9 @@ pub struct Attempt {
 /// every request and returns a key identifier suitable for the journal.
 pub trait Backend: Send + Sync {
     type Provider: Provider + ?Sized;
+    fn tls(&self, _peer: std::net::IpAddr) -> anyhow::Result<Option<tls::Files>> {
+        Ok(None)
+    }
     /// Hosts with unrestricted keys can implement this alone.
     fn authenticate(&self, _presented: &str) -> Option<String> {
         None
