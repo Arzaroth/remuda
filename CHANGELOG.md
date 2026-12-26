@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-26
+
 ### Added
 
 - Plan announced quota resets in Quota or with `remuda reset plan`. Forecasts and balanced login selection use the earlier deadline while actual limits stay in force. After a switch, only fresh unnamed readings can carry the active login’s plan. Short windows can confirm a reset even after they close.

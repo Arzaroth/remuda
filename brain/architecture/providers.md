@@ -33,9 +33,11 @@ Another CLI is one more implementation plus a line in `main.rs` (the
 `PROVIDERS` list for `-p` and the provider arrays) and in `serve`'s list. Token
 requests go through [oauth.rs](../../crates/remuda-core/src/oauth.rs), which also turns a refused
 refresh token into "sign this credential in again". Explicit grant errors
-and Cursor's logout signal carry a typed refusal. Unexpected responses
-report only the status. See [the refusal tests](../../src/commands.rs)
-and [Cursor tests](../../crates/remuda-core/src/cursor.rs).
+and Cursor's logout signal carry a typed refusal. The proxy checks
+`oauth::Rejected` directly so it can still name the sign-in command if
+saving the refusal fails. Unexpected responses report only the status.
+See [the refusal tests](../../src/commands.rs), [Cursor tests](../../crates/remuda-core/src/cursor.rs)
+and [the proxy test](../../src/serve.rs) `the_proxy_only_asks_for_sign_in_on_a_definitive_refusal`.
 
 ## Claude Code
 
