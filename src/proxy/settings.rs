@@ -20,6 +20,12 @@ pub struct Https {
     pub key: PathBuf,
 }
 
+pub struct Certificate {
+    pub fingerprint: String,
+    pub self_issued: bool,
+    pub expires: i64,
+}
+
 impl Https {
     pub fn files(&self) -> remuda_proxy::tls::Files {
         remuda_proxy::tls::Files {
@@ -28,17 +34,15 @@ impl Https {
         }
     }
 
-    pub fn fingerprint(&self) -> Result<String> {
-        let (_, leaf) = self.files().load()?;
-        Ok(inferfolio::credentials::digest(&leaf))
+    pub fn expires(&self, now: i64) -> Result<i64> {
+        Ok(self.inspect(now)?.expires)
     }
 
-    pub fn expires(&self, now: i64) -> Result<i64> {
+    pub fn inspect(&self, now: i64) -> Result<Certificate> {
         use x509_cert::der::Decode;
         let (_, leaf) = self.files().load()?;
-        let validity = x509_cert::Certificate::from_der(&leaf)?
-            .tbs_certificate
-            .validity;
+        let cert = x509_cert::Certificate::from_der(&leaf)?.tbs_certificate;
+        let validity = cert.validity;
         let starts = i64::try_from(validity.not_before.to_unix_duration().as_millis())?;
         let ends = i64::try_from(validity.not_after.to_unix_duration().as_millis())?;
         if starts > now {
@@ -47,7 +51,11 @@ impl Https {
         if ends <= now {
             bail!("the proxy certificate expired");
         }
-        Ok(ends)
+        Ok(Certificate {
+            fingerprint: inferfolio::credentials::digest(&leaf),
+            self_issued: cert.issuer == cert.subject,
+            expires: ends,
+        })
     }
 }
 

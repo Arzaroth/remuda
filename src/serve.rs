@@ -624,8 +624,8 @@ impl App {
     }
 
     fn certificate_state(&self, s: &proxy::settings::Settings) -> Value {
-        let cert = s.https.as_ref();
-        let fingerprint = cert.and_then(|c| c.fingerprint().ok());
+        let info = s.https.as_ref().and_then(|c| c.inspect(fsx::now_ms()).ok());
+        let fingerprint = info.as_ref().map(|c| &c.fingerprint);
         let registration = inferfolio::credentials::digest(
             json!([s.https, s.public_url, s.port, s.lan, fingerprint])
                 .to_string()
@@ -639,7 +639,8 @@ impl App {
             "registration": registration,
             "suggested": suggested,
             "fingerprint": fingerprint,
-            "expires": cert.and_then(|c| c.expires(fsx::now_ms()).ok()),
+            "selfIssued": info.as_ref().is_some_and(|c| c.self_issued),
+            "expires": info.as_ref().map(|c| c.expires),
         })
     }
 

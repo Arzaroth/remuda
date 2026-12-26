@@ -1452,19 +1452,21 @@ fn main() -> Result<()> {
             writeln!(out, "Saved proxy settings")?;
         }
         if *show || *self_signed {
-            if let Some(url) = settings.public_url {
+            if let Some(url) = &settings.public_url {
                 writeln!(out, "Proxy URL: {url}")?;
             }
             let https = settings
                 .https
                 .context("no certificate configured on this proxy")?;
-            writeln!(out, "SHA-256 fingerprint: {}", https.fingerprint()?)?;
+            let cert = https.inspect(fsx::now_ms())?;
+            writeln!(out, "SHA-256 fingerprint: {}", cert.fingerprint)?;
+            if cert.self_issued
+                && let Some(url) = settings.public_url
+            {
+                writeln!(out, "Pairing details: {url}#sha256={}", cert.fingerprint)?;
+            }
             writeln!(out, "Certificate: {}", https.certificate.display())?;
-            writeln!(
-                out,
-                "Expires: {}",
-                fsx::rfc3339(https.expires(fsx::now_ms())?)
-            )?;
+            writeln!(out, "Expires: {}", fsx::rfc3339(cert.expires))?;
         }
         return Ok(());
     }

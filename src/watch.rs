@@ -403,11 +403,21 @@ pub fn run(
         fingerprint,
     }) = command
     {
+        let mut pin = fingerprint.as_deref();
         let (base, key) = match url {
-            Some(url) => (origin(url)?, ask_key()?),
+            Some(url) => {
+                let address = if let Some((base, digest)) = url.split_once("#sha256=") {
+                    ensure!(pin.is_none(), "supply the fingerprint only once");
+                    pin = Some(digest);
+                    base
+                } else {
+                    url
+                };
+                (origin(address)?, ask_key()?)
+            }
             None => configured()?,
         };
-        let name = add(store, &base, name.as_deref(), key, fingerprint.as_deref())?;
+        let name = add(store, &base, name.as_deref(), key, pin)?;
         writeln!(out, "Watching {name}")?;
         return Ok(());
     }

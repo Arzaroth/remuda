@@ -34,8 +34,8 @@ export function Certificate(props: { proxy: Proxy }) {
 
   const copy = async () => {
     try {
-      await copyText(pairingDetails(p().baseUrls.claude, cert().fingerprint!));
-      toast('Proxy URL and fingerprint copied. Enter the key separately.');
+      await copyText(cert().selfIssued ? pairingDetails(p().baseUrls.claude, cert().fingerprint!) : p().baseUrls.claude);
+      toast(cert().selfIssued ? 'Proxy URL and fingerprint copied. Enter the key separately.' : 'Proxy URL copied');
     } catch {
       toast('Could not copy pairing details', true);
     }
@@ -50,7 +50,7 @@ export function Certificate(props: { proxy: Proxy }) {
             <b>{p().baseUrls.claude}</b>
             <span>SHA-256 · Expires {new Date(cert().expires!).toLocaleDateString()}</span>
             <code>{cert().fingerprint}</code>
-            <button type="button" class="btn" onClick={copy}>Copy pairing details</button>
+            <button type="button" class="btn" onClick={copy}>{cert().selfIssued ? 'Copy pairing details' : 'Copy proxy URL'}</button>
           </div>
           <p>Paste into Status on your desktop through a trusted channel. Copy the access key separately.</p>
           <Show when={!p().enabled || !p().lan}>

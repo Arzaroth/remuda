@@ -140,6 +140,7 @@ export type Proxy = {
   certificate?: {
     registration: string;
     suggested: string | null;
+    selfIssued: boolean;
     fingerprint: string | null;
     expires: number | null;
   } | null;
