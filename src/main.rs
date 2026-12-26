@@ -1567,9 +1567,8 @@ fn main() -> Result<()> {
             if let Some(plan) = &plan {
                 let run = runs::Run::of(fsx::now_ms(), &plan.skipped, report, &result);
                 runs::record(&store, &run);
-                let notices = notify::local(&store, &providers, &plan.usable, run.at);
                 drop(_lock);
-                notices.send();
+                notify::local(&store, &providers, &plan.usable);
                 if let Err(error) = watch::run(&store, None, true, &mut io::sink()) {
                     eprintln!("warning: cannot check watched machines: {error}");
                 }

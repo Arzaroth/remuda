@@ -47,15 +47,33 @@ struct Sent {
     stage: Stage,
 }
 
-pub struct Notices {
+struct Notices {
     path: PathBuf,
     checked: Vec<String>,
     due: BTreeMap<String, (Sent, String)>,
 }
 
-pub fn local(store: &Store, providers: &[&dyn Provider], usable: &[String], now: i64) -> Notices {
+pub fn local(store: &Store, providers: &[&dyn Provider], usable: &[String]) {
+    deliver_local(store, providers, usable, fsx::now_ms, desktop);
+}
+
+fn deliver_local(
+    store: &Store,
+    providers: &[&dyn Provider],
+    usable: &[String],
+    clock: impl FnOnce() -> i64,
+    show: impl Fn(&str, &str) -> bool,
+) {
+    let path = store.root().join(".sign-in-notices.json");
+    let Ok(_delivery) = fsx::lock_file(&path.with_extension("lock")) else {
+        return;
+    };
+    let Ok(snapshot) = store.lock() else {
+        return;
+    };
+    let now = clock();
     let mut notices = Notices {
-        path: store.root().join(".sign-in-notices.json"),
+        path,
         checked: vec![],
         due: BTreeMap::new(),
     };
@@ -83,21 +101,15 @@ pub fn local(store: &Store, providers: &[&dyn Provider], usable: &[String], now:
             }
         }
     }
-    notices
+    drop(snapshot);
+    notices.deliver(show);
 }
 
 impl Notices {
-    pub fn send(self) {
-        self.deliver(desktop);
-    }
-
     fn deliver(self, show: impl Fn(&str, &str) -> bool) {
         if self.due.is_empty() && !self.path.exists() {
             return;
         }
-        let Ok(_lock) = fsx::lock_file(&self.path.with_extension("lock")) else {
-            return;
-        };
         let mut sent: BTreeMap<String, Sent> = fsx::read_record(&self.path).unwrap_or_default();
         let count = sent.len();
         sent.retain(|name, _| {
@@ -177,13 +189,19 @@ mod tests {
         e.store.save(&work).unwrap();
         let delivered = RefCell::new(Vec::new());
         let tick = |day, usable: &[String], success| {
-            local(&e.store, &[&e.claude], usable, now + day * DAY).deliver(|title, body| {
-                assert_eq!(body, "remuda login work");
-                if success {
-                    delivered.borrow_mut().push(title.to_string());
-                }
-                success
-            });
+            deliver_local(
+                &e.store,
+                &[&e.claude],
+                usable,
+                || now + day * DAY,
+                |title, body| {
+                    assert_eq!(body, "remuda login work");
+                    if success {
+                        delivered.borrow_mut().push(title.to_string());
+                    }
+                    success
+                },
+            );
         };
         let cli = &["claude".into()];
         tick(0, cli, true);
