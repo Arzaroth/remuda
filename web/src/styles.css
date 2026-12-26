@@ -787,6 +787,11 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .pool-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .pool-head h3 { margin: 0; }
 .pool-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.reset-plans { margin: 14px 0; font-size: 14px; }
+.reset-plans summary { cursor: pointer; font-weight: 650; width: fit-content; }
+.reset-plans .pool-tools { margin-top: 10px; }
+.reset-plans strong { color: var(--muted); }
+.reset-plans input, .reset-plans select { max-width: 100%; padding: 6px; }
 .pool-logins { margin: 0 0 20px; overflow-x: auto; }
 .pool-logins td { white-space: nowrap; }
 .pool-logins td small { font-size: 12px; }

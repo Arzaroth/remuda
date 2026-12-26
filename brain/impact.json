@@ -1,7 +1,9 @@
 {
+  "brain/features/auto-mode.md": ["src/planned.rs", "src/auto.rs"],
   "brain/architecture/store.md": [
     "src/watch.rs",
     "src/notify.rs",
+    "src/planned.rs",
     "crates/remuda-core/src/store.rs",
     "src/recovery.rs",
     "crates/remuda-core/src/ops.rs"
@@ -52,6 +54,9 @@
   "brain/features/web-page.md": [
     "web/src/components/Health.tsx",
     "web/src/components/Proxy.tsx",
+    "src/planned.rs",
+    "web/src/quota.ts",
+    "web/src/components/Quota.tsx",
     "src/value.rs",
     "web/src/value.ts",
     "web/src/value.test.ts",

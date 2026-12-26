@@ -195,7 +195,28 @@ fail closed. The trust boundary is the local store. Replacing the whole
 store or pointing Remuda at a different one also changes the policies.
 The credential and sidecar formats read by TokenGauge are unchanged.
 
+## Planned resets
+
+Remuda alone writes `.planned-resets.json` at the store root. TokenGauge
+reads it when the two programs use the same store. The [format and
+expiry rule](../decisions/DEC-20261226-017c90-planned-resets.md) keep plans
+independent of credential files, historical readings and redemption logs.
+A reported opening takes precedence over a start inferred from the
+deadline. For a window that has already closed, the [snapshot reader](../../src/gauge.rs)
+keeps the opening separately as `elapsedOpenedAt` for reset confirmation.
+The window still has zero usage and no active deadline.
+A missing login or a reading with no matching window leaves a
+provider-wide plan visible for cancellation until confirmation or expiry.
+Both Quota and `remuda reset list` can confirm a plan from an unnamed
+window for the verified active login. After a switch, the snapshot and
+the provider's sample time, when present, must both be at least as recent
+as the switch. Listing plans leaves the plan file unchanged.
+See the [partial snapshot tests](../../src/serve.rs), [CLI tests](../../tests/cli.rs)
+and [opening tests](../../src/planned.rs).
+
 ## Sources
+
+- [src/planned.rs](../../src/planned.rs) and [tests/cli.rs](../../tests/cli.rs)
 
 - [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs)
 - [Pending installation and sync](../../crates/remuda-core/src/ops.rs) `pending_rotation`, `renew_active`

@@ -17,7 +17,7 @@ use crate::auto::{self, Figures};
 use crate::config::{self, Config};
 use crate::provider::Provider;
 use crate::store::{Entry, Store, validate_name};
-use crate::{fsx, gauge, pins};
+use crate::{fsx, pins};
 use inferfolio::credentials::digest;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -345,6 +345,7 @@ pub struct Inputs {
     accounts: Vec<Account>,
     config: Config,
     metered: bool,
+    plan_error: Option<String>,
     figures: Result<BTreeMap<String, Figures>, String>,
     now: Zoned,
 }
@@ -373,7 +374,14 @@ impl Inputs {
         entries: &[Entry],
     ) -> Result<Self> {
         let now = Zoned::now();
-        let usage = gauge::read(snapshot);
+        let mut usage = crate::gauge::read(snapshot);
+        let plan_error = usage.as_mut().and_then(|usage| {
+            let at = now.timestamp().as_millisecond();
+            crate::planned::read(store, at)
+                .map(|plans| crate::planned::forecast(&plans, usage, at, provider, None, None))
+                .err()
+                .map(|e| format!("{e:#}"))
+        });
         let metered = usage
             .as_ref()
             .and_then(|u| u["providers"].get(provider))
@@ -419,6 +427,7 @@ impl Inputs {
         Ok(Self {
             accounts,
             metered,
+            plan_error,
             config: config::load(config)?.config,
             figures,
             now,
@@ -561,6 +570,11 @@ impl Routing {
                 ..Default::default()
             }
         };
+        if ranking.balance
+            && let Some(error) = &inputs.plan_error
+        {
+            anyhow::bail!("cannot balance logins: {error}");
+        }
         // Strip every name outside the intersection before evaluating the
         // schedule. A missing figure alone is never an authorization check.
         ranking.logins.retain(|n| names.contains(n));
@@ -823,6 +837,18 @@ ceiling=92
         assert_eq!(decide(100, 0, false), None);
         assert_eq!(decide(1, 0, true), None);
         assert_eq!(decide(1, HOUR, false), None);
+        fsx::write_json(&e.store.root().join(".planned-resets.json"), &json!([{}])).unwrap();
+        assert_eq!(decide(1, 0, false).as_deref(), Some("work"));
+        fs::write(&config, "[auto.claude]\nlogins=[\"work\"]\nbalance=true\n").unwrap();
+        let inputs = Inputs::read(&e.store, "claude", &config, &snapshot).unwrap();
+        let error = routing
+            .decide("claude", &inputs, &["team"], None)
+            .err()
+            .unwrap();
+        assert!(
+            error.to_string().contains("invalid planned resets"),
+            "{error}"
+        );
     }
 
     #[test]

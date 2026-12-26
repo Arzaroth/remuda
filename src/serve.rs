@@ -475,11 +475,12 @@ impl App {
                 return;
             }
         };
-        let usage = gauge::read(&self.places.snapshot);
+        let mut usage = gauge::read(&self.places.snapshot);
         let Ok(_lock) = self.store.lock() else {
             return;
         };
         let switches = remuda_core::switches::switches(&self.store);
+        let plans = crate::planned::read(&self.store, now.timestamp().as_millisecond());
         let before = self.auto.lock().unwrap().clone();
         let mut after = BTreeMap::new();
         let mut switched = false;
@@ -487,25 +488,30 @@ impl App {
             let Some(p) = self.providers().into_iter().find(|p| p.id() == id) else {
                 continue;
             };
-            let in_use = |name: &str| crate::session::in_use(&self.store, p.id(), name);
-            let cx = auto::Context {
-                schedules: &config.schedules,
-                usage: usage.as_ref(),
-                switched_at: switches.get(id).copied(),
-                now,
-                in_use: &in_use,
-            };
             if !settings.enabled {
                 after.insert(id.clone(), json!({"enabled": false}));
                 continue;
             }
             let synced = ops::sync_live(&self.store, p);
-            let readable = synced.is_ok();
-            let decision = match synced {
-                Ok(live) => auto::assess(settings, p, &live, &cx),
-                Err(e) => auto::Decision::hold(format!("{e:#}")),
-            };
+            let switched_at = switches.get(id).copied();
             let at = now.timestamp().as_millisecond();
+            if let (Ok(live), Ok(plans), Some(usage)) = (&synced, &plans, &mut usage) {
+                crate::planned::forecast(plans, usage, at, id, Some(live), switched_at);
+            }
+            let in_use = |name: &str| crate::session::in_use(&self.store, p.id(), name);
+            let cx = auto::Context {
+                schedules: &config.schedules,
+                usage: usage.as_ref(),
+                switched_at,
+                now,
+                in_use: &in_use,
+            };
+            let readable = synced.is_ok() && (!settings.balance || plans.is_ok());
+            let decision = match (synced, &plans) {
+                (Err(e), _) => auto::Decision::hold(format!("{e:#}")),
+                (_, Err(e)) if settings.balance => auto::Decision::hold(format!("{e:#}")),
+                (Ok(live), _) => auto::assess(settings, p, &live, &cx),
+            };
             let mut seen = json!({"enabled": true, "at": at, "decision": decision});
             let last = before.get(id.as_str());
             if let Some(prev) = last.and_then(|l| l.get("switched")) {
@@ -1049,12 +1055,36 @@ impl App {
                     }
                 }
                 state["usage"] = gauge::read(&self.places.snapshot).unwrap_or(Value::Null);
+                match crate::planned::read(store, fsx::now_ms()) {
+                    Ok(mut plans) => {
+                        crate::planned::apply(
+                            store,
+                            &mut state["usage"],
+                            &mut plans,
+                            fsx::now_ms(),
+                            &lives,
+                        );
+                        state["plannedResets"] = json!(plans);
+                    }
+                    Err(e) => state["planError"] = json!(format!("{e:#}")),
+                }
                 state["shown"] = shown::shown(&state);
                 state["auto"] = json!(*self.auto.lock().unwrap());
                 state["warm"] = json!(*self.warm.lock().unwrap());
                 state["proxy"] = self.proxy_state();
                 state["remote"] = self.remote_state(caller);
                 Ok(state)
+            }
+            ("POST", "/api/planned-resets") => {
+                let mut out = Vec::new();
+                crate::planned::run(
+                    serde_json::from_value(body)?,
+                    store,
+                    &providers,
+                    &self.places.snapshot,
+                    &mut out,
+                )?;
+                Ok(json!({"message": String::from_utf8(out)?.trim()}))
             }
             ("GET", "/api/routing") => crate::routing::state(store, &providers),
             ("POST", "/api/routing") => {
@@ -1812,6 +1842,24 @@ mod tests {
             resp.status,
             serde_json::from_str(&resp.body).unwrap_or(Value::Null),
         )
+    }
+
+    #[test]
+    fn the_page_plans_and_cancels_without_redeeming_a_reset() {
+        let e = env(&OFFLINE);
+        let app = app(&e, &OFFLINE);
+        let daemon = gauge_daemon(&e);
+        let post = |body| call(&app, "POST", "/api/planned-resets", body);
+        let state = || call(&app, "GET", "/api/state", Value::Null).1;
+        let plan = json!({"action":"plan","provider":"claude","at":"2099-01-01T00:00:00Z","window":"session"});
+        assert_eq!(post(plan.clone()).0, 200);
+        assert!(daemon().contains("refresh"));
+        let saved = state()["plannedResets"][0].clone();
+        assert_eq!(saved["minutes"], 300);
+        assert_ne!(post(plan).0, 200);
+        assert_eq!(post(json!({"action":"cancel","id":saved["id"]})).0, 200);
+        assert!(daemon().contains("refresh"));
+        assert_eq!(state()["plannedResets"], json!([]));
     }
 
     #[test]
@@ -3071,6 +3119,171 @@ mod tests {
         )
         .unwrap();
         app(e, &OFFLINE)
+    }
+
+    #[test]
+    fn planned_resets_need_all_logins_and_invalid_plans_hold_balancing() {
+        let e = env(&OFFLINE);
+        let app = on_perso(&e, true);
+        let now = crate::fsx::now_ms();
+        let file = e.store.root().join(".planned-resets.json");
+        let plan = json!({"id":"first","provider":"claude","at":now-6000,"created":now-7000});
+        fsx::write_json(&file, &json!([plan])).unwrap();
+        let seen = |login: &str| {
+            json!({"provider":"claude","credential":login,
+            "usage":{"primary":{"usedPercent":1,"windowMinutes":300,"openedAt":fsx::rfc3339(now)}}})
+        };
+        let check = |payloads: Value| {
+            fsx::write_json(
+                &places(&e).snapshot,
+                &json!({
+                    "meta":{"schemaVersion":2,"updatedAtMs":now}, "payloads":payloads
+                }),
+            )
+            .unwrap();
+            call(&app, "GET", "/api/state", Value::Null).1["plannedResets"].clone()
+        };
+        assert_eq!(check(json!([seen("perso")]))[0]["id"], "first");
+        assert_eq!(
+            check(json!([seen("perso"),{"provider":"claude","credential":"work","usage":{}}]))[0]["id"],
+            "first"
+        );
+        assert_eq!(check(json!([seen("perso"), seen("work")])), json!([]));
+        remuda_core::switches::switched(&e.store, "claude", now - 200);
+        let mut unnamed = seen("perso");
+        unnamed["credential"] = Value::Null;
+        unnamed["usage"]["primary"]["openedAt"] = fsx::rfc3339(now - 4000).into();
+        unnamed["usage"]["updatedAt"] = fsx::rfc3339(now - 3000).into();
+        assert_eq!(check(json!([seen("work"), unnamed]))[0]["id"], "first");
+        unnamed["usage"]["updatedAt"] = jiff::Timestamp::from_millisecond(now)
+            .unwrap()
+            .to_string()
+            .into();
+        assert_eq!(check(json!([seen("work"), unnamed])), json!([]));
+        fsx::write_json(&file, &json!([plan, {}])).unwrap();
+        std::fs::write(
+            places(&e).config,
+            "[auto.claude]\nenabled = true\nbalance = true\nlogins = [\"work\", \"perso\"]\n",
+        )
+        .unwrap();
+        app.auto_round(&Zoned::now());
+        let state = call(&app, "GET", "/api/state", Value::Null).1;
+        let action = &state["auto"]["claude"]["decision"]["action"];
+        assert_eq!(action["kind"], "hold");
+        assert!(
+            action["why"]
+                .as_str()
+                .unwrap()
+                .contains("invalid planned resets")
+        );
+        assert!(state["planError"].is_string());
+    }
+
+    #[test]
+    fn planned_reset_follows_only_the_active_unnamed_reading() {
+        let e = env(&OFFLINE);
+        let app = on_perso(&e, true);
+        let now = crate::fsx::now_ms();
+        let at = |hours: i64| {
+            jiff::Timestamp::from_millisecond(now + hours * 3_600_000)
+                .unwrap()
+                .to_string()
+        };
+        let week = |hours| json!({"secondary":{"usedPercent":40,"windowMinutes":10080,"resetsAt":at(hours)}});
+        std::fs::write(
+            places(&e).config,
+            "[auto.claude]\nenabled = true\nbalance = true\nlogins = [\"work\", \"perso\"]\n",
+        )
+        .unwrap();
+        fsx::write_json(
+            &places(&e).snapshot,
+            &json!({
+                "meta":{"schemaVersion":2,"updatedAtMs":now},
+                "payloads":[{"provider":"claude","usage":week(144)},
+                            {"provider":"claude","credential":"work","usage":week(24)}]
+            }),
+        )
+        .unwrap();
+        let plan = |login: &str| json!({"id":"first","login":login,"provider":"claude","at":now+7_200_000,"created":now});
+        let file = e.store.root().join(".planned-resets.json");
+        fsx::write_json(&file, &json!([plan("perso")])).unwrap();
+        app.auto_round(&Zoned::now());
+        let state = || call(&app, "GET", "/api/state", Value::Null).1;
+        let s = state();
+        assert_eq!(
+            s["auto"]["claude"]["decision"]["action"]["kind"], "stay",
+            "{:?}",
+            s["auto"]
+        );
+        assert_eq!(
+            s["usage"]["providers"]["claude"]["windows"][0]["plannedResets"],
+            json!([now + 7_200_000])
+        );
+        fsx::write_json(&file, &json!([plan("work")])).unwrap();
+        let s = state();
+        let p = &s["usage"]["providers"]["claude"];
+        assert!(p["windows"][0]["plannedResets"].is_null());
+        assert_eq!(
+            p["accounts"]["work"]["windows"][0]["plannedResets"],
+            json!([now + 7_200_000])
+        );
+    }
+
+    #[test]
+    fn planned_reset_auto_scores_use_the_provider_sample_after_a_switch() {
+        let e = env(&OFFLINE);
+        let app = on_perso(&e, true);
+        let now = fsx::now_ms();
+        let switched = now - 60_000;
+        remuda_core::switches::switched(&e.store, "claude", switched);
+        std::fs::write(
+            places(&e).config,
+            "[auto.claude]\nenabled = true\nbalance = true\nlogins = [\"work\", \"perso\"]\n",
+        )
+        .unwrap();
+        let plan = |login: &str| json!({"id":login,"login":login,"provider":"claude","at":now+2*HOUR,"created":now});
+        fsx::write_json(
+            &e.store.root().join(".planned-resets.json"),
+            &json!([plan("perso"), plan("work")]),
+        )
+        .unwrap();
+        let ts = |at| jiff::Timestamp::from_millisecond(at).unwrap().to_string();
+        let week = json!({"usedPercent":40,"windowMinutes":10080,"resetsAt":ts(now+144*HOUR)});
+        for (sample, expected) in [(switched - 1, 0.4), (switched, 30.0)] {
+            fsx::write_json(&places(&e).snapshot, &json!({
+                "meta":{"schemaVersion":2,"updatedAtMs":now},
+                "payloads":[
+                    {"provider":"claude","usage":{"updatedAt":ts(sample),"secondary":week}},
+                    {"provider":"claude","credential":"work","usage":{"updatedAt":ts(now),"secondary":week}}
+                ]
+            })).unwrap();
+            let lives = commands::sync_all(&e.store, &app.providers()).unwrap();
+            let mut preview = Vec::new();
+            commands::auto(
+                &e.store,
+                &lives,
+                &places(&e).config,
+                &places(&e).snapshot,
+                &mut preview,
+            )
+            .unwrap();
+            let preview = String::from_utf8(preview).unwrap();
+            app.auto_round(&Zoned::now());
+            let state = call(&app, "GET", "/api/state", Value::Null).1;
+            let scores = state["auto"]["claude"]["decision"]["logins"]
+                .as_array()
+                .unwrap();
+            for (login, score) in [("perso", expected), ("work", 30.0)] {
+                let actual = scores.iter().find(|row| row["name"] == login).unwrap()["score"]
+                    .as_f64()
+                    .unwrap();
+                let line = preview.lines().find(|line| line.contains(login)).unwrap();
+                assert!(
+                    line.contains(&format!("{score:.1}%/h")) && (actual - score).abs() < 0.05,
+                    "{line}, daemon score {actual}"
+                );
+            }
+        }
     }
 
     #[test]

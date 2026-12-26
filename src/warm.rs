@@ -201,6 +201,7 @@ mod tests {
             title: "5h".into(),
             minutes: Some(300),
             used: 3,
+            planned_at: None,
             resets_at: resets_at.map(t),
             extra: false,
         }

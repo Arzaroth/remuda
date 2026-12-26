@@ -1,10 +1,10 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { brand } from '../brand';
 import { DAY, HOUR } from '../format';
-import { now, store } from '../state';
+import { act, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, knownFrom, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Chips';
@@ -238,6 +238,74 @@ function Fig(props: { label: string; value: string; note: string; lead?: boolean
   );
 }
 
+function PlannedResets(props: { id: string | null }) {
+  const [picked, setPicked] = createSignal('');
+  const provider = () => props.id || picked() || store.s?.providers.find((p) => windows(p.id).length)?.id || store.s?.providers[0]?.id;
+  const [busy, setBusy] = createSignal(false);
+  const plans = () => (store.s?.plannedResets ?? []).filter((p) => (!props.id || p.provider === props.id) && p.at > now() - HOUR);
+  const logins = () => store.s?.credentials.filter((c) => c.provider === provider()) ?? [];
+  const durations = () => [...new Set([300, 10080, ...windows(provider() ?? '').flatMap((w) => w.parts.map((p) => p.window.minutes ?? 0))])].filter(Boolean);
+  async function send(body: unknown) {
+    setBusy(true);
+    try {
+      return await act('/api/planned-resets', body);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function save(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const input = form.elements.namedItem('at') as HTMLInputElement;
+    const at = localReset(input.value);
+    if (!at) {
+      input.setCustomValidity('Choose a time that exists in your local time zone.');
+      input.reportValidity();
+      return;
+    }
+    if (await send({ action: 'plan', provider: provider(), at, login: data.get('login') || null, window: data.get('window') || null })) {
+      form.closest('details')?.removeAttribute('open');
+    }
+  }
+  return (
+    <section class="reset-plans" aria-label="Planned resets">
+      <details>
+        <summary>Plan a reset</summary>
+        <p class="note">Forecast an announced refill. Available quota changes only when the provider resets it.</p>
+        <form class="pool-tools" onSubmit={(e) => { e.preventDefault(); void save(e.currentTarget); }}>
+          <Show when={!props.id}>
+            <label class="u-select">CLI
+              <select value={provider()} onChange={(e) => setPicked(e.currentTarget.value)}>
+                <For each={store.s?.providers}>{(p) => <option value={p.id} selected={p.id === provider()}>{p.name}</option>}</For>
+              </select>
+            </label>
+          </Show>
+          <Show when={provider()} keyed>{(_id) => <>
+            <select name="login" aria-label="Login">
+              <option value="">All logins</option>
+              <For each={logins()}>{(c) => <option value={c.name}>{c.name}</option>}</For>
+            </select>
+            <select name="window" aria-label="Window">
+              <option value="">All windows</option>
+              <For each={durations()}>{(m) => <option value={m}>{m === 300 ? '5 hours' : m === 10080 ? 'Weekly' : m + ' minutes'}</option>}</For>
+            </select>
+          </>}</Show>
+          <label>Reset time ({Intl.DateTimeFormat().resolvedOptions().timeZone}) <input name="at" type="datetime-local" required onInput={(e) => e.currentTarget.setCustomValidity('')} /></label>
+          <button type="submit" class="btn" disabled={busy()}>Save reset</button>
+        </form>
+      </details>
+      <Show when={store.s?.planError}><p role="alert">{store.s?.planError}</p></Show>
+      <For each={plans()}>{(p) => (
+        <div class="pool-tools">
+          <strong>{p.at > now() ? 'Planned' : 'Awaiting reset confirmation'}</strong>
+          <span>{p.provider} · {p.login ?? 'All logins'} · {p.minutes ? p.minutes + ' min' : 'All windows'}</span>
+          <time dateTime={new Date(p.at).toISOString()}>{new Date(p.at).toLocaleString()}</time>
+          <button class="btn" disabled={busy()} onClick={() => send({ action: 'cancel', id: p.id })}>Cancel reset</button>
+        </div>
+      )}</For>
+    </section>
+  );
+}
+
 function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; setPrefs: (p: Partial<Prefs>) => void }) {
   const all = () => windows(props.id);
   const c = createMemo(() => pick(all(), props.prefs.windows[props.id]));
@@ -351,7 +419,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
             note={pace() === null ? noPace() : ahead().firstEmpty ? when(ahead().firstEmpty!.at) : 'before a reset'}
           />
           <Fig
-            label="Next reset"
+            label={next()?.planned ? 'Next reset (planned)' : 'Next reset'}
             value={next() ? (pace() === null ? next()!.name : `+${pct(next()!.gain)}`) : 'None'}
             note={next() ? (pace() === null ? when(next()!.at) : `${next()!.name}, ${when(next()!.at)}`) : 'ahead'}
           />
@@ -399,7 +467,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
                       <td>{l.pooled === null ? '-' : rate(l.pooled)}</td>
                     </Show>
                     <td>{l.empty ? when(l.empty) : l.own === null ? '-' : l.own ? 'Resets first' : 'Not burning'}</td>
-                    <td>{l.resetsAt ? when(l.resetsAt) : '-'}</td>
+                    <td>{l.resetsAt ? when(l.resetsAt) : '-'}{l.planned && <strong> · Planned</strong>}</td>
                   </tr>
                 )}
               </For>
@@ -545,6 +613,7 @@ export function Quota(props: { id: string | null }) {
           </button>
         </div>
       </div>
+      <PlannedResets id={props.id} />
       <Show when={shown().length} fallback={<p class="note">TokenGauge has no usage figures for any CLI yet.</p>}>
         <For each={shown()}>{(p) => <Pool id={p.id} name={p.name} prefs={prefs()} offset={offset()} setPrefs={setPrefs} />}</For>
       </Show>
