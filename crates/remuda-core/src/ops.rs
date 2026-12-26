@@ -165,19 +165,22 @@ fn install_marker(store: &Store, entry: &Entry) -> Result<(std::path::PathBuf, O
         result => result?,
     };
     let m = file.metadata()?;
-    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o7177 != 0 || m.len() != 64 {
+    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o7177 != 0 || !matches!(m.len(), 64 | 129) {
         bail!("invalid Codex installation marker");
     }
-    let mut digest = String::new();
-    file.take(65).read_to_string(&mut digest)?;
-    if digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    let mut marker = String::new();
+    file.take(130).read_to_string(&mut marker)?;
+    if marker.len() as u64 != m.len()
+        || !marker.split('\n').all(|digest| {
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
     {
         bail!("invalid Codex installation marker");
     }
-    Ok((path, Some(digest)))
+    Ok((path, Some(marker)))
 }
 
 fn rotation_digest(outgoing: &Value, replacement: &Value) -> Result<String> {
@@ -192,8 +195,20 @@ pub(crate) fn mark_rotation(
     entry: &Entry,
     outgoing: &Value,
 ) -> Result<std::path::PathBuf> {
-    let (marker, _) = install_marker(store, entry)?;
-    crate::fsx::write_private(&marker, &rotation_digest(outgoing, &entry.creds)?)?;
+    let (marker, previous) = install_marker(store, entry)?;
+    let mut digest = rotation_digest(outgoing, &entry.creds)?;
+    if let Some(previous) = previous
+        && let Some(stored) = store.get(&entry.provider, &entry.name)?
+        && stored.meta.account_id == entry.meta.account_id
+        && stored.creds != entry.creds
+    {
+        let pending = rotation_digest(outgoing, &stored.creds)?;
+        if previous.lines().any(|d| d == pending) {
+            digest.push('\n');
+            digest.push_str(&pending);
+        }
+    }
+    crate::fsx::write_private(&marker, &digest)?;
     std::fs::File::open(store.root())?.sync_all()?;
     Ok(marker)
 }
@@ -210,9 +225,11 @@ fn pending_rotation(store: &Store, entry: &Entry, live: &Value) -> Result<Option
     let (path, Some(marker)) = install_marker(store, entry)? else {
         return Ok(None);
     };
-    if marker == rotation_digest(live, &entry.creds)? {
+    let install = rotation_digest(live, &entry.creds)?;
+    let save = rotation_digest(&entry.creds, live)?;
+    if marker.lines().any(|d| d == install) {
         Ok(Some(PendingRotation::Install))
-    } else if marker == rotation_digest(&entry.creds, live)? {
+    } else if marker.lines().any(|d| d == save) {
         Ok(Some(PendingRotation::Save(path)))
     } else {
         Ok(None)
