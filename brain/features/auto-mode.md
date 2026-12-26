@@ -84,7 +84,12 @@ each switch, each failed switch (once per error), and each change of decision
 4. **The score**, with `balance` only, within a tier: the headroom left in the login's longest
    window, up to its ceiling, divided by the hours until it resets (at least
    one). A [planned reset](web-page.md#planned-resets) can shorten that
-   time for the matching login and duration. It leaves tiers, reserved
+   time for the matching login and duration. If the provider gives no
+   deadline, the normal window length still bounds the score. A named
+   plan follows an unnamed reading only for the confirmed active login
+   when it has no named reading. If plans cannot be read, balanced auto
+   mode holds and balanced routing reports the error. Ordinary priority
+   order still works. A plan leaves tiers, reserved
    logins, ceilings and the rules for switching running sessions intact.
    A login close to
    its weekly reset with headroom left beats one whose week has just started.

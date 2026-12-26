@@ -186,6 +186,10 @@ Remuda alone writes `.planned-resets.json` at the store root. TokenGauge
 reads it when the two programs use the same store. The [format and
 expiry rule](../decisions/DEC-20261226-017c90-planned-resets.md) keep plans
 independent of credential files, historical readings and redemption logs.
+A reported opening takes precedence over a start inferred from the
+deadline. A missing login or a reading with no matching window leaves a
+provider-wide plan visible for cancellation until confirmation or expiry.
+See [the partial snapshot tests](../../src/serve.rs) and [opening tests](../../src/planned.rs).
 
 ## Sources
 

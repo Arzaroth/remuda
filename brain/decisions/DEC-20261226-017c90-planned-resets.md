@@ -8,13 +8,13 @@
 
 **When** 2026-12-26
 
-**What** Remuda writes a JSON array to `.planned-resets.json` in the store under the store lock. Entries have a unique id, provider, optional login name and duration in minutes, and at and created in Unix milliseconds. Null scopes cover all logins or durations. Plans can shorten a forecast and affect balanced scores. Only observed deadlines control availability and reservations. An opening at or after a plan confirms that window. Ignore unconfirmed plans after one hour and prune them on the next edit.
+**What** Remuda writes a JSON array to `.planned-resets.json` in the store under the store lock. Entries have a unique id, provider, optional login name and duration in minutes, and at and created in Unix milliseconds. Null scopes cover all logins or durations. Plans can shorten a forecast and affect balanced scores. Only observed deadlines control availability and reservations. An opening at or after a plan confirms that window. Use the deadline to estimate the opening only if the observation is absent. Missing readings leave the plan cancellable. A named plan can use an unnamed reading only for the confirmed active login. The implementing agent chose to hold balanced selection on plan read failures so a malformed file cannot silently reverse the ranking. Ignore unconfirmed plans after one hour and prune them on the next edit.
 
 **Why** An announced refill changes how fast someone can use quota. Rollouts can arrive late or miss a login. Forecasting a refill must never release an exhausted login or write a false usage record.
 
 **Where** `src/planned.rs#apply` `src/planned.rs#run` `src/auto.rs#score` `src/commands.rs#auto` `src/main.rs#Reset` `src/gauge.rs#window` `src/serve.rs#api` `src/routing/mod.rs#from_entries` `web/src/components/Quota.tsx#PlannedResets` `web/src/quota.ts#deadline` `web/src/quota.ts#project` `web/src/styles.css` `web/src/types.ts#ResetPlan` `brain/impact.json`
 
-**Tests** `tests/cli.rs#planned_resets_are_scoped_sorted_and_cancellable` `src/auto.rs#planned_deadline_changes_balance_but_cannot_free_a_full_login` `src/planned.rs#only_observed_openings_confirm_a_planned_reset` `src/serve.rs#the_page_plans_and_cancels_without_redeeming_a_reset` `src/warm.rs#five` `web/src/quota.test.ts`
+**Tests** `tests/cli.rs#planned_resets_are_scoped_sorted_and_cancellable` `src/auto.rs#planned_deadline_changes_balance_but_cannot_free_a_full_login` `src/planned.rs#only_observed_openings_confirm_a_planned_reset` `src/serve.rs#the_page_plans_and_cancels_without_redeeming_a_reset` `src/warm.rs#five` `web/src/quota.test.ts` `src/serve.rs#planned_resets_need_all_logins_and_invalid_plans_hold_balancing` `src/serve.rs#planned_reset_follows_only_the_active_unnamed_reading`
 
 **Evidence** The maintainer asked for advance pacing on successive announced Codex resets. TokenGauge records the reader in DEC-20261226-c8ec9e.
 

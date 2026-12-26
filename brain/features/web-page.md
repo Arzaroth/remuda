@@ -476,6 +476,9 @@ legend or labelled values.
 ## Planned resets
 
 In Quota, Plan a reset schedules an announced refill in browser local time.
+The form rejects times skipped by a clock change. The Usual pace estimate
+looks at most fourteen days ahead. When several logins refill together,
+the Next reset label describes the login displayed.
 The CLI accepts `remuda reset plan codex --at "2026-12-26 16:00 PST"`,
 `reset list` and `reset cancel ID`. The same store-locked handler serves
 `POST /api/planned-resets` with action plan or cancel. The list comes from
