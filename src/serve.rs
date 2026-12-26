@@ -623,9 +623,29 @@ impl App {
         }
     }
 
+    fn certificate_state(&self, s: &proxy::settings::Settings) -> Value {
+        let cert = s.https.as_ref();
+        let fingerprint = cert.and_then(|c| c.fingerprint().ok());
+        let registration = inferfolio::credentials::digest(
+            json!([s.https, s.public_url, s.port, s.lan, fingerprint])
+                .to_string()
+                .as_bytes(),
+        );
+        let suggested = s.public_url.clone().or_else(|| {
+            (self.places.lan_address)()
+                .map(|ip| format!("https://{}", std::net::SocketAddr::new(ip, s.port)))
+        });
+        json!({
+            "registration": registration,
+            "suggested": suggested,
+            "fingerprint": fingerprint,
+            "expires": cert.and_then(|c| c.expires(fsx::now_ms()).ok()),
+        })
+    }
+
     /// A settings file that cannot be read shows as the proxy's error, not as
     /// a page that cannot load.
-    fn proxy_state(&self) -> Value {
+    fn proxy_state(&self, local: bool) -> Value {
         let (s, unreadable) = match self.proxy_file().read() {
             Ok(s) => (s, None),
             Err(e) => (proxy::settings::Settings::default(), Some(format!("{e:#}"))),
@@ -667,6 +687,7 @@ impl App {
             "port": s.port,
             "lan": s.lan,
             "https": s.https.is_some(),
+            "certificate": local.then(|| self.certificate_state(&s)),
             "publicUrl": s.public_url,
             "host": host,
             "firewall": self.proxy_firewall(&s),
@@ -992,6 +1013,35 @@ impl App {
         }
         match (method, path) {
             ("GET", "/api/token") => return Ok(json!({})),
+            ("POST", "/api/watch/add" | "/api/watch/remove") => {
+                if caller.remote {
+                    bail!("open the local page to manage watched machines");
+                }
+                if path == "/api/watch/remove" {
+                    crate::watch::remove(
+                        store,
+                        spec()?,
+                        Some(
+                            text("registration")
+                                .context("reload Status before removing a watch")?,
+                        ),
+                    )?;
+                    return Ok(json!({"message":"Stopped watching this machine"}));
+                }
+                let fingerprint = match body.get("fingerprint") {
+                    Some(Value::String(pin)) => Some(pin.as_str()),
+                    Some(Value::Null) => None,
+                    _ => bail!("choose the certificate verification method"),
+                };
+                let name = crate::watch::add(
+                    store,
+                    text("url").context("proxy URL is required")?,
+                    text("name").filter(|n| !n.is_empty()),
+                    text("key").context("proxy key is required")?.to_owned(),
+                    fingerprint,
+                )?;
+                return Ok(json!({"message": format!("Watching {name}")}));
+            }
             ("POST", "/api/watch/login" | "/api/watch/login/finish") => {
                 if caller.remote {
                     bail!("open the local page to renew a watched login");
@@ -1072,7 +1122,7 @@ impl App {
                 state["shown"] = shown::shown(&state);
                 state["auto"] = json!(*self.auto.lock().unwrap());
                 state["warm"] = json!(*self.warm.lock().unwrap());
-                state["proxy"] = self.proxy_state();
+                state["proxy"] = self.proxy_state(!caller.remote);
                 state["remote"] = self.remote_state(caller);
                 Ok(state)
             }
@@ -1157,6 +1207,35 @@ impl App {
                 self.config()
             }
             ("POST", "/api/remote") => self.set_remote(&body),
+            ("POST", "/api/proxy/https") => {
+                if caller.remote {
+                    bail!("open the local page to manage proxy HTTPS");
+                }
+                let file = self.proxy_file();
+                let current = file.read()?;
+                if self.certificate_state(&current)["registration"] != body["registration"] {
+                    bail!("proxy settings changed, reload the page");
+                }
+                let message = match text("action") {
+                    Some("generate") => {
+                        file.self_signed(
+                            Some(text("url").context("proxy URL is required")?),
+                            flag("replace"),
+                        )?;
+                        "Certificate saved. Use its fingerprint when pairing a desktop."
+                    }
+                    Some("off") => {
+                        file.disable_https()?;
+                        "HTTPS cleared. The proxy is restricted to this machine."
+                    }
+                    _ => bail!("unknown proxy HTTPS action"),
+                };
+                self.apply_proxy();
+                if let (_, Some(e)) = self.proxy.status() {
+                    bail!("saved, but the proxy is not running: {e}");
+                }
+                Ok(json!({"message":message}))
+            }
             ("POST", "/api/proxy/settings") => {
                 let enabled = body.get("enabled").and_then(Value::as_bool);
                 let lan = body.get("lan").and_then(Value::as_bool);
@@ -4062,7 +4141,7 @@ mod tests {
             200
         );
         assert_eq!(
-            app.proxy_state()["baseUrls"]["openai"],
+            app.proxy_state(true)["baseUrls"]["openai"],
             "https://proxy.example:8317/v1"
         );
         let second = rotate();
