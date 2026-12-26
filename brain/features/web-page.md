@@ -626,6 +626,12 @@ the browser is not on remuda's machine.
 password, `remuda remote on --listen ADDRESS --name HOST` turns it on (both
 repeatable, `--loopback-only` for a front end alone), and `remuda remote off` ends it.
 
+## Remote sign-in permission
+
+The API proxy card shows a switch for the currently selected key. Changing
+the switch updates only that key and never starts a sign-in. The server
+checks its current value before storing a login.
+
 ## Sources
 
 - [web/src/components/Remote.tsx](../../web/src/components/Remote.tsx), [web/src/remote.ts](../../web/src/remote.ts),
@@ -648,3 +654,4 @@ repeatable, `--loopback-only` for a front end alone), and `remuda remote off` en
   [usageView.ts](../../web/src/usageView.ts), [scale.ts](../../web/src/scale.ts), [insight tests](../../web/src/insight.test.ts)
 - [web/src/components/Glance.tsx](../../web/src/components/Glance.tsx), [compare.ts](../../web/src/compare.ts), [compare tests](../../web/src/compare.test.ts)
 - [web/src/components/Live.tsx](../../web/src/components/Live.tsx), [traffic.ts](../../web/src/traffic.ts), [traffic tests](../../web/src/traffic.test.ts)
+- [Remote sign-in](../../src/serve/relogin.rs), [key switch](../../web/src/components/Proxy.tsx) and [key and account tests](../../src/serve.rs) `proxy_relogin_requires_the_same_key_and_account`

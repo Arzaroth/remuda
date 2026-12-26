@@ -37,6 +37,14 @@ Each entry in `logins` contains only `provider`, `name`, `state` and
 tokens, and `unverified` for a credential whose sidecar no longer matches.
 Checking status never tries to repair a credential or renew a token.
 
+## Renewing an existing login
+
+Select a key on the proxy card and switch on Remote sign-in. Every key
+starts with this permission off. The key must already cover the verified
+login. Turning the switch off or deleting the key cancels pending sign-ins
+for that key. API-key providers require local setup. The account must match
+and the proxy never accepts a force flag.
+
 ## Which login answers
 
 The model's prefix picks the provider: `claude-*` Claude Code, `gpt-*` and
@@ -170,3 +178,4 @@ never holds a key, a token or anything a request said.
 - [HTTPS command](../../src/main.rs), [settings](../../src/proxy/settings.rs) and [CLI tests](../../tests/cli.rs)
 - [HTTPS and client URL tests](../../src/serve.rs), [page tests](../../web/src/proxy.test.ts)
 - [Visibility checks](../../src/proxy/scoped.rs) and [proxy status tests](../../src/serve.rs) `proxy_login_status_exposes_only_permitted_names_and_deadlines`
+- [Remote sign-in](../../src/serve/relogin.rs), [key switch](../../web/src/components/Proxy.tsx) and [key and account tests](../../src/serve.rs) `proxy_relogin_requires_the_same_key_and_account`

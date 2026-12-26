@@ -70,6 +70,16 @@ identity digests, tokens and quota details. It uses the proxy's existing
 `Cache-Control: no-store` response header.
 See [DEC-20261226-f794af](../decisions/DEC-20261226-f794af-proxy-sign-in-status.md).
 
+## Sign-in requests
+
+`POST /remuda/v1/login` requires a fixed-length JSON body of up to 16 KiB
+and TLS outside loopback. `Backend::relogin` defaults to 404. Remuda
+accepts `begin` with provider and name, then `finish` with the returned ID
+and optional code. The server binds each attempt to its key, rechecks
+scope before the grant and under the store lock before saving, and returns
+only a success flag on completion. The exchange runs outside the store lock.
+The proxy never passes provider error bodies or tokens to a client.
+
 ## Reaching it from other machines (`mod.rs`, `firewall.rs`)
 
 An optional `publicUrl` HTTPS origin takes precedence in client examples.
@@ -311,3 +321,4 @@ counts as the 5-minute kind.
 - [TLS handshake](../../crates/remuda-proxy/src/tls.rs) and [listener tests](../../crates/remuda-proxy/src/listen.rs)
 - [Certificate rotation test](../../src/serve.rs) and [downgrade test](../../tests/cli.rs)
 - [Visibility checks](../../src/proxy/scoped.rs) and [proxy status tests](../../src/serve.rs) `proxy_login_status_exposes_only_permitted_names_and_deadlines`
+- [Remote sign-in](../../src/serve/relogin.rs), [key switch](../../web/src/components/Proxy.tsx) and [key and account tests](../../src/serve.rs) `proxy_relogin_requires_the_same_key_and_account`

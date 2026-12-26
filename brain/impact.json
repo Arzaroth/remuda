@@ -13,7 +13,11 @@
     "crates/remuda-core/src/apikey.rs",
     "crates/remuda-core/src/oauth.rs"
   ],
+  "brain/features/sign-in.md": [
+    "src/serve/relogin.rs"
+  ],
   "brain/architecture/proxy.md": [
+    "src/serve/relogin.rs",
     "crates/remuda-proxy/src/*.rs",
     "src/proxy/*.rs"
   ],
@@ -41,6 +45,7 @@
     ".repo/test"
   ],
   "brain/features/web-page.md": [
+    "web/src/components/Proxy.tsx",
     "src/value.rs",
     "web/src/value.ts",
     "web/src/value.test.ts",

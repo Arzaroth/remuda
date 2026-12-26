@@ -4,6 +4,9 @@
 
 ### Added
 
+- Each proxy key can opt in to remote sign-in for existing accounts within
+  its permissions. The switch is off by default.
+
 - Proxy clients can monitor sign-in status through `GET /remuda/v1/logins`
   using their existing key, within its routing permissions.
 

@@ -568,6 +568,12 @@ key sees every stored login on the served CLIs. A scoped key sees only
 verified accounts permitted by both the key and an applicable alias.
 Checking status leaves credentials untouched.
 
+To let a trusted client renew an existing login, select its key on the
+API proxy card and turn on **Remote sign-in**. This is off for every key
+by default. The account must match the one already stored and be within
+the key's permissions. API-key logins cannot be replaced this way. Use
+HTTPS for connections from another machine.
+
 ### HTTPS for the proxy
 
 On the machine running `remuda serve`, point the proxy at a PEM certificate
