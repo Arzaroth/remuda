@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-26
+
 ### Added
 
 - Renew an existing login on a watched server with `remuda login --on` or
@@ -11,9 +13,10 @@
   saves a login but cannot update the active CLI, the desktop reports which
   step failed.
 
-- `remuda watch` monitors sign-ins on multiple proxies, lists the last
-  results on the local Status page and sends desktop reminders even when
-  the page is closed.
+- `remuda watch` monitors sign-ins on multiple proxies and shows the latest
+  results on the local Status page. The desktop refresh timer sends reminders
+  even with the page closed, including one alert when a server has gone a day
+  without reporting. No TokenGauge installation is needed.
 
 - The refresh timer sends desktop reminders for local sign-ins at 7 days,
   3 days and 24 hours left, then when sign-in is required.

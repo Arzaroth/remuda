@@ -661,8 +661,10 @@ Remote page sessions receive no watch data. Only local sessions can call
 `/api/watch/login` and `/api/watch/login/finish`. [Status](../../web/src/components/Health.tsx)
 shows the checked provider link and the code prompt or device instructions.
 [Desktop sign-in](../../src/watch/login.rs) keeps the proxy key outside the page.
-The desktop checks the displayed registration digest before contacting a
-server. A replaced watch requires a reload. Status offers Sign in when the last
+Before contacting a server, the desktop compares the displayed registration
+with the [digest of the origin and key](../../src/watch.rs). Reload Status
+if either changes. Removing and re-adding the same name with the same origin
+and key leaves the registration valid. Status offers Sign in when the last
 response included `canRelogin: true`.
 Otherwise a warning directs the user to the server. See [the two-store
 test](../../src/serve.rs) `watched_sign_in_from_status_renews_only_the_server_and_updates_the_desktop`.
