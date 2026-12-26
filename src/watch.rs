@@ -393,6 +393,35 @@ mod tests {
     }
 
     #[test]
+    fn watch_uses_the_current_permission_after_a_manual_recovery() {
+        let now = fsx::now_ms();
+        let mut server = mockito::Server::new();
+        let mut machine: Machine = serde_json::from_value(json!({
+            "origin":server.url(), "key":"rmd-test", "updated":now,
+            "logins":[{"provider":"claude","name":"work","state":"needsSignIn"}],
+            "delivered":{}, "offline":false
+        }))
+        .unwrap();
+        machine.remind("box", now, |_, body| {
+            assert_eq!(body, "On box, run remuda login -p claude -- work");
+            true
+        });
+        assert_eq!(machine.delivered.len(), 1);
+        let healthy = server.mock("GET", "/remuda/v1/logins")
+            .with_body(json!({"logins":[{"provider":"claude","name":"work","state":"ok","canRelogin":true}]}).to_string())
+            .expect(1).create();
+        machine.check(now + 1);
+        healthy.assert();
+        assert!(machine.delivered.is_empty());
+        machine.logins[0].state = State::NeedsSignIn;
+        machine.remind("box", now + 2, |_, body| {
+            assert_eq!(body, "Run remuda login --on box -p claude -- work");
+            true
+        });
+        assert_eq!(machine.delivered.len(), 1);
+    }
+
+    #[test]
     fn watch_notifies_once_per_stage_and_once_per_outage() {
         let now = fsx::now_ms();
         let mut machine = Machine {

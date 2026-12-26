@@ -2060,6 +2060,16 @@ mod tests {
         assert_eq!(reply.headers()["cache-control"], "no-store");
         let permitted = json!({"logins":[{"provider":"claude","name":"team","state":"needsSignIn","refreshTokenExpiresAt":now-1,"canRelogin":false}]});
         assert_eq!(reply.json::<Value>().unwrap(), permitted);
+        file.edit(|s| {
+            for k in &mut s.keys {
+                k.relogin = true;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let scoped = get(&limited.key).json::<Value>().unwrap();
+        assert_eq!(scoped["logins"].as_array().unwrap().len(), 1);
+        assert_eq!(scoped["logins"][0]["canRelogin"], true);
         let all = get(&full.key).json::<Value>().unwrap();
         let rows = all["logins"].as_array().unwrap();
         assert_eq!(rows.len(), 4);
@@ -2086,7 +2096,9 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|r| r["name"] == "team" && r["state"] == "unverified")
+                .any(|r| r["name"] == "team"
+                    && r["state"] == "unverified"
+                    && r["canRelogin"] == false)
         );
         e.stored("team", "replacement", HOUR);
         assert_eq!(
@@ -4799,6 +4811,7 @@ mod tests {
         let row = &state["watched"][0]["logins"][0];
         assert_eq!(row["name"], "team");
         assert_eq!(row["state"], "ok");
+        assert_eq!(row["canRelogin"], true);
         assert!(!state.to_string().contains(&key.key));
         let saved = std::fs::read_to_string(watch).unwrap();
         for secret in ["r-remote", "a-remote", "@example.com"] {
