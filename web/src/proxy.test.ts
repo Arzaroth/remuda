@@ -111,6 +111,19 @@ describe('proxy pairing', () => {
     expect(pairingTarget(url)).toEqual({ url, fingerprint: null, plaintext: false });
   });
 
+  it('flags plaintext only on numeric loopback and rejects non-local HTTP', () => {
+    for (const url of ['http://127.0.0.1:8317', 'http://127.1.2.3', 'http://[::1]:8317']) {
+      expect(pairingTarget(url)).toEqual({ url, fingerprint: null, plaintext: true });
+    }
+    for (const invalid of ['http://localhost', 'http://127.0.0.1.example', 'http://box.example', 'ftp://[::1]',
+      'not a URL', 'https://user@box.example', 'https://box.example/path', 'https://box.example?query']) {
+      expect(pairingTarget(invalid)).toBeNull();
+    }
+    expect(pairingTarget('HTTPS://BOX.example:8317/v1')).toEqual({
+      url: 'https://box.example:8317', fingerprint: null, plaintext: false,
+    });
+  });
+
   it('never treats malformed pairing details as ordinary trust', () => {
     for (const fragment of ['', 'sha256=abc', 'sha256=' + fingerprint + '#', 'sha256=' + 'x'.repeat(64)]) {
       expect(pairingTarget(url + '#' + fragment)).toBeNull();
