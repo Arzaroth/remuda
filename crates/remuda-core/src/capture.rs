@@ -96,29 +96,120 @@ pub fn save_login_if(
     done: crate::provider::Login,
     may: impl FnOnce() -> Result<()>,
 ) -> Result<Entry> {
-    let mut entry = Entry::new(p.id(), name, done.creds, done.identity, now_ms());
-    let _lock = store.lock()?;
-    may()?;
-    refuse_in_use(store, p, name)?;
-    let replaced = store.get(p.id(), name)?;
-    if !force && replaced.is_some() {
-        bail!(
-            "{} was stored while this login was in progress",
-            entry.qualified()
+    LoginTarget::read(store, p, name, force)?.save(store, p, done, may)
+}
+
+#[derive(Clone)]
+pub struct LoginTarget {
+    provider: &'static str,
+    name: String,
+    previous: Option<(String, i64)>,
+    force: bool,
+}
+
+impl LoginTarget {
+    pub fn read(store: &Store, p: &dyn Provider, name: &str, force: bool) -> Result<Self> {
+        refuse_in_use(store, p, name)?;
+        let previous = store
+            .get(p.id(), name)?
+            .map(|e| (e.meta.account_id, e.meta.captured_at));
+        Ok(Self {
+            provider: p.id(),
+            name: name.into(),
+            previous,
+            force,
+        })
+    }
+
+    pub fn exists(&self) -> bool {
+        self.previous.is_some()
+    }
+
+    pub fn save(
+        self,
+        store: &Store,
+        p: &dyn Provider,
+        done: crate::provider::Login,
+        may: impl FnOnce() -> Result<()>,
+    ) -> Result<Entry> {
+        anyhow::ensure!(self.provider == p.id(), "sign-in provider changed");
+        let name = self.name.as_str();
+        let _lock = store.lock()?;
+        may()?;
+        let _live = if self.exists() { p.lock_live()? } else { None };
+        let outgoing = if self.exists() {
+            let (state, live) = crate::ops::sync_live_read(store, p)?;
+            match state {
+                LiveState::Stored {
+                    name: active,
+                    synced,
+                } if active == name => {
+                    if !synced {
+                        bail!("cannot confirm the active login is {}/{name}", p.id());
+                    }
+                    if crate::process::sessions_open(p).is_some() {
+                        bail!("close {} sessions before signing in again", p.name());
+                    }
+                    live
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        refuse_in_use(store, p, name)?;
+        let replaced = store.get(p.id(), name)?;
+        if replaced
+            .as_ref()
+            .map(|e| (&e.meta.account_id, e.meta.captured_at))
+            != self.previous.as_ref().map(|(id, at)| (id, *at))
+        {
+            bail!("{}/{name} changed while signing in, start again", p.id());
+        }
+        let mut entry = Entry::new(p.id(), name, done.creds, done.identity, now_ms());
+        if let Some(old) = replaced {
+            if old.meta.account_id == entry.meta.account_id {
+                entry.meta.label = old.meta.label;
+                entry.creds = p.synced(&old.creds, entry.creds);
+            } else if outgoing.is_some() {
+                bail!(
+                    "sign in with the same account as active login {}",
+                    entry.qualified()
+                );
+            } else if !self.force {
+                bail!(
+                    "{} belongs to a different account, pass --force to replace it",
+                    entry.qualified()
+                );
+            }
+        }
+        ensure_new_account(store, &entry)?;
+        if let Err(error) = store.save(&entry) {
+            let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
+            return Err(error.context(format!(
+                "could not save {}, its tokens are in {}",
+                entry.qualified(),
+                kept.display()
+            )));
+        }
+        if let Some(live) = outgoing
+            && let Err(error) = p.install(&entry, Some(&live))
+        {
+            let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
+            return Err(error.context(format!(
+                "saved {}, but could not update {}. A copy is in {}",
+                entry.qualified(),
+                p.name(),
+                kept.display()
+            )));
+        }
+        let message = format!("signed in and {}", stored_message(p, &entry));
+        logbook::note(
+            store,
+            Event::new(Kind::Store, true, message).about(p.id(), Some(name)),
         );
+        Ok(entry)
     }
-    if let Some(old) = replaced.filter(|old| old.meta.account_id == entry.meta.account_id) {
-        entry.meta.label = old.meta.label;
-        entry.creds = p.synced(&old.creds, entry.creds);
-    }
-    ensure_new_account(store, &entry)?;
-    store.save(&entry)?;
-    let message = format!("signed in and {}", stored_message(p, &entry));
-    logbook::note(
-        store,
-        Event::new(Kind::Store, true, message).about(p.id(), Some(name)),
-    );
-    Ok(entry)
 }
 
 pub fn refuse_in_use(store: &Store, p: &dyn Provider, name: &str) -> Result<()> {

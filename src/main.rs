@@ -107,11 +107,12 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Sign a new account in through the browser and store it, without touching the CLI.
+    /// Sign in or renew a stored login, updating the CLI if it uses that account.
     Login {
         name: String,
         #[arg(short, long, default_value = commands::DEFAULT_PROVIDER, value_parser = PROVIDERS)]
         provider: String,
+        /// Allow a different account to replace an inactive login.
         #[arg(long)]
         force: bool,
         /// Only print the link; never offer to open it here.

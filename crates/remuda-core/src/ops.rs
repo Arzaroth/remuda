@@ -139,7 +139,10 @@ pub fn sync_live(store: &Store, p: &dyn Provider) -> Result<LiveState> {
     Ok(sync_live_read(store, p)?.0)
 }
 
-fn sync_live_read(store: &Store, p: &dyn Provider) -> Result<(LiveState, Option<Value>)> {
+pub(crate) fn sync_live_read(
+    store: &Store,
+    p: &dyn Provider,
+) -> Result<(LiveState, Option<Value>)> {
     crate::session::recover(store, &[p]);
     let live = p.live()?;
     let state = sync_live_files(store, p, live.clone())?;

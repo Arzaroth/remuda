@@ -10,7 +10,7 @@ use crate::ops::{self, LiveState};
 use crate::provider::Provider;
 use crate::session;
 use crate::store::{Entry, Store, validate_name};
-use remuda_core::capture::{plan_shown, refuse_in_use, save_login, seat_shown, stored_message};
+use remuda_core::capture::{LoginTarget, plan_shown, refuse_in_use, seat_shown, stored_message};
 
 pub fn find<'a>(providers: &[&'a dyn Provider], id: &str) -> Result<&'a dyn Provider> {
     providers
@@ -388,7 +388,11 @@ pub fn login(
     prompt: Prompt,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let pending = begin_login(store, p, name, force, prompt.paste)?;
+    let target = LoginTarget::read(store, p, name, force)?;
+    if prompt.expect.is_some() && target.exists() {
+        bail!("{}/{name} already exists", p.id());
+    }
+    let pending = p.begin_login(prompt.paste)?;
     let url = pending.url().to_owned();
     let profile = crate::browser::profile_dir(store.root(), p.id(), name);
     let browser = if pending.local_only() {
@@ -481,28 +485,9 @@ pub fn login(
             kept.display()
         );
     }
-    let entry = save_login(store, p, name, force, done)?;
+    let entry = target.save(store, p, done, || Ok(()))?;
     writeln!(out, "{}", stored_message(p, &entry))?;
     Ok(())
-}
-
-/// Checks the name before anyone spends minutes in a browser for it.
-pub fn begin_login(
-    store: &Store,
-    p: &dyn Provider,
-    name: &str,
-    force: bool,
-    paste: bool,
-) -> Result<Box<dyn crate::provider::PendingLogin>> {
-    validate_name(name)?;
-    if !force && store.get(p.id(), name)?.is_some() {
-        bail!(
-            "{}/{name} already exists, pass --force to replace it",
-            p.id()
-        );
-    }
-    refuse_in_use(store, p, name)?;
-    p.begin_login(paste)
 }
 
 /// Prints the shell line that puts a stored key in the environment.
@@ -1864,23 +1849,6 @@ mod tests {
             err.to_string().contains("already stored as claude/work"),
             "{err}"
         );
-
-        let err = login(
-            &e.store,
-            &e.claude,
-            "work",
-            false,
-            Prompt {
-                open: &|_, _| unreachable!(),
-                opens_in: None,
-                lines: &std::sync::mpsc::channel().1,
-                paste: true,
-                expect: None,
-            },
-            &mut Vec::new(),
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("--force"), "{err}");
     }
 
     #[test]

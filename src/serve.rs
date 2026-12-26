@@ -40,7 +40,7 @@ struct Pending {
     provider: &'static str,
     name: String,
     url: String,
-    force: bool,
+    target: remuda_core::capture::LoginTarget,
     login: Option<Box<dyn PendingLogin>>,
     cancel: Box<dyn Fn() + Send + Sync>,
 }
@@ -1290,7 +1290,11 @@ impl App {
                     Some(paste) => paste,
                     None => caller.remote || self.login_settings().paste,
                 };
-                let login = commands::begin_login(store, p, name, force, paste)?;
+                let target = remuda_core::capture::LoginTarget::read(store, p, name, force)?;
+                if flag("again") && !target.exists() {
+                    bail!("that login no longer exists");
+                }
+                let login = p.begin_login(paste)?;
                 let id = pkce::random()?;
                 let url = login.url().to_owned();
                 let needs_code = login.needs_code();
@@ -1304,7 +1308,7 @@ impl App {
                         provider: p.id(),
                         name: name.to_owned(),
                         url: url.clone(),
-                        force,
+                        target,
                         cancel: login.canceller(),
                         login: Some(login),
                     },
@@ -1331,7 +1335,7 @@ impl App {
             }
             ("POST", "/api/login/finish") => {
                 let id = text("id").context("id is required")?;
-                let (provider, name, force, login) = {
+                let (provider, target, login) = {
                     let mut all = self.pending.lock().map_err(|_| anyhow!("poisoned"))?;
                     let pending = all
                         .get_mut(id)
@@ -1340,7 +1344,7 @@ impl App {
                         .login
                         .take()
                         .context("that sign-in is already finishing")?;
-                    (pending.provider, pending.name.clone(), pending.force, login)
+                    (pending.provider, pending.target.clone(), login)
                 };
                 let answers = body
                     .get("fields")
@@ -1360,7 +1364,7 @@ impl App {
                 }
                 let p = commands::find(&providers, provider)?;
                 let may = || self.recheck(caller);
-                let entry = remuda_core::capture::save_login_if(store, p, &name, force, done, may)?;
+                let entry = target.save(store, p, done, may)?;
                 Ok(json!({"message": remuda_core::capture::stored_message(p, &entry)}))
             }
             ("POST", "/api/login/cancel") => {
@@ -4146,9 +4150,8 @@ mod tests {
         assert_eq!(status, 400);
         assert!(r["error"].as_str().unwrap().contains("no longer open"));
 
-        let (status, r) = call(&app, "POST", "/api/login", json!({"name": "new"}));
-        assert_eq!(status, 400);
-        assert!(r["error"].as_str().unwrap().contains("already exists"));
+        let (status, _) = call(&app, "POST", "/api/login", json!({"name": "new"}));
+        assert_eq!(status, 200);
     }
 
     #[test]

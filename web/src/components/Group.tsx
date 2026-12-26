@@ -487,19 +487,17 @@ function Row(props: { c: Credential; live: Live | undefined }) {
               </button>
               <button
                 class={signedOut() ? 'btn go' : 'btn'}
-                disabled={c().active || c().running}
+                disabled={c().running || (c().active && !signsOut())}
                 title={
-                  c().active
-                    ? signsOut()
-                      ? 'Sign the CLI out first, then sign this login in again here'
-                      : 'Sign in again through the CLI itself, then import it'
-                    : c().running
-                      ? 'End its `remuda run` session first'
-                      : 'Sign this login in again in the browser'
+                  c().running
+                    ? 'End its `remuda run` session first'
+                    : c().active && !signsOut()
+                      ? 'Replace the key through the CLI itself, then import it'
+                      : 'Sign in with the same account'
                 }
                 onClick={() => openSheet({ provider: c().provider, again: c().name })}
               >
-                <Icon name="signin" /> Sign in again
+                <Icon name="signin" /> Sign in
               </button>
               <Show when={c().active && signsOut()}>
                 <button
