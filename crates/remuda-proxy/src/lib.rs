@@ -110,6 +110,13 @@ pub trait Backend: Send + Sync {
         "send a valid proxy key as a bearer token or x-api-key"
     }
     fn providers(&self) -> Vec<&Self::Provider>;
+    fn renew_expired(&self, p: &Self::Provider) -> Result<(), Refusal> {
+        Err(Refusal {
+            status: 401,
+            message: p.expired_message(),
+            retry_after_secs: None,
+        })
+    }
     /// Told on each request whether the provider's active login could be
     /// spent, and why not.
     fn spent(&self, _provider: &str, _refused: Option<&str>) {}

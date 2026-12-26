@@ -40,7 +40,7 @@ struct Pending {
     provider: &'static str,
     name: String,
     url: String,
-    force: bool,
+    target: remuda_core::capture::LoginTarget,
     login: Option<Box<dyn PendingLogin>>,
     cancel: Box<dyn Fn() + Send + Sync>,
 }
@@ -108,6 +108,8 @@ const FIREWALL_FRESH: Duration = Duration::from_secs(10);
 /// one the default route leaves from.
 type Facing = (u16, Option<std::net::IpAddr>);
 
+type Renewal = OnceLock<Result<(), remuda_proxy::Refusal>>;
+
 /// The last firewall verdicts, asked on a thread of its own so that no
 /// request waits on firewall-cmd under the store's lock.
 #[derive(Default)]
@@ -138,6 +140,7 @@ pub struct App {
     /// Provider to why the proxy last turned its active login down, until
     /// it next spends it.
     refused: Mutex<BTreeMap<String, String>>,
+    renewals: Mutex<BTreeMap<&'static str, Weak<Renewal>>>,
     spent: Mutex<BTreeMap<(u32, bool), (Instant, Value)>>,
     versions: Mutex<Option<(Instant, Value)>>,
     firewall: Mutex<FirewallSeen>,
@@ -284,6 +287,7 @@ impl App {
             routes: Default::default(),
             traffic: Default::default(),
             refused: Mutex::new(BTreeMap::new()),
+            renewals: Mutex::new(BTreeMap::new()),
             spent: Mutex::new(BTreeMap::new()),
             versions: Mutex::new(None),
             firewall: Mutex::default(),
@@ -1309,6 +1313,13 @@ impl App {
                 )?;
                 let name = spec()?;
                 let force = flag("force");
+                let target = remuda_core::capture::LoginTarget::read(store, p, name, force)?;
+                if flag("again") && !target.exists() {
+                    bail!("that login no longer exists");
+                }
+                if !flag("again") && !force && target.exists() {
+                    bail!("{}/{name} already exists", p.id());
+                }
                 let mut pending = self.pending.lock().map_err(|_| anyhow!("poisoned"))?;
                 pending.retain(|_, l| {
                     let keep = l.provider != p.id();
@@ -1321,7 +1332,7 @@ impl App {
                     Some(paste) => paste,
                     None => caller.remote || self.login_settings().paste,
                 };
-                let login = commands::begin_login(store, p, name, force, paste)?;
+                let login = p.begin_login(paste)?;
                 let id = pkce::random()?;
                 let url = login.url().to_owned();
                 let needs_code = login.needs_code();
@@ -1335,7 +1346,7 @@ impl App {
                         provider: p.id(),
                         name: name.to_owned(),
                         url: url.clone(),
-                        force,
+                        target,
                         cancel: login.canceller(),
                         login: Some(login),
                     },
@@ -1362,7 +1373,7 @@ impl App {
             }
             ("POST", "/api/login/finish") => {
                 let id = text("id").context("id is required")?;
-                let (provider, name, force, login) = {
+                let (provider, target, login) = {
                     let mut all = self.pending.lock().map_err(|_| anyhow!("poisoned"))?;
                     let pending = all
                         .get_mut(id)
@@ -1371,7 +1382,7 @@ impl App {
                         .login
                         .take()
                         .context("that sign-in is already finishing")?;
-                    (pending.provider, pending.name.clone(), pending.force, login)
+                    (pending.provider, pending.target.clone(), login)
                 };
                 let answers = body
                     .get("fields")
@@ -1391,7 +1402,7 @@ impl App {
                 }
                 let p = commands::find(&providers, provider)?;
                 let may = || self.recheck(caller);
-                let entry = remuda_core::capture::save_login_if(store, p, &name, force, done, may)?;
+                let entry = target.save(store, p, done, may)?;
                 Ok(json!({"message": remuda_core::capture::stored_message(p, &entry)}))
             }
             ("POST", "/api/login/cancel") => {
@@ -1407,6 +1418,100 @@ impl App {
                 Ok(json!({}))
             }
             _ => bail!("no such endpoint: {method} {path}"),
+        }
+    }
+
+    fn renew_proxy_login(&self, p: &dyn proxy::Inference) -> Result<(), remuda_proxy::Refusal> {
+        let refuse = |status, message| remuda_proxy::Refusal {
+            status,
+            message,
+            retry_after_secs: None,
+        };
+        let unavailable = || {
+            refuse(
+                503,
+                format!(
+                    "Cannot renew the {} login. Check remuda doctor on the proxy server",
+                    p.name()
+                ),
+            )
+        };
+        let _lock = self.store.lock().map_err(|_| unavailable())?;
+        let current = p
+            .live()
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?;
+        if p.expires_at(&current).is_none_or(|at| at > fsx::now_ms()) {
+            return Ok(());
+        }
+        let state = ops::sync_live(&self.store, p).map_err(|_| unavailable())?;
+        let ops::LiveState::Stored { name, synced: true } = state else {
+            return Err(refuse(
+                401,
+                format!(
+                    "The active {} login expired. Verify it with remuda doctor on the proxy server",
+                    p.name()
+                ),
+            ));
+        };
+        let entry = self
+            .store
+            .get(p.id(), &name)
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?;
+        let sign_in = || {
+            refuse(
+                401,
+                format!(
+                    "{} needs sign-in. Run `{}` on the proxy server",
+                    entry.qualified(),
+                    commands::sign_in_command(p, &name)
+                ),
+            )
+        };
+        if ops::needs_sign_in(&self.store, p, &entry, fsx::now_ms()) {
+            return Err(sign_in());
+        }
+        if !config::load(&self.places.config)
+            .map_err(|_| unavailable())?
+            .config
+            .refresh
+            .active
+        {
+            return Err(refuse(
+                401,
+                format!(
+                    "{} expired and active refresh is disabled. Start {} on the proxy server",
+                    entry.qualified(),
+                    p.name()
+                ),
+            ));
+        }
+        match ops::refresh_active(&self.store, p, &name, 0) {
+            Ok(true) => Ok(()),
+            Ok(false)
+                if p.live()
+                    .ok()
+                    .flatten()
+                    .is_some_and(|c| p.expires_at(&c).is_none_or(|t| t > fsx::now_ms())) =>
+            {
+                Ok(())
+            }
+            Ok(false) => Err(refuse(
+                503,
+                format!(
+                    "{} expired. Close any open {} or remuda run sessions on the proxy server and retry",
+                    entry.qualified(),
+                    p.name()
+                ),
+            )),
+            Err(error)
+                if error.is::<remuda_core::oauth::Rejected>()
+                    || ops::needs_sign_in(&self.store, p, &entry, fsx::now_ms()) =>
+            {
+                Err(sign_in())
+            }
+            Err(_) => Err(unavailable()),
         }
     }
 }
@@ -1446,6 +1551,21 @@ impl proxy::Backend for App {
 
     fn providers(&self) -> Vec<&Self::Provider> {
         self.providers.iter().map(|p| p.as_ref()).collect()
+    }
+
+    fn renew_expired(&self, p: &Self::Provider) -> Result<(), remuda_proxy::Refusal> {
+        let renewal = {
+            let mut active = self.renewals.lock().unwrap_or_else(|e| e.into_inner());
+            let slot = active.entry(p.id()).or_default();
+            if let Some(current) = slot.upgrade() {
+                current
+            } else {
+                let current = Arc::new(Renewal::new());
+                *slot = Arc::downgrade(&current);
+                current
+            }
+        };
+        renewal.get_or_init(|| self.renew_proxy_login(p)).clone()
     }
 
     fn spent(&self, provider: &str, refused: Option<&str>) {
@@ -3534,6 +3654,165 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_proxy_requests_renew_once_without_the_timer_grace() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        e.stored("work", "u-work", -1);
+        e.sign_in(
+            e.store.get("claude", "work").unwrap().unwrap().creds,
+            account("u-work"),
+        );
+        let app = Arc::new(app(&e, &server.url()));
+        let key = app.proxy_file().add_key("desk", None).unwrap();
+        app.proxy_file()
+            .edit(|s| {
+                s.port = 0;
+                s.enabled = true;
+                Ok(())
+            })
+            .unwrap();
+        app.start();
+        let url = format!("http://{}/v1/messages", app.proxy.status().0.unwrap());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let request = || {
+            client
+                .post(&url)
+                .bearer_auth(&key.key)
+                .json(&json!({"model":"claude-x","messages":[]}))
+                .send()
+                .unwrap()
+        };
+        let grant = server
+            .mock("POST", "/v1/oauth/token")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({"refresh_token":"r-work"}),
+            ))
+            .with_body(
+                json!({"access_token":"a-fresh","refresh_token":"r-fresh","expires_in":3600})
+                    .to_string(),
+            )
+            .expect(1)
+            .create();
+        server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("u-work"))
+            .create();
+        let sent = server
+            .mock("POST", "/v1/messages")
+            .match_query(mockito::Matcher::Any)
+            .match_header("authorization", "Bearer a-fresh")
+            .with_body("ok")
+            .expect(2)
+            .create();
+        std::thread::scope(|s| {
+            let other = s.spawn(request);
+            assert_eq!(request().status(), 200);
+            assert_eq!(other.join().unwrap().status(), 200);
+        });
+        grant.assert();
+        sent.assert();
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-fresh"));
+        assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-fresh"));
+    }
+
+    #[test]
+    fn concurrent_proxy_failures_share_one_grant_and_allow_a_later_retry() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        e.stored("work", "u-work", -1);
+        e.sign_in(
+            e.store.get("claude", "work").unwrap().unwrap().creds,
+            account("u-work"),
+        );
+        let app = app(&e, &server.url());
+        let grant = server
+            .mock("POST", "/v1/oauth/token")
+            .with_status(503)
+            .expect(2)
+            .create();
+        let renew = || {
+            proxy::Backend::renew_expired(&app, &e.claude)
+                .unwrap_err()
+                .status
+        };
+        std::thread::scope(|s| {
+            let hold = app.store.lock().unwrap();
+            let a = s.spawn(renew);
+            let b = s.spawn(renew);
+            let start = Instant::now();
+            let joined = || {
+                app.renewals
+                    .lock()
+                    .unwrap()
+                    .get("claude")
+                    .is_some_and(|r| r.strong_count() == 2)
+            };
+            while !joined() && start.elapsed() < Duration::from_secs(5) {
+                std::thread::yield_now();
+            }
+            let together = joined();
+            drop(hold);
+            assert!(together);
+            assert_eq!(a.join().unwrap(), 503);
+            assert_eq!(b.join().unwrap(), 503);
+        });
+        assert_eq!(renew(), 503);
+        grant.assert();
+    }
+
+    #[test]
+    fn the_proxy_only_asks_for_sign_in_on_a_definitive_refusal() {
+        for (status, expected, enabled) in [(400, 401, true), (503, 503, true), (400, 401, false)] {
+            let mut server = mockito::Server::new();
+            let e = env(&server.url());
+            e.stored("work", "u-work", -1);
+            e.sign_in(
+                e.store.get("claude", "work").unwrap().unwrap().creds,
+                account("u-work"),
+            );
+            let app = app(&e, &server.url());
+            if !enabled {
+                std::fs::write(&app.places.config, "[refresh]\nactive = false\n").unwrap();
+            }
+            let grant = server
+                .mock("POST", "/v1/oauth/token")
+                .with_status(status)
+                .with_body(r#"{"error":"invalid_grant","detail":"private-value"}"#)
+                .expect(usize::from(enabled) + usize::from(enabled && status == 400))
+                .create();
+            let renew = || proxy::Backend::renew_expired(&app, &e.claude).unwrap_err();
+            let refusal = renew();
+            assert_eq!(refusal.status, expected);
+            assert!(!refusal.message.contains("private-value"));
+            if status == 400 && enabled {
+                assert!(refusal.message.contains("claude/work"));
+                assert!(refusal.message.contains("remuda login work"));
+                assert_eq!(renew().status, 401);
+                let marker = e
+                    .store
+                    .root()
+                    .read_dir()
+                    .unwrap()
+                    .flatten()
+                    .find(|f| f.file_name().to_string_lossy().starts_with(".rejected-"))
+                    .unwrap()
+                    .path();
+                std::fs::remove_file(&marker).unwrap();
+                std::fs::create_dir(&marker).unwrap();
+                let retry = renew();
+                assert_eq!(retry.status, 401);
+                assert!(retry.message.contains("remuda login work"));
+            } else {
+                assert!(!refusal.message.contains("remuda login"));
+            }
+            grant.assert();
+        }
+    }
+
+    #[test]
     fn the_proxy_names_the_stored_login_it_spends_and_logs_each_request() {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
@@ -4292,9 +4571,43 @@ mod tests {
         assert_eq!(status, 400);
         assert!(r["error"].as_str().unwrap().contains("no longer open"));
 
-        let (status, r) = call(&app, "POST", "/api/login", json!({"name": "new"}));
+        let (status, _) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"name": "gone", "again": true}),
+        );
         assert_eq!(status, 400);
-        assert!(r["error"].as_str().unwrap().contains("already exists"));
+        e.stored("new", "u-new", -HOUR);
+        e.sign_in(
+            e.store.get("claude", "new").unwrap().unwrap().creds,
+            account("u-new"),
+        );
+        let (status, reply) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"name": "new", "again": false, "force": false}),
+        );
+        assert_eq!(status, 400);
+        assert!(reply["error"].as_str().unwrap().contains("already exists"));
+        let (status, again) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"name": "new", "again": true, "paste": true}),
+        );
+        assert_eq!(status, 200);
+        let url = reqwest::Url::parse(again["url"].as_str().unwrap()).unwrap();
+        let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1;
+        let (status, answer) = call(
+            &app,
+            "POST",
+            "/api/login/finish",
+            json!({"id": again["id"], "code": format!("c#{state}")}),
+        );
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-login"));
     }
 
     #[test]

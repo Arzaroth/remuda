@@ -20,9 +20,11 @@ turns amber when a vital is a warning and red when one is bad (`healthTone`,
 has a newer release (`updates.ts`: the sidebar asks `/api/versions` when the
 page opens and every 30 minutes, answered from the server's 15-minute cache
 of GitHub's reply, and the Versions view sets it from every check and update
-it makes). Its foot holds Add a login, Refresh tokens,
-the theme switch and the look switch. In a window up to 1040 px high the
-entries sit closer together and the two buttons share a line. On a narrow
+it makes). Its foot holds Add a login,
+the theme switch and the look switch. Refresh tokens is on Status.
+Every view shows a Sign in action when a login needs attention or expires
+within seven days ([warning tests](../../web/src/signin.test.ts)). In a window
+up to 1040 px high the entries sit closer together. On a narrow
 screen the sidebar becomes a bar
 along the top with the logo, the page's name and a menu button, which opens
 every place as a panel of tiles under it, in the same groups and order, with
@@ -120,13 +122,14 @@ Add a login.
   asks for a second click before it
   spends one and then holds until TokenGauge reports the new count, how long
   its access token and its sign-in (refresh token) have left, its
-  keep-warm line, and Refresh, Sign in again, Label, Rename and Remove.
-  Sign in again opens the Add a login dialog set to that login, with no CLI
-  or name to pick and no overwrite to confirm, and closes it once stored; it
+  keep-warm line, and Refresh, Sign in, Label, Rename and Remove.
+  Sign in opens the Add a login dialog set to that login, with no CLI
+  or name to pick. It closes once stored. OAuth renewals need no overwrite
+  confirmation. Replacing an API key requires confirmation. The button
   stands out when the sign-in has run out. Remove asks
-  for a second click; Use, Refresh and Remove are disabled on the active one,
-  and Sign in again too, since the CLI signs its own login in. The active one
-  has Sign out instead, for every CLI but the API-key ones (the state's
+  for a second click; Use, Refresh and Remove are disabled on the active one.
+  Sign in also updates a confirmed active login for the same account. The active one
+  has Sign out too, for every CLI but the API-key ones (the state's
   `providers[].signsOut`), which asks for a second click and leaves the CLI
   with no login ([switching.md](switching.md#signing-out)).
   Use asks for a second click too when switching would drop the CLI's live

@@ -1,17 +1,23 @@
 # Sign-in
 
 `remuda login <name> [-p <cli>] [--force] [--no-browser] [--browser <id>]
-[--window private|profile|normal] [--paste|--no-paste]` adds an account without touching the CLI's
-live login. It checks the name first (`commands::begin_login`), then prints the
+[--window private|profile|normal] [--paste|--no-paste]` adds an account or renews an existing login. It checks the name first (`LoginTarget::read`), then prints the
 provider's authorize URL before opening anything, saying whether any browser
 will do or only one on this machine, for a sign-in that calls back to a local
 port (`PendingLogin::local_only`: Claude and Codex unless `paste`). Pressing
 Enter opens it here, in the
 place the prompt names; it is still waited for meanwhile, and a pasted code
 still finishes it. `--no-browser` prints the link and offers nothing.
-`--force` signs a stored login in again under its name, for one whose refresh
-token was rejected or whose sign-in ran out; when the new tokens are the same
-account's, its label is kept (`capture::save_login`).
+For the same account, `remuda login work` keeps the label and updates
+the CLI too if it still uses that login. It checks the account and capture
+time again after the browser returns. Close any Codex or associated
+`remuda run` sessions first. An unconfirmed live match blocks the write.
+`--force` permits replacing an inactive login with a different account.
+The page rejects a stale Add Account form if the name has since been taken.
+Library callers use `LoginTarget::read` before authentication to renew.
+Without that snapshot, [`save_login` and `save_login_if`](../../crates/remuda-core/src/capture.rs)
+require a new name unless forced.
+See [DEC-20261226-728f70](../decisions/DEC-20261226-728f70-active-sign-in.md).
 
 ## Where it opens
 
@@ -131,8 +137,8 @@ The page offers the same flow in two calls; see [web-page.md](web-page.md).
 ## Sources
 
 - [src/browser.rs](../../src/browser.rs) `choose`, `Choice`, `desktop_session`, `BROWSERS`, `profile_dir`
-- [capture.rs](../../crates/remuda-core/src/capture.rs) `save_login`, `import`
-- [src/commands.rs](../../src/commands.rs) `login`
+- [capture.rs](../../crates/remuda-core/src/capture.rs) `LoginTarget::save`, `import`
+- [src/commands.rs](../../src/commands.rs) `login`, `signing_in_updates_only_the_matching_active_account`
 - [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `begin_login`, `start_login`, `finish_login`, `ClaudePending`
 - [crates/remuda-core/src/callback.rs](../../crates/remuda-core/src/callback.rs) `Callback`
 - [crates/remuda-core/src/codex.rs](../../crates/remuda-core/src/codex.rs) `begin_login`, `CodexPending`, `CodexDevice`

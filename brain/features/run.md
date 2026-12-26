@@ -5,6 +5,11 @@ other session, the page and auto mode keep using the login the CLI is
 switched to. A `.remuda.toml` pins a login per directory, and `remuda
 shell-init` makes typing `claude`, `codex` or `grok` there start the pinned one.
 
+[The launcher](../../src/main.rs) warns on stderr when the selected login
+needs sign-in or ends within a week, including when started by a shim. With
+no selection it looks for a verified match on the live refresh token.
+[Warning tests](../../src/commands.rs) cover the deadline and refusals.
+
 ## What a run starts
 
 [Project routing](routing.md) runs first when configured. Managed launches

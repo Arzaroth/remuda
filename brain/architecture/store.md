@@ -6,6 +6,16 @@
 `~/.local/share/remuda/credentials` ([paths.rs](../../crates/remuda-core/src/paths.rs)
 `store_root`).
 
+A [same-account sign-in](../features/sign-in.md) writes the stored entry
+before updating a matching live login. If installation fails, a set-aside
+copy survives a subsequent sync of the old live login. Codex also records
+the outgoing and replacement pair before saving, so an equal or earlier
+expiry cannot make sync overwrite the replacement with the old tokens.
+A retry can fail on either side of the credential write. The private marker
+keeps the digest of the still-pending pair alongside the new one, separated
+by a newline. Another retry retains only the pair that still matches the
+live and stored files. See [DEC-20261226-9abf2a](../decisions/DEC-20261226-9abf2a-codex-pending-retry.md).
+
 ## Layout
 
 ```
@@ -14,10 +24,11 @@
 <store>/.routing/rules.json       local permissions and mappings, never exported
 <store>/.shims/{claude,codex,grok} optional links to remuda
 <store>/.lock
+<store>/.rejected-<provider>-<seat digest>.json   last refused refresh token digest and capture time
 <store>/.remote.json              remote access settings: described in web.md
 <store>/.remote-auth.json         password hash and session hashes, under .remote-auth.lock, never exported
 <store>/.codex-recovery-<seat digest>.json   last early attempt or confirmed recovery
-<store>/.codex-install-<seat digest>         pending save or install with no expiry increase
+<store>/.codex-install-<seat digest>         pending sign-in or early renewal installation
 <store>/claude/<name>.json        {"claudeAiOauth": {...}}, the login only
 <store>/claude/<name>.meta.json
 <store>/codex/<name>.json         auth.json, whole
@@ -197,6 +208,7 @@ See [the partial snapshot tests](../../src/serve.rs) and [opening tests](../../s
 
 - [crates/remuda-core/src/store.rs](../../crates/remuda-core/src/store.rs)
 - [Pending installation and sync](../../crates/remuda-core/src/ops.rs) `pending_rotation`, `renew_active`
+- [LoginTarget and guarded installation](../../crates/remuda-core/src/capture.rs) `failed_sign_in_retry_preserves_the_pending_codex_installation`, [sign-in tests](../../src/commands.rs)
 - [Early recovery and budget tests](../../src/recovery.rs)
 - [Scheduled rotation tests](../../tests/cli.rs)
 - [Shim links](../../src/shims.rs) `CLIS`, and [tests/cli.rs](../../tests/cli.rs) `a_routed_grok_starts_in_the_project_on_a_copy_that_cannot_renew`

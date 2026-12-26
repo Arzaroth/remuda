@@ -32,7 +32,10 @@ logins. The application adds [inference support](../../src/proxy/providers.rs). 
 Another CLI is one more implementation plus a line in `main.rs` (the
 `PROVIDERS` list for `-p` and the provider arrays) and in `serve`'s list. Token
 requests go through [oauth.rs](../../crates/remuda-core/src/oauth.rs), which also turns a refused
-refresh token into "sign this credential in again".
+refresh token into "sign this credential in again". Explicit grant errors
+and Cursor's logout signal carry a typed refusal. Unexpected responses
+report only the status. See [the refusal tests](../../src/commands.rs)
+and [Cursor tests](../../crates/remuda-core/src/cursor.rs).
 
 ## Claude Code
 

@@ -13,24 +13,43 @@ pub fn client() -> Result<reqwest::blocking::Client> {
         .context("failed to build the HTTP client")
 }
 
-/// Sends a token request and returns the answer. An error quotes at most the
-/// start of the body: a token endpoint never echoes a secret back in an error.
+#[derive(Debug)]
+pub struct Rejected(pub(crate) String);
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Rejected {}
+
 pub fn token_request(request: reqwest::blocking::RequestBuilder) -> Result<Value> {
     let resp = request.send().context("token request failed")?;
     let status = resp.status();
     let body = resp.text().unwrap_or_default();
     if !status.is_success() {
-        if [
-            "invalid_grant",
-            "refresh_token_reused",
-            "refresh_token_expired",
-        ]
-        .iter()
-        .any(|code| body.contains(code))
+        let answer = serde_json::from_str::<Value>(&body).unwrap_or_default();
+        let code = answer["error"]
+            .as_str()
+            .or_else(|| answer["error"]["code"].as_str())
+            .or_else(|| answer["code"].as_str())
+            .unwrap_or(body.trim());
+        if matches!(status.as_u16(), 400 | 401 | 403)
+            && matches!(
+                code,
+                "invalid_grant"
+                    | "refresh_token_reused"
+                    | "refresh_token_expired"
+                    | "refresh_token_revoked"
+            )
         {
-            bail!("the refresh token was rejected ({status}): sign this credential in again");
+            return Err(Rejected(format!(
+                "the refresh token was rejected ({status}): sign this credential in again"
+            ))
+            .into());
         }
-        bail!("token endpoint answered {status}: {}", excerpt(&body));
+        bail!("token endpoint answered {status}");
     }
     serde_json::from_str(&body).context("malformed token response")
 }

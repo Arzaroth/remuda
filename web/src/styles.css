@@ -893,7 +893,7 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .remote .addresses label { display: flex; align-items: center; gap: 10px; }
 .remote .addresses input { height: auto; }
 .remote > .inline { margin-top: 24px; }
-.side-foot .sign-out { grid-column: 1 / -1; }
+.side-foot .btn.wide { grid-column: 1 / -1; }
 .copying { position: fixed; opacity: 0; }
 @media (max-width: 720px) {
   .remote .field:not(.env) { flex-wrap: wrap; }

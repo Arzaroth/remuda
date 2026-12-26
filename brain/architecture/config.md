@@ -70,7 +70,9 @@ active_after = 15     # minutes of expiry or repeated live Codex rejection
 ```
 
 Even a zero grace requires two distinct live Codex rejections before expiry.
-`active = false` disables both paths. `Refresh::active_after_ms` is what `refresh` reads; the command and the page
+The proxy ignores the expiry grace when a request needs the active login.
+`active = false` disables active renewal including in the proxy. The proxy also
+defers renewal if it cannot load these settings (see [tests](../../src/serve.rs)). `Refresh::active_after_ms` is what `refresh` reads; the command and the page
 read the file each run, and one that does not parse reads as the defaults, so
 a typo cannot stop the timer.
 

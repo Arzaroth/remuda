@@ -120,8 +120,9 @@ export function AddAccount(props: { provider?: string; again?: string }) {
     const p = provider();
     const n = name().trim();
     const creds = store.s!.credentials;
-    const force = taken(creds, p, n);
-    if (force && !props.again && !confirm.ask(overwrite(creds, p, n), `${p}/${n}`)) return;
+    const replacingKey = props.again && !store.s!.providers.find((item) => item.id === p)?.signsOut;
+    const force = (!props.again || replacingKey) && taken(creds, p, n);
+    if (force && !confirm.ask(overwrite(creds, p, n), `${p}/${n}`)) return;
     confirm.disarm();
     if (beginning) return;
     beginning = true;
@@ -130,7 +131,7 @@ export function AddAccount(props: { provider?: string; again?: string }) {
       if (openLogin) await api('/api/login/cancel', { id: openLogin }).catch(() => {});
       // Its callback would reach the machine remuda runs on, not this browser.
       const paste = settings()?.remote || settings()?.paste;
-      begun = { ...(await api('/api/login', { provider: p, name: n, force, paste })), name: n };
+      begun = { ...(await api('/api/login', { provider: p, name: n, force, paste, again: !!props.again })), name: n };
     } catch (e) {
       return toast((e as Error).message, true);
     } finally {
@@ -182,11 +183,10 @@ export function AddAccount(props: { provider?: string; again?: string }) {
           </>
         }
       >
-        <h2 id="add-title">Sign {props.again} in again</h2>
+        <h2 id="add-title">Sign in to {props.again}</h2>
         <p>
           Sign in with {again()?.email || 'its account'} in your browser. remuda replaces the tokens of{' '}
-          {`${provider()}/${props.again}`} and keeps its name, auto mode and keep-warm, and its label when the account is
-          the same.
+          {`${provider()}/${props.again}`} and keeps its settings. If the CLI uses this login, remuda updates it too.
         </p>
       </Show>
       <form onSubmit={submit} classList={{ again: !!props.again }}>
@@ -217,7 +217,7 @@ export function AddAccount(props: { provider?: string; again?: string }) {
           />
         </Show>
         <button class="btn go" data-armed={confirm.text() ? '1' : undefined} type="submit">
-          {confirm.text() ?? (props.again ? 'Sign in again' : 'Sign in')}
+          {confirm.text() ?? 'Sign in'}
         </button>
       </form>
       <Show when={settings()?.opensIn}>

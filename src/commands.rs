@@ -10,7 +10,7 @@ use crate::ops::{self, LiveState};
 use crate::provider::Provider;
 use crate::session;
 use crate::store::{Entry, Store, validate_name};
-use remuda_core::capture::{plan_shown, refuse_in_use, save_login, seat_shown, stored_message};
+use remuda_core::capture::{LoginTarget, plan_shown, refuse_in_use, seat_shown, stored_message};
 
 pub fn find<'a>(providers: &[&'a dyn Provider], id: &str) -> Result<&'a dyn Provider> {
     providers
@@ -165,6 +165,7 @@ pub fn list_json(store: &Store, lives: &[Live]) -> Result<Value> {
                 "expiresAt": p.expires_at(&e.creds),
                 "refreshTokenExpiresAt": p.refresh_expires_at(&e.creds),
                 "verified": e.verified,
+                "needsSignIn": ops::needs_sign_in(store, p, &e, now_ms()),
                 "team": p.id() == "claude" && crate::claude::on_team(&e),
                 "seat": seat_shown(p, &e),
                 "region": e.creds.get("region").and_then(Value::as_str),
@@ -173,6 +174,51 @@ pub fn list_json(store: &Store, lives: &[Live]) -> Result<Value> {
     }
     let live: Vec<Value> = lives.iter().map(state_json).collect();
     Ok(json!({"store": store.root(), "credentials": rows, "live": live}))
+}
+
+pub fn sign_in_command(p: &dyn Provider, name: &str) -> String {
+    if p.id() == DEFAULT_PROVIDER {
+        format!("remuda login {name}")
+    } else {
+        format!("remuda login -p {} {name}", p.id())
+    }
+}
+
+pub fn sign_in_warning(store: &Store, p: &dyn Provider, e: &Entry, now: i64) -> Option<String> {
+    let reason = if ops::needs_sign_in(store, p, e, now) {
+        "needs sign-in".to_owned()
+    } else {
+        let left = p.refresh_expires_at(&e.creds)?.saturating_sub(now);
+        if left > 7 * 86_400_000 {
+            return None;
+        }
+        format!("sign-in ends {}", human(left))
+    };
+    Some(format!("{reason}. Run `{}`", sign_in_command(p, &e.name)))
+}
+
+pub fn warn_before_run(store: &Store, p: &dyn Provider, name: Option<&str>) {
+    let entry = if let Some(name) = name {
+        store.get(p.id(), name).ok().flatten()
+    } else {
+        let Ok(entries) = store.list(p.id()) else {
+            return;
+        };
+        if entries.is_empty() {
+            return;
+        }
+        let Ok(Some(live)) = p.live() else { return };
+        entries.into_iter().find(|e| {
+            e.verified
+                && p.refresh_token(&live)
+                    .is_some_and(|token| p.refresh_token(&e.creds) == Some(token))
+        })
+    };
+    if let Some(e) = entry
+        && let Some(warning) = sign_in_warning(store, p, &e, now_ms())
+    {
+        eprintln!("remuda: {} {warning}", e.qualified());
+    }
 }
 
 pub fn list(store: &Store, lives: &[Live], as_json: bool, out: &mut dyn Write) -> Result<()> {
@@ -225,9 +271,12 @@ pub fn list(store: &Store, lives: &[Live], as_json: bool, out: &mut dyn Write) -
             } else {
                 ""
             };
+            let warning = sign_in_warning(store, p, e, now)
+                .map(|w| format!("  {w}"))
+                .unwrap_or_default();
             writeln!(
                 out,
-                "{mark} {:w$}  {:we$}  {:wp$}  token {access}{refresh}{running}",
+                "{mark} {:w$}  {:we$}  {:wp$}  token {access}{refresh}{running}{warning}",
                 shown, e.meta.email, plan
             )?;
         }
@@ -388,7 +437,11 @@ pub fn login(
     prompt: Prompt,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let pending = begin_login(store, p, name, force, prompt.paste)?;
+    let target = LoginTarget::read(store, p, name, force)?;
+    if prompt.expect.is_some() && target.exists() {
+        bail!("{}/{name} already exists", p.id());
+    }
+    let pending = p.begin_login(prompt.paste)?;
     let url = pending.url().to_owned();
     let profile = crate::browser::profile_dir(store.root(), p.id(), name);
     let browser = if pending.local_only() {
@@ -481,28 +534,9 @@ pub fn login(
             kept.display()
         );
     }
-    let entry = save_login(store, p, name, force, done)?;
+    let entry = target.save(store, p, done, || Ok(()))?;
     writeln!(out, "{}", stored_message(p, &entry))?;
     Ok(())
-}
-
-/// Checks the name before anyone spends minutes in a browser for it.
-pub fn begin_login(
-    store: &Store,
-    p: &dyn Provider,
-    name: &str,
-    force: bool,
-    paste: bool,
-) -> Result<Box<dyn crate::provider::PendingLogin>> {
-    validate_name(name)?;
-    if !force && store.get(p.id(), name)?.is_some() {
-        bail!(
-            "{}/{name} already exists, pass --force to replace it",
-            p.id()
-        );
-    }
-    refuse_in_use(store, p, name)?;
-    p.begin_login(paste)
 }
 
 /// Prints the shell line that puts a stored key in the environment.
@@ -1596,6 +1630,40 @@ mod tests {
         assert!(report.problems[0].starts_with("claude/dead: the refresh token was rejected"));
         assert!(text(err).contains("claude/dead: the refresh token was rejected"));
         assert_eq!(e.stored_refresh_token("dead").as_deref(), Some("r-dead"));
+        let lives = live(&e, LiveState::SignedOut);
+        let state = list_json(&e.store, &lives).unwrap();
+        assert_eq!(state["credentials"][0]["needsSignIn"], true);
+        let mut out = vec![];
+        list(&e.store, &lives, false, &mut out).unwrap();
+        assert!(text(out).contains("needs sign-in. Run `remuda login dead`"));
+        let mut entry = e.store.get("claude", "dead").unwrap().unwrap();
+        entry.creds[OAUTH_KEY]["refreshToken"] = json!("rotated");
+        assert!(!ops::needs_sign_in(&e.store, &e.claude, &entry, now_ms()));
+        entry.creds[OAUTH_KEY]["refreshToken"] = json!("r-dead");
+        entry.meta.captured_at += 1;
+        assert!(!ops::needs_sign_in(&e.store, &e.claude, &entry, now_ms()));
+    }
+
+    #[test]
+    fn temporary_refresh_failures_leave_the_warning_deadline_alone() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", "/v1/oauth/token")
+            .with_status(503)
+            .with_body(r#"{"error":"invalid_grant"}"#)
+            .create();
+        let e = env(&server.url());
+        e.stored("work", "u-work", HOUR);
+        let mut entry = e.store.get("claude", "work").unwrap().unwrap();
+        assert!(ops::refresh_saved(&e.store, &e.claude, &mut entry).is_err());
+        let end = e.claude.refresh_expires_at(&entry.creds).unwrap();
+        let at = |now| sign_in_warning(&e.store, &e.claude, &entry, now);
+        assert!(at(end - 168 * HOUR - 1).is_none());
+        assert_eq!(
+            at(end - 168 * HOUR).unwrap(),
+            "sign-in ends in 7d. Run `remuda login work`"
+        );
+        assert!(at(end).unwrap().starts_with("needs sign-in"));
     }
 
     /// The verifier each code exchange sent, for checking against the
@@ -1869,23 +1937,6 @@ mod tests {
             err.to_string().contains("already stored as claude/work"),
             "{err}"
         );
-
-        let err = login(
-            &e.store,
-            &e.claude,
-            "work",
-            false,
-            Prompt {
-                open: &|_, _| unreachable!(),
-                opens_in: None,
-                lines: &std::sync::mpsc::channel().1,
-                paste: true,
-                expect: None,
-            },
-            &mut Vec::new(),
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("--force"), "{err}");
     }
 
     #[test]
@@ -1925,6 +1976,74 @@ mod tests {
         };
         assert_eq!(again("u-work").as_deref(), Some("day job"));
         assert_eq!(again("u-other"), None);
+    }
+
+    #[test]
+    fn signing_in_updates_only_the_matching_active_account() {
+        for (account_id, force, active, success) in [
+            ("u-work", false, "work", true),
+            ("u-work", true, "work", true),
+            ("u-other", true, "work", false),
+            ("u-other", false, "home", false),
+            ("u-work", false, "home", true),
+        ] {
+            let (server, _) = login_server(account_id);
+            let e = env(&server.url());
+            e.stored("work", "u-work", -HOUR);
+            e.stored("home", "u-home", HOUR);
+            let old = e.store.get("claude", active).unwrap().unwrap();
+            e.sign_in(old.creds, account(&format!("u-{active}")));
+            let (lines, open) = pasting();
+            let result = login(
+                &e.store,
+                &e.claude,
+                "work",
+                force,
+                Prompt {
+                    open: &open,
+                    opens_in: Some("test".into()),
+                    lines: &lines,
+                    paste: true,
+                    expect: None,
+                },
+                &mut Vec::new(),
+            );
+            assert_eq!(result.is_ok(), success, "{result:?}");
+            let expected = if success { "r-login" } else { "r-work" };
+            assert_eq!(e.stored_refresh_token("work").as_deref(), Some(expected));
+            assert_eq!(
+                e.live_refresh_token().as_deref(),
+                Some(if active == "work" { expected } else { "r-home" })
+            );
+            let file = |name| {
+                crate::fsx::read_json(&e.tmp.path().join(name))
+                    .unwrap()
+                    .unwrap()
+            };
+            assert_eq!(file(".credentials.json")["mcpOAuth"]["srv"]["t"], 1);
+            assert_eq!(file(".claude.json")["numStartups"], 7);
+        }
+    }
+
+    #[test]
+    fn a_changed_target_stops_sign_in_even_with_force() {
+        let e = env(&OFFLINE);
+        let target = || LoginTarget::read(&e.store, &e.claude, "work", true).unwrap();
+        let create = target();
+        e.stored("work", "u-work", HOUR);
+        let replace = target();
+        e.stored("work", "u-other", HOUR);
+        for pending in [create, replace] {
+            let done = crate::provider::Login {
+                creds: oauth("new", "new", HOUR),
+                identity: identity("u-work"),
+            };
+            let error = pending
+                .save(&e.store, &e.claude, done, || Ok(()))
+                .unwrap_err();
+            assert!(error.to_string().contains("changed while signing in"));
+            assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-work"));
+        }
     }
 
     #[test]

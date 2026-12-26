@@ -13,7 +13,6 @@ use serde_json::Value;
 
 use crate::commands::Live;
 use crate::ops::LiveState;
-use crate::provider::Provider;
 use crate::store::Store;
 use crate::units::{Action, Manager, Unit};
 use crate::{child, gauge, pins, runs};
@@ -535,14 +534,6 @@ fn gauge_errors(usage: &Value) -> Vec<String> {
     errors
 }
 
-fn sign_in_again(p: &dyn Provider, name: &str) -> String {
-    if p.id() == crate::commands::DEFAULT_PROVIDER {
-        format!("`remuda login {name} --force`")
-    } else {
-        format!("`remuda login -p {} {name} --force`", p.id())
-    }
-}
-
 fn logins(c: &Checkup) -> Vital {
     let title = "Stored logins";
     let mut count = 0;
@@ -561,17 +552,24 @@ fn logins(c: &Checkup) -> Vital {
         for e in entries {
             count += 1;
             let spec = format!("{}/{}", p.id(), e.name);
-            if p.refresh_expires_at(&e.creds).is_some_and(|t| t <= c.now) {
-                level = Level::Bad;
-                items.push(format!(
-                    "{spec}: its refresh token has expired; sign it in again: {}",
-                    sign_in_again(p, &e.name)
-                ));
+            if let Some(warning) = crate::commands::sign_in_warning(c.store, p, &e, c.now) {
+                let severity = if crate::ops::needs_sign_in(c.store, p, &e, c.now) {
+                    Level::Bad
+                } else {
+                    Level::Warn
+                };
+                level = level.max(severity);
+                let verification = if e.verified {
+                    ""
+                } else {
+                    "unverified, so it is not refreshed. "
+                };
+                items.push(format!("{spec}: {verification}{warning}"));
             } else if !e.verified {
                 level = level.max(Level::Warn);
                 items.push(format!(
-                    "{spec}: unverified, so it is not refreshed; sign it in again: {}",
-                    sign_in_again(p, &e.name)
+                    "{spec}: unverified, so it is not refreshed; sign it in again: `{}`",
+                    crate::commands::sign_in_command(p, &e.name)
                 ));
             }
         }
@@ -1150,23 +1148,21 @@ mod tests {
         let mut gone = e.store.get("claude", "gone").unwrap().unwrap();
         gone.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now_ms() - HOUR);
         e.store.save(&gone).unwrap();
-        write_json(
-            &e.store.root().join("claude/work.json"),
-            &oauth("a-torn", "r-torn", HOUR),
-        )
-        .unwrap();
+        let mut torn = oauth("a-torn", "r-torn", HOUR);
+        torn[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now_ms() + 2 * 24 * HOUR);
+        write_json(&e.store.root().join("claude/work.json"), &torn).unwrap();
         let s = setup(&e);
         let vitals = check(&e, &s, LiveState::SignedOut, Some(OURS));
         let logins = find(&vitals, "logins");
         assert_eq!(logins.level, Level::Bad);
         assert_eq!(logins.detail, "2 stored, 2 need attention");
         assert_eq!(
-            logins.items,
-            [
-                "claude/gone: its refresh token has expired; sign it in again: `remuda login gone --force`",
-                "claude/work: unverified, so it is not refreshed; sign it in again: `remuda login work --force`",
-            ]
+            logins.items[0],
+            "claude/gone: needs sign-in. Run `remuda login gone`"
         );
+        assert!(logins.items[1].contains("unverified, so it is not refreshed"));
+        assert!(logins.items[1].contains("sign-in ends"));
+        assert!(logins.items[1].contains("remuda login work"));
     }
 
     #[test]

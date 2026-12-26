@@ -1,6 +1,7 @@
-import { createEffect, Match, Show, Switch } from 'solid-js';
+import { createEffect, For, Match, Show, Switch } from 'solid-js';
 import { signInAsked } from './api';
-import { store } from './state';
+import { now, store } from './state';
+import { warning } from './signin';
 import { go, href, route } from './route';
 import { wantsAdd } from './hash';
 import type { Provider } from './types';
@@ -138,6 +139,22 @@ export function App() {
             fallback={<div class="note">{store.error}. Open the link remuda printed when it started.</div>}
           >
             <Show when={store.s}>
+              <For each={store.s!.credentials}>
+                {(c) => (
+                  <Show when={warning(c, now())}>
+                    {(message) => (
+                      <div class="note inline" role="status">
+                        <b class="spec">{c.id}</b> {message()}
+                        <Show when={!c.running} fallback={<span>End its remuda run session to sign in.</span>}>
+                          <button class="btn go" onClick={() => openSheet({ provider: c.provider, again: c.name })}>
+                            Sign in
+                          </button>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
+                )}
+              </For>
               <Switch>
                 <Match when={cli()}>{(c) => <CliPage p={c().p} tab={c().tab} />}</Match>
                 <Match when={usage()}>{(r) => <Usage tab={r().tab} />}</Match>

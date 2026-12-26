@@ -8,6 +8,21 @@
 
 - With TokenGauge 0.70.0 or later, every stored Antigravity login shows its own
   usage, and auto mode can switch between them.
+- The page, `remuda ls`, `doctor` and CLI launches warn about sign-ins that
+  end within a week or need renewal after a provider refusal.
+- An unrestricted proxy request renews an expired active login immediately.
+  When it needs a new sign-in, the error names the command to run on the server.
+
+### Changed
+
+- The page's Refresh tokens button moved to Status.
+
+### Fixed
+
+- Sign in on the page or run `remuda login work` to renew the same account
+  in both the store and the active CLI. No sign-out or `--force` is needed.
+- If Codex cannot install a renewed login, a failed sign-in retry now
+  preserves the last credentials saved in the store.
 
 ## [0.54.0] - 2026-12-25
 

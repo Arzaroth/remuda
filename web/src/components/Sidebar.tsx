@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
-import { act, leave, store } from '../state';
+import { leave, store } from '../state';
 import { href, route, type Route } from '../route';
 import type { Provider } from '../types';
 import { autoOn, inUse, liveOf, tightest } from '../windows';
@@ -189,13 +189,6 @@ export function Sidebar(props: { onAdd: () => void }) {
             }}
           >
             Add a login
-          </button>
-          <button
-            class="btn wide"
-            title="Refresh the logins not in use whose tokens expire within the hour"
-            onClick={() => act('/api/refresh', {})}
-          >
-            Refresh tokens
           </button>
           <Show when={s().remote.session}>
             <button class="btn wide sign-out" onClick={leave}>

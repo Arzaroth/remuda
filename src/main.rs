@@ -108,11 +108,12 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Sign a new account in through the browser and store it, without touching the CLI.
+    /// Sign in or renew a stored login, updating the CLI if it uses that account.
     Login {
         name: String,
         #[arg(short, long, default_value = commands::DEFAULT_PROVIDER, value_parser = PROVIDERS)]
         provider: String,
+        /// Allow a different account to replace an inactive login.
         #[arg(long)]
         force: bool,
         /// Only print the link; never offer to open it here.
@@ -1000,6 +1001,7 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
         cmd.args(args);
     }
     let Some(name) = name else {
+        commands::warn_before_run(store, p, None);
         drop(lock);
         return exec(&spec, cmd);
     };
@@ -1008,11 +1010,16 @@ fn run(store: &Store, providers: &[&dyn Provider], target: &str, args: &[OsStrin
         None => store.lock()?,
     };
     let (mut lease, spec, home) = if managed {
-        session::start_managed(store, p, &name)?
-    } else if ops::sync_live(store, p)?.active_name() == Some(&name) {
-        drop(lock);
-        return exec(&spec, cmd);
+        let session = session::start_managed(store, p, &name)?;
+        commands::warn_before_run(store, p, Some(&name));
+        session
     } else {
+        let live = ops::sync_live(store, p)?;
+        commands::warn_before_run(store, p, Some(&name));
+        if live.active_name() == Some(&name) {
+            drop(lock);
+            return exec(&spec, cmd);
+        }
         session::start(store, p, &name)?
     };
     let entry = store.get(p.id(), &name).ok().flatten();

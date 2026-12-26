@@ -1626,6 +1626,29 @@ fn fake_claude(home: &Home) -> String {
 }
 
 #[test]
+fn named_run_warns_about_the_synchronized_login() {
+    let home = Home::new();
+    home.sign_in("old", "r-old", "u-work");
+    let mut stale = read(&home.creds());
+    stale["claudeAiOauth"]["refreshTokenExpiresAt"] = json!(now_ms() - 1);
+    write(&home.creds(), &stale);
+    home.ok(&["import", "work"]);
+    let path = fake_claude(&home);
+    let run = || {
+        let out = home
+            .command(&["run", "claude/work"])
+            .env("PATH", &path)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert!(run().contains("needs sign-in"));
+    home.sign_in("new", "r-new", "u-work");
+    assert!(!run().contains("needs sign-in"));
+}
+
+#[test]
 fn run_starts_the_cli_on_a_login_of_its_own_and_keeps_what_it_rotated() {
     let home = Home::new();
     home.sign_in("a-work", "r-work", "u-work");
@@ -3321,7 +3344,13 @@ mod codex_recovery {
             .with_body(shorter_rotation())
             .expect(1)
             .create();
-        for bad in ["", &"x".repeat(64)] {
+        for bad in [
+            "",
+            &"x".repeat(64),
+            &"a".repeat(129),
+            &format!("{}\n{}", "a".repeat(64), "z".repeat(64)),
+            &format!("{}\n{}\n{}", "a".repeat(64), "b".repeat(64), "c".repeat(64)),
+        ] {
             fsx::write_private(&marker, bad).unwrap();
             let out = command(&home).output().unwrap();
             assert!(!out.status.success());

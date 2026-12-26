@@ -2,7 +2,7 @@
 
 **Kind** Rule
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer committed it on branch feature/v0.1.0 (79de216). The commits do not say who first proposed it.
 

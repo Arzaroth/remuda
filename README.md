@@ -126,7 +126,7 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | Command | Does |
 | --- | --- |
 | `remuda import <name> [-p <cli>]` | Store the login the CLI is signed into right now |
-| `remuda login <name> [-p <cli>] [--no-browser] [--browser <id>] [--window private\|profile\|normal] [--paste\|--no-paste]` | Sign another account in through the browser and store it, without touching the CLI. Prints the link first; Enter opens it where `[login]` in config.toml says, unless `--no-browser` is given or there is no display (`DISPLAY` or `WAYLAND_DISPLAY`), when you open it yourself. Claude and Codex call back to this machine; `--paste` lets a browser elsewhere finish, with a code to paste (Claude) or a device code (Codex), the default over SSH or, on Linux, with no display, and `--no-paste` asks for the callback anyway |
+| `remuda login <name> [-p <cli>] [--no-browser] [--browser <id>] [--window private\|profile\|normal] [--paste\|--no-paste]` | Sign in through the browser. Reusing the name renews the same account and updates the CLI if active. Only an inactive login can be replaced with a different account using `--force`. Prints the link first; Enter opens it where `[login]` in config.toml says, unless `--no-browser` is given or there is no display (`DISPLAY` or `WAYLAND_DISPLAY`), when you open it yourself. Claude and Codex call back to this machine; `--paste` lets a browser elsewhere finish, with a code to paste (Claude) or a device code (Codex), the default over SSH or, on Linux, with no display, and `--no-paste` asks for the callback anyway |
 | `remuda use <name>` | Make a stored credential the one its CLI uses |
 | `remuda export [file] [--move <name>] [--without-s3-keys]` | Send this machine's logins and settings to another one, through wyrmyon or magic-wormhole, or sealed into a file under a passphrase |
 | `remuda restore [file] [--force] [--no-sign-in] [--paste\|--no-paste]` | Set this machine up from what `export` sent, then sign in again the logins that cannot be copied |
@@ -558,8 +558,10 @@ other models are answered by Opus.
 With an unrestricted key, the model name picks the CLI whose login answers (`claude-*` Claude Code,
 `gpt-*` Codex, `grok-*`, `kimi-*`, `glm-*`, or `provider/model`, which opencode
 Go needs), and the request spends that CLI's active login: `remuda use`
-switches the proxy too. The proxy never refreshes that login, so once its
-access token expires, run the CLI once or switch. Any format reaches any CLI:
+switches the proxy too. When its access token expires, the next request
+renews it immediately unless active refresh is off or a session holds it.
+If the login needs a new sign-in, the error names the command to run on
+the server. Any format reaches any CLI:
 remuda translates where the CLI's endpoint speaks another, so Claude Code runs
 on a Codex login with `--model gpt-5` and an OpenAI SDK on a Claude login. It
 listens on `127.0.0.1` unless "Reachable from other machines" is switched on,
@@ -656,7 +658,12 @@ before expiry, once Codex sessions have closed. Older TokenGauge versions
 keep the usual expiry behavior. A second early attempt requires fresh quota
 confirming recovery or a new sign-in. If the grant fails and the login stays
 unusable, sign in again. In `config.toml`, `[refresh] active_after` sets the
-grace in minutes and `active = false` turns off both forms of active renewal.
+timer grace in minutes and `active = false` turns off all active renewal.
+
+Check `remuda ls` or `remuda doctor` for refused or expired sign-ins. The
+page and `remuda run` also warn a week ahead when the provider supplies an
+end date. Run `remuda login work` for Claude or `remuda login -p codex work`
+for Codex. Close any Codex or associated `remuda run` sessions first.
 
 ## The store
 

@@ -139,7 +139,10 @@ pub fn sync_live(store: &Store, p: &dyn Provider) -> Result<LiveState> {
     Ok(sync_live_read(store, p)?.0)
 }
 
-fn sync_live_read(store: &Store, p: &dyn Provider) -> Result<(LiveState, Option<Value>)> {
+pub(crate) fn sync_live_read(
+    store: &Store,
+    p: &dyn Provider,
+) -> Result<(LiveState, Option<Value>)> {
     crate::session::recover(store, &[p]);
     let live = p.live()?;
     let state = sync_live_files(store, p, live.clone())?;
@@ -162,19 +165,22 @@ fn install_marker(store: &Store, entry: &Entry) -> Result<(std::path::PathBuf, O
         result => result?,
     };
     let m = file.metadata()?;
-    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o7177 != 0 || m.len() != 64 {
+    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o7177 != 0 || !matches!(m.len(), 64 | 129) {
         bail!("invalid Codex installation marker");
     }
-    let mut digest = String::new();
-    file.take(65).read_to_string(&mut digest)?;
-    if digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    let mut marker = String::new();
+    file.take(130).read_to_string(&mut marker)?;
+    if marker.len() as u64 != m.len()
+        || !marker.split('\n').all(|digest| {
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
     {
         bail!("invalid Codex installation marker");
     }
-    Ok((path, Some(digest)))
+    Ok((path, Some(marker)))
 }
 
 fn rotation_digest(outgoing: &Value, replacement: &Value) -> Result<String> {
@@ -184,11 +190,27 @@ fn rotation_digest(outgoing: &Value, replacement: &Value) -> Result<String> {
     ))?))
 }
 
-fn mark_rotation(store: &Store, entry: &Entry, outgoing: &Value) -> Result<()> {
-    let (marker, _) = install_marker(store, entry)?;
-    crate::fsx::write_private(&marker, &rotation_digest(outgoing, &entry.creds)?)?;
+pub(crate) fn mark_rotation(
+    store: &Store,
+    entry: &Entry,
+    outgoing: &Value,
+) -> Result<std::path::PathBuf> {
+    let (marker, previous) = install_marker(store, entry)?;
+    let mut digest = rotation_digest(outgoing, &entry.creds)?;
+    if let Some(previous) = previous
+        && let Some(stored) = store.get(&entry.provider, &entry.name)?
+        && stored.meta.account_id == entry.meta.account_id
+        && stored.creds != entry.creds
+    {
+        let pending = rotation_digest(outgoing, &stored.creds)?;
+        if previous.lines().any(|d| d == pending) {
+            digest.push('\n');
+            digest.push_str(&pending);
+        }
+    }
+    crate::fsx::write_private(&marker, &digest)?;
     std::fs::File::open(store.root())?.sync_all()?;
-    Ok(())
+    Ok(marker)
 }
 
 enum PendingRotation {
@@ -203,9 +225,11 @@ fn pending_rotation(store: &Store, entry: &Entry, live: &Value) -> Result<Option
     let (path, Some(marker)) = install_marker(store, entry)? else {
         return Ok(None);
     };
-    if marker == rotation_digest(live, &entry.creds)? {
+    let install = rotation_digest(live, &entry.creds)?;
+    let save = rotation_digest(&entry.creds, live)?;
+    if marker.lines().any(|d| d == install) {
         Ok(Some(PendingRotation::Install))
-    } else if marker == rotation_digest(&entry.creds, live)? {
+    } else if marker.lines().any(|d| d == save) {
         Ok(Some(PendingRotation::Save(path)))
     } else {
         Ok(None)
@@ -360,8 +384,40 @@ fn answers_for(answered: &str, stored: &str) -> bool {
             .is_some_and(|rest| rest.starts_with("__"))
 }
 
+fn rejection(store: &Store, entry: &Entry) -> std::path::PathBuf {
+    let seat = crate::store::digest(&entry.meta.account_id);
+    store
+        .root()
+        .join(format!(".rejected-{}-{seat}.json", entry.provider))
+}
+
+fn generation(p: &dyn Provider, entry: &Entry) -> Option<String> {
+    let token = p.refresh_token(&entry.creds)?;
+    Some(format!(
+        "{}-{}",
+        entry.meta.captured_at,
+        crate::store::digest(token)
+    ))
+}
+
+pub fn needs_sign_in(store: &Store, p: &dyn Provider, entry: &Entry, now: i64) -> bool {
+    p.refresh_expires_at(&entry.creds)
+        .is_some_and(|at| at <= now)
+        || generation(p, entry).is_some_and(|current| {
+            crate::fsx::read_record::<String>(&rejection(store, entry)).as_ref() == Some(&current)
+        })
+}
+
 pub fn refresh_entry(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Result<()> {
-    if let Some(account) = p.refresh(&mut entry.creds)?
+    let marker = rejection(store, entry);
+    let answered = p.refresh(&mut entry.creds).inspect_err(|error| {
+        if error.is::<crate::oauth::Rejected>()
+            && let Some(current) = generation(p, entry)
+        {
+            crate::fsx::write_record(&marker, &current, "refresh refusal");
+        }
+    })?;
+    if let Some(account) = answered
         && !answers_for(&account, &entry.meta.account_id)
     {
         let kept = store.set_aside(p.id(), &account, &entry.creds)?;
@@ -393,6 +449,7 @@ pub fn refresh_entry(store: &Store, p: &dyn Provider, entry: &mut Entry) -> Resu
             entry.qualified()
         ),
     }
+    let _ = std::fs::remove_file(marker);
     Ok(())
 }
 

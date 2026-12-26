@@ -12,6 +12,7 @@ export type Credential = {
   running?: boolean;
   expiresAt: number | null;
   refreshTokenExpiresAt: number | null;
+  needsSignIn?: boolean;
   verified: boolean;
   region?: string | null;
 };
