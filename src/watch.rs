@@ -337,3 +337,76 @@ pub fn run(
     ensure!(!failed, "one or more watched machines did not answer");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn watch_only_accepts_https_or_numeric_loopback_and_never_redirects() {
+        for bad in [
+            "http://proxy.example",
+            "https://user@proxy.example",
+            "https://proxy.example/secret",
+            "https://proxy.example?q=1",
+            "https://proxy.example/#secret",
+        ] {
+            assert!(origin(bad).is_err());
+        }
+        assert_eq!(
+            origin("https://proxy.example/v1/").unwrap(),
+            "https://proxy.example"
+        );
+        assert_eq!(origin("http://[::1]:8317").unwrap(), "http://[::1]:8317");
+        let mut server = mockito::Server::new();
+        let followed = server.mock("GET", "/other").expect(0).create();
+        let redirect = server
+            .mock("GET", "/remuda/v1/logins")
+            .with_status(302)
+            .with_header("Location", "/other")
+            .create();
+        let error = fetch(&server.url(), "rmd-test").err().unwrap().to_string();
+        assert_eq!(error, "proxy returned HTTP 302");
+        redirect.assert();
+        followed.assert();
+    }
+
+    #[test]
+    fn watch_notifies_once_per_stage_and_once_per_outage() {
+        let now = fsx::now_ms();
+        let mut machine = Machine {
+            origin: "https://server.example".into(),
+            key: "rmd-secret".into(),
+            updated: now,
+            logins: vec![Login {
+                provider: "claude".into(),
+                name: "work".into(),
+                state: State::Expiring,
+                refresh_token_expires_at: Some(now + 4 * DAY),
+            }],
+            problem: None,
+            delivered: BTreeMap::new(),
+            offline: false,
+        };
+        let alerts = RefCell::new(Vec::new());
+        let send = |title: &str, body: &str| {
+            assert!(!body.contains("secret"));
+            alerts.borrow_mut().push(title.to_string());
+            true
+        };
+        machine.remind("box", now, send);
+        machine.remind("box", now, send);
+        machine.remind("box", now + DAY, send);
+        machine.problem = Some("unreachable".into());
+        machine.updated = now + DAY;
+        machine.remind("box", now + 2 * DAY - 1, send);
+        assert_eq!(alerts.borrow().len(), 2);
+        machine.remind("box", now + 2 * DAY, |_, _| false);
+        machine.remind("box", now + 2 * DAY, send);
+        machine.remind("box", now + 3 * DAY, send);
+        assert_eq!(alerts.borrow().len(), 3);
+        assert!(alerts.borrow()[2].contains("box has not reported"));
+        assert!(!machine.summary("box").to_string().contains("secret"));
+    }
+}

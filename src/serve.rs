@@ -2415,6 +2415,36 @@ mod tests {
     }
 
     #[test]
+    fn watched_logins_are_local_and_never_include_keys() {
+        let e = env(&OFFLINE);
+        let app = app(&e, &OFFLINE);
+        fsx::write_json(
+            &e.store.root().join(".watch.json"),
+            &json!({
+                "box":{"origin":"https://box.example","key":"rmd-private","updated":1,
+                "logins":[],"problem":null,"delivered":{},"offline":false}
+            }),
+        )
+        .unwrap();
+        let state = |remote| {
+            app.api(
+                "GET",
+                "/api/state",
+                "{}",
+                &Caller {
+                    remote,
+                    who: super::remote::Who::Token,
+                },
+            )
+            .unwrap()
+        };
+        let here = state(false);
+        assert_eq!(here["watched"][0]["name"], "box");
+        assert!(!here.to_string().contains("rmd-private"));
+        assert!(state(true).get("watched").is_none());
+    }
+
+    #[test]
     fn the_state_reports_the_vitals_and_tokengauge_usage() {
         let e = env(&OFFLINE);
         let app = app(&e, &OFFLINE);
