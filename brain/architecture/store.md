@@ -198,7 +198,10 @@ reads it when the two programs use the same store. The [format and
 expiry rule](../decisions/DEC-20261226-017c90-planned-resets.md) keep plans
 independent of credential files, historical readings and redemption logs.
 A reported opening takes precedence over a start inferred from the
-deadline. A missing login or a reading with no matching window leaves a
+deadline. For a window that has already closed, the [snapshot reader](../../src/gauge.rs)
+keeps the opening separately as `elapsedOpenedAt` for reset confirmation.
+The window still has zero usage and no active deadline.
+A missing login or a reading with no matching window leaves a
 provider-wide plan visible for cancellation until confirmation or expiry.
 Both Quota and `remuda reset list` can confirm a plan from an unnamed
 window for the verified active login. After a switch, the snapshot and

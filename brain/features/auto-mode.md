@@ -87,7 +87,11 @@ each switch, each failed switch (once per error), and each change of decision
    time for the matching login and duration. If the provider gives no
    deadline, the normal window length still bounds the score. A named
    plan follows an unnamed reading only for the confirmed active login
-   when it has no named reading. If plans cannot be read, balanced auto
+   when it has no named reading. Both the CLI and the daemon check the
+   provider sample time, when available, as well as the snapshot time.
+   A sample from before the last switch cannot carry the new login's plan.
+   See the [score regression test](../../src/serve.rs).
+   If plans cannot be read, balanced auto
    mode holds and balanced routing reports the error. The [CLI preview](../../src/commands.rs)
    still shows ordinary priority decisions and keep-warm status alongside
    each hold. See the [mixed-provider test](../../tests/cli.rs).
