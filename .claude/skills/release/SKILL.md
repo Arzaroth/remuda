@@ -9,7 +9,8 @@ The release tag starts publication. Verify the integrated commit first.
 
 ## 1. Pre-flight
 
-- Use a clean Worktrunk release branch based on the latest `origin/master`.
+- Check both URLs using [GitHub origin](../../../AGENTS.md#github-origin).
+  Fetch `origin/master` and start a clean Worktrunk release branch from it.
 - Anything still on a feature branch is not in this release: finish it first
   (the **babysit-pr** skill) or leave it out on purpose.
 - For a new release, choose an unused version above the existing tags on

@@ -18,6 +18,23 @@ Never expose tokens in logs or arguments. Preserve provider isolation and
 TokenGauge's sidecar contract (ADR 0003). Run the web build before shipping.
 The core and proxy libraries must also work outside the CLI workspace defaults.
 
+## GitHub origin
+
+Before using `origin`, check `git remote get-url --all origin` and
+`git remote get-url --push --all origin`. Both must point only to
+`Arzaroth/remuda` on GitHub (HTTPS or SSH). For an existing Forgejo
+checkout with a single fetch and push destination, migrate both URLs.
+
+```bash
+git remote set-url origin https://github.com/Arzaroth/remuda.git
+git remote set-url --push origin https://github.com/Arzaroth/remuda.git
+git remote get-url --all origin
+git remote get-url --push --all origin
+```
+
+Check every URL again before fetching or pushing. If there are multiple
+destinations or an unexpected fork, stop and inspect the remote configuration.
+
 ## Completion
 
 - Preserve layered commits with bracketed branch subjects.

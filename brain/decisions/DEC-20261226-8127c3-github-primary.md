@@ -1,4 +1,4 @@
-# DEC-20261226-8127c3 Github primary
+# DEC-20261226-8127c3 GitHub primary
 
 **Kind** ADR
 
@@ -24,4 +24,4 @@
 
 **Alternatives** Keeping Forgejo writable requires coordinating merges on two hosts.
 
-**Consequences** Push topic branches and authorized release tags to GitHub origin. Keep Forgejo Actions off.
+**Consequences** Before using an existing checkout, follow [GitHub origin](../../AGENTS.md#github-origin) to migrate and verify both fetch and push URLs. An explicit push URL can still target Forgejo after the fetch URL changes. Push topic branches and authorized release tags to GitHub origin. Keep Forgejo Actions off.
