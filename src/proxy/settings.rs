@@ -105,6 +105,8 @@ pub struct Key {
     pub name: String,
     pub key: String,
     pub created: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relogin: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<Scope>,
 }
@@ -274,6 +276,7 @@ impl File {
                 pkce::random()?
             ),
             scope,
+            relogin: false,
             created: now_ms(),
         };
         let added = key.clone();

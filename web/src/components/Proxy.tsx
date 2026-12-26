@@ -197,6 +197,22 @@ export function Proxy() {
       <Show when={key()}>
         {(k) => (
           <>
+            <div class="proxy-lan">
+              <div>
+                <div class="lan-title">Remote sign-in with {k().name}</div>
+                <p class="muted">Allow this key to renew existing logins for the same account within its permissions.</p>
+              </div>
+              <button
+                class="switch"
+                role="switch"
+                aria-label={`Remote sign-in with ${k().name}`}
+                aria-checked={!!k().relogin}
+                onClick={() => send('/api/proxy/keys/relogin', { id: k().id, allow: !k().relogin })}
+              >
+                <i />
+                {k().relogin ? 'On' : 'Off'}
+              </button>
+            </div>
             <div class="field-label">
               <span>Shell · {keyLabel(k())}</span>
               <span class="hint">paste before running the client</span>

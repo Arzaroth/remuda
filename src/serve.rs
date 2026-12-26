@@ -1145,6 +1145,22 @@ impl App {
                 let key = self.proxy_file().add_key(spec()?, scope)?;
                 Ok(json!({"message": format!("added the key {}", key.name), "id": key.id}))
             }
+            ("POST", "/api/proxy/keys/relogin") => {
+                let id = text("id").context("id is required")?;
+                let allow = body["allow"].as_bool().context("allow must be a boolean")?;
+                self.proxy_file().edit(|settings| {
+                    let key = settings
+                        .keys
+                        .iter_mut()
+                        .find(|k| k.id == id)
+                        .context("key no longer exists")?;
+                    key.relogin = allow;
+                    Ok(())
+                })?;
+                Ok(
+                    json!({"message": if allow { "Remote sign-in allowed for this key" } else { "Remote sign-in disabled for this key" }}),
+                )
+            }
             ("POST", "/api/proxy/keys/remove") => {
                 self.proxy_file()
                     .remove_key(text("id").context("id is required")?)?;

@@ -136,6 +136,7 @@ mod tests {
                 name: "test".into(),
                 key: KEY.into(),
                 scope: None,
+                relogin: false,
                 created: 0,
             }],
         }
