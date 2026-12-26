@@ -3344,7 +3344,13 @@ mod codex_recovery {
             .with_body(shorter_rotation())
             .expect(1)
             .create();
-        for bad in ["", &"x".repeat(64)] {
+        for bad in [
+            "",
+            &"x".repeat(64),
+            &"a".repeat(129),
+            &format!("{}\n{}", "a".repeat(64), "z".repeat(64)),
+            &format!("{}\n{}\n{}", "a".repeat(64), "b".repeat(64), "c".repeat(64)),
+        ] {
             fsx::write_private(&marker, bad).unwrap();
             let out = command(&home).output().unwrap();
             assert!(!out.status.success());
