@@ -68,7 +68,7 @@ function Row(props: { v: Vital }) {
   );
 }
 
-type Target = { machine: string; provider: string; name: string };
+type Target = { machine: string; registration: string; provider: string; name: string };
 type Pending = Target & { id: string; url: string; binding: string; needsCode: boolean; userCode: string | null };
 
 function Machine(props: { machine: Watched; disabled: boolean; start: (target: Target) => void }) {
@@ -97,7 +97,7 @@ function Machine(props: { machine: Watched; disabled: boolean; start: (target: T
                 <button
                   class="linkish"
                   disabled={props.disabled}
-                  onClick={() => props.start({ machine: machine().name, provider: login.provider, name: login.name })}
+                  onClick={() => props.start({ machine: machine().name, registration: machine().registration, provider: login.provider, name: login.name })}
                 >
                   Sign in
                 </button>

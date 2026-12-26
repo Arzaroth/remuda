@@ -79,9 +79,21 @@ struct Begun {
     needs_code: bool,
 }
 
-pub fn begin(store: &Store, on: &str, provider: &str, name: &str) -> Result<Value> {
+pub fn begin(
+    store: &Store,
+    on: &str,
+    provider: &str,
+    name: &str,
+    registration: Option<&str>,
+) -> Result<Value> {
     store::validate_name(name)?;
     let remote = machine(store, on)?;
+    if let Some(expected) = registration {
+        ensure!(
+            remote.registration() == expected,
+            "the watched machine changed, reload Status"
+        );
+    }
     let reply = send(
         &remote,
         json!({"action":"begin","provider":provider,"name":name}),
@@ -139,7 +151,7 @@ pub fn cli(
     prompt: commands::Prompt,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let begun = begin(store, on, provider, name)?;
+    let begun = begin(store, on, provider, name, None)?;
     let url = begun["url"].as_str().context("missing sign-in URL")?;
     writeln!(
         out,
@@ -200,7 +212,7 @@ mod tests {
         let file = super::super::path(&e.store);
         let mut settings = json!({"box":{"origin":server.url(),"key":"rmd-test","delivered":{},"updated":1,"logins":[],"offline":false}});
         fsx::write_json(&file, &settings).unwrap();
-        let login = begin(&e.store, "box", "claude", "work").unwrap();
+        let login = begin(&e.store, "box", "claude", "work", None).unwrap();
         assert!(!login.to_string().contains("server-only"));
         assert!(!login.to_string().contains("rmd-test"));
         settings["box"]["key"] = json!("rmd-replaced");

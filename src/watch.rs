@@ -139,6 +139,15 @@ fn origin(input: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
+fn default_name(base: &str) -> Result<String> {
+    let url = Url::parse(base)?;
+    let host = url.host_str().context("missing proxy host")?;
+    if let Some(ip) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        return Ok(format!("ipv6-{}", ip.replace(':', "-")));
+    }
+    Ok(host.to_owned())
+}
+
 fn ask_key() -> Result<String> {
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
@@ -207,6 +216,10 @@ fn fetch(base: &str, key: &str) -> Result<Vec<Login>> {
 }
 
 impl Machine {
+    fn registration(&self) -> String {
+        inferfolio::credentials::digest(json!([self.origin, self.key]).to_string().as_bytes())
+    }
+
     fn check(&mut self, now: i64) {
         match fetch(&self.origin, &self.key) {
             Ok(logins) => {
@@ -259,7 +272,7 @@ impl Machine {
     }
 
     fn summary(&self, name: &str) -> Value {
-        json!({"name":name, "origin":self.origin, "updated":self.updated, "problem":self.problem, "logins":self.logins})
+        json!({"name":name, "registration":self.registration(), "origin":self.origin, "updated":self.updated, "problem":self.problem, "logins":self.logins})
     }
 }
 
@@ -286,10 +299,7 @@ pub fn run(
         };
         let name = match name {
             Some(n) => n.clone(),
-            None => Url::parse(&base)?
-                .host_str()
-                .context("missing proxy host")?
-                .to_owned(),
+            None => default_name(&base)?,
         };
         valid_name(&name)?;
         let logins = fetch(&base, &key)?;

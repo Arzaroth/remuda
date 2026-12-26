@@ -1003,6 +1003,7 @@ impl App {
                         machine,
                         text("provider").context("provider is required")?,
                         spec()?,
+                        Some(text("registration").context("reload Status before signing in")?),
                     );
                 }
                 crate::watch::login::finish(
@@ -4999,7 +5000,8 @@ mod tests {
             &page,
             "POST",
             "/api/watch/login",
-            json!({"machine":"box","provider":"claude","name":"team"}),
+            json!({"machine":"box","provider":"claude","name":"team",
+                "registration":crate::watch::summaries(&desktop.store).unwrap()[0]["registration"]}),
         );
         assert_eq!(status, 200, "{pending}");
         assert!(!pending.to_string().contains(&key.key));

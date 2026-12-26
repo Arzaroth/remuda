@@ -183,6 +183,7 @@ export type LogEvent = {
 };
 
 export type Watched = {
+  registration: string;
   name: string;
   origin: string;
   updated: number;
