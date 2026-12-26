@@ -4150,8 +4150,35 @@ mod tests {
         assert_eq!(status, 400);
         assert!(r["error"].as_str().unwrap().contains("no longer open"));
 
-        let (status, _) = call(&app, "POST", "/api/login", json!({"name": "new"}));
+        let (status, _) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"name": "gone", "again": true}),
+        );
+        assert_eq!(status, 400);
+        e.stored("new", "u-new", -HOUR);
+        e.sign_in(
+            e.store.get("claude", "new").unwrap().unwrap().creds,
+            account("u-new"),
+        );
+        let (status, again) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"name": "new", "again": true, "paste": true}),
+        );
         assert_eq!(status, 200);
+        let url = reqwest::Url::parse(again["url"].as_str().unwrap()).unwrap();
+        let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1;
+        let (status, answer) = call(
+            &app,
+            "POST",
+            "/api/login/finish",
+            json!({"id": again["id"], "code": format!("c#{state}")}),
+        );
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-login"));
     }
 
     #[test]

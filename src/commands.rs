@@ -1891,6 +1891,74 @@ mod tests {
     }
 
     #[test]
+    fn signing_in_updates_only_the_matching_active_account() {
+        for (account_id, force, active, success) in [
+            ("u-work", false, "work", true),
+            ("u-work", true, "work", true),
+            ("u-other", true, "work", false),
+            ("u-other", false, "home", false),
+            ("u-work", false, "home", true),
+        ] {
+            let (server, _) = login_server(account_id);
+            let e = env(&server.url());
+            e.stored("work", "u-work", -HOUR);
+            e.stored("home", "u-home", HOUR);
+            let old = e.store.get("claude", active).unwrap().unwrap();
+            e.sign_in(old.creds, account(&format!("u-{active}")));
+            let (lines, open) = pasting();
+            let result = login(
+                &e.store,
+                &e.claude,
+                "work",
+                force,
+                Prompt {
+                    open: &open,
+                    opens_in: Some("test".into()),
+                    lines: &lines,
+                    paste: true,
+                    expect: None,
+                },
+                &mut Vec::new(),
+            );
+            assert_eq!(result.is_ok(), success, "{result:?}");
+            let expected = if success { "r-login" } else { "r-work" };
+            assert_eq!(e.stored_refresh_token("work").as_deref(), Some(expected));
+            assert_eq!(
+                e.live_refresh_token().as_deref(),
+                Some(if active == "work" { expected } else { "r-home" })
+            );
+            let file = |name| {
+                crate::fsx::read_json(&e.tmp.path().join(name))
+                    .unwrap()
+                    .unwrap()
+            };
+            assert_eq!(file(".credentials.json")["mcpOAuth"]["srv"]["t"], 1);
+            assert_eq!(file(".claude.json")["numStartups"], 7);
+        }
+    }
+
+    #[test]
+    fn a_changed_target_stops_sign_in_even_with_force() {
+        let e = env(&OFFLINE);
+        let target = || LoginTarget::read(&e.store, &e.claude, "work", true).unwrap();
+        let create = target();
+        e.stored("work", "u-work", HOUR);
+        let replace = target();
+        e.stored("work", "u-other", HOUR);
+        for pending in [create, replace] {
+            let done = crate::provider::Login {
+                creds: oauth("new", "new", HOUR),
+                identity: identity("u-work"),
+            };
+            let error = pending
+                .save(&e.store, &e.claude, done, || Ok(()))
+                .unwrap_err();
+            assert!(error.to_string().contains("changed while signing in"));
+            assert_eq!(e.stored_refresh_token("work").as_deref(), Some("r-work"));
+        }
+    }
+
+    #[test]
     fn remove_keeps_the_active_credential() {
         let e = env(&OFFLINE);
         e.stored("work", "u-work", HOUR);
