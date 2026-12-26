@@ -1,4 +1,4 @@
-use crate::http::Connection;
+use crate::http::{Connection, remaining};
 use anyhow::Result;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -34,38 +34,39 @@ impl Files {
     pub(crate) fn accept(&self, stream: TcpStream, deadline: Instant) -> Result<impl Connection> {
         let (config, _) = self.load()?;
         let mut connection = ServerConnection::new(Arc::new(config))?;
-        let mut handshake = Handshake { stream, deadline };
+        let mut transport = Transport {
+            stream,
+            deadline,
+            handshaking: true,
+        };
         while connection.is_handshaking() {
-            connection.complete_io(&mut handshake)?;
+            connection.complete_io(&mut transport)?;
         }
-        Ok(StreamOwned::new(connection, handshake.stream))
+        transport.handshaking = false;
+        Ok(StreamOwned::new(connection, transport))
     }
 }
 
-struct Handshake {
+struct Transport {
     stream: TcpStream,
     deadline: Instant,
+    handshaking: bool,
 }
 
-impl Handshake {
-    fn remaining(&self) -> io::Result<std::time::Duration> {
-        self.deadline
-            .checked_duration_since(Instant::now())
-            .filter(|left| !left.is_zero())
-            .ok_or_else(|| io::ErrorKind::TimedOut.into())
-    }
-}
-
-impl Read for Handshake {
+impl Read for Transport {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.stream.set_read_timeout(Some(self.remaining()?))?;
+        self.stream
+            .set_read_timeout(Some(remaining(self.deadline)?))?;
         self.stream.read(buf)
     }
 }
 
-impl Write for Handshake {
+impl Write for Transport {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.stream.set_write_timeout(Some(self.remaining()?))?;
+        if self.handshaking {
+            self.stream
+                .set_write_timeout(Some(remaining(self.deadline)?))?;
+        }
         self.stream.write(buf)
     }
 
@@ -74,9 +75,15 @@ impl Write for Handshake {
     }
 }
 
-impl Connection for StreamOwned<ServerConnection, TcpStream> {
+impl Connection for StreamOwned<ServerConnection, Transport> {
     fn socket(&self) -> &TcpStream {
-        &self.sock
+        &self.sock.stream
+    }
+
+    fn set_read_deadline(&mut self, deadline: Instant) -> io::Result<()> {
+        remaining(deadline)?;
+        self.sock.deadline = deadline;
+        Ok(())
     }
 
     fn encrypted(&self) -> bool {

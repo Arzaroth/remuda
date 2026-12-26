@@ -59,12 +59,22 @@ impl Drop for Slot {
 
 pub trait Connection: Read + Write {
     fn socket(&self) -> &TcpStream;
+    fn set_read_deadline(&mut self, deadline: Instant) -> std::io::Result<()> {
+        self.socket().set_read_timeout(Some(remaining(deadline)?))
+    }
     fn encrypted(&self) -> bool {
         false
     }
     fn finish(&mut self) {
         let _ = self.flush();
     }
+}
+
+pub(crate) fn remaining(deadline: Instant) -> std::io::Result<Duration> {
+    deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or_else(|| std::io::ErrorKind::TimedOut.into())
 }
 
 impl Connection for TcpStream {
@@ -93,13 +103,8 @@ pub fn close_with(mut stream: impl Connection, response: &Response, linger: Dura
         let _ = stream.socket().set_nonblocking(true);
     }
     while drained < MAX_DRAIN {
-        if !linger.is_zero() {
-            let Some(left) = until.checked_duration_since(Instant::now()) else {
-                break;
-            };
-            if stream.socket().set_read_timeout(Some(left)).is_err() {
-                break;
-            }
+        if !linger.is_zero() && stream.set_read_deadline(until).is_err() {
+            break;
         }
         match stream.read(&mut sink) {
             Ok(0) | Err(_) => break,
@@ -135,8 +140,7 @@ pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head
         if buf.len() > MAX_HEAD {
             return None;
         }
-        let left = deadline.checked_duration_since(Instant::now())?;
-        stream.socket().set_read_timeout(Some(left)).ok()?;
+        stream.set_read_deadline(deadline).ok()?;
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => return None,
             Ok(n) => buf.extend_from_slice(&chunk[..n]),

@@ -1,4 +1,4 @@
-use std::io::{ErrorKind, Read};
+use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
@@ -293,14 +293,8 @@ struct Timed<'a, C> {
 
 impl<C: Connection> Read for Timed<'_, C> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let left = self
-            .until
-            .checked_duration_since(Instant::now())
-            .filter(|d| !d.is_zero())
-            .ok_or(ErrorKind::TimedOut)?;
         self.stream
-            .socket()
-            .set_read_timeout(Some(left.min(BODY_STALL)))?;
+            .set_read_deadline(self.until.min(Instant::now() + BODY_STALL))?;
         self.stream.read(buf)
     }
 }
