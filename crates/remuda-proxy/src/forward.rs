@@ -127,7 +127,7 @@ fn pick<'b, B: Backend>(
     };
     trace.provider = Some(p.id());
     trace.model = model.to_owned();
-    let creds = active(p);
+    let creds = active(backend, p);
     backend.spent(p.id(), creds.as_ref().err().map(|r| r.message.as_str()));
     let creds = creds?;
     trace.login = backend.whose(p, &creds);
@@ -143,13 +143,22 @@ fn pick<'b, B: Backend>(
     })
 }
 
-fn active<P: Provider + ?Sized>(p: &P) -> Result<P::Login, Refusal> {
-    let creds = p
-        .live()
-        .map_err(|e| refuse(503, format!("{} login unreadable: {e:#}", p.name())))?
-        .ok_or_else(|| refuse(503, p.signed_out_message()))?;
+fn active<B: Backend>(
+    backend: &B,
+    p: &B::Provider,
+) -> Result<<B::Provider as Provider>::Login, Refusal> {
+    let read = || {
+        p.live()
+            .map_err(|_| refuse(503, format!("{} login unreadable", p.name())))?
+            .ok_or_else(|| refuse(503, p.signed_out_message()))
+    };
+    let mut creds = read()?;
     if p.expires_at(&creds).is_some_and(|at| at <= now_ms()) {
-        return Err(refuse(401, p.expired_message()));
+        backend.renew_expired(p)?;
+        creds = read()?;
+        if p.expires_at(&creds).is_some_and(|at| at <= now_ms()) {
+            return Err(refuse(401, p.expired_message()));
+        }
     }
     Ok(creds)
 }

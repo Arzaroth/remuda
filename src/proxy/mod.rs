@@ -38,9 +38,7 @@ impl remuda_proxy::Provider for dyn Inference + '_ {
     }
     fn expired_message(&self) -> String {
         let name = Provider::name(self);
-        format!(
-            "the active {name} login's access token has expired, and remuda never refreshes the login a CLI is using; run {name} once, or switch with `remuda use`"
-        )
+        format!("the active {name} login has expired. Check `remuda doctor` on the proxy server")
     }
     fn formats(&self, model: &str) -> Vec<Format> {
         Inference::formats(self, model)

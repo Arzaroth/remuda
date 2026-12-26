@@ -1421,6 +1421,95 @@ impl proxy::Backend for App {
         self.providers.iter().map(|p| p.as_ref()).collect()
     }
 
+    fn renew_expired(&self, p: &Self::Provider) -> Result<(), remuda_proxy::Refusal> {
+        let refuse = |status, message| remuda_proxy::Refusal {
+            status,
+            message,
+            retry_after_secs: None,
+        };
+        let unavailable = || {
+            refuse(
+                503,
+                format!(
+                    "Cannot renew the {} login. Check remuda doctor on the proxy server",
+                    p.name()
+                ),
+            )
+        };
+        let _lock = self.store.lock().map_err(|_| unavailable())?;
+        let current = p
+            .live()
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?;
+        if p.expires_at(&current).is_none_or(|at| at > fsx::now_ms()) {
+            return Ok(());
+        }
+        let state = ops::sync_live(&self.store, p).map_err(|_| unavailable())?;
+        let ops::LiveState::Stored { name, synced: true } = state else {
+            return Err(refuse(
+                401,
+                format!(
+                    "The active {} login expired. Verify it with remuda doctor on the proxy server",
+                    p.name()
+                ),
+            ));
+        };
+        let entry = self
+            .store
+            .get(p.id(), &name)
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?;
+        let sign_in = || {
+            refuse(
+                401,
+                format!(
+                    "{} needs sign-in. Run `{}` on the proxy server",
+                    entry.qualified(),
+                    commands::sign_in_command(p, &name)
+                ),
+            )
+        };
+        if ops::needs_sign_in(&self.store, p, &entry, fsx::now_ms()) {
+            return Err(sign_in());
+        }
+        if !config::load(&self.places.config)
+            .map_err(|_| unavailable())?
+            .config
+            .refresh
+            .active
+        {
+            return Err(refuse(
+                401,
+                format!(
+                    "{} expired and active refresh is disabled. Start {} on the proxy server",
+                    entry.qualified(),
+                    p.name()
+                ),
+            ));
+        }
+        match ops::refresh_active(&self.store, p, &name, 0) {
+            Ok(true) => Ok(()),
+            Ok(false)
+                if p.live()
+                    .ok()
+                    .flatten()
+                    .is_some_and(|c| p.expires_at(&c).is_none_or(|t| t > fsx::now_ms())) =>
+            {
+                Ok(())
+            }
+            Ok(false) => Err(refuse(
+                503,
+                format!(
+                    "{} expired. Close any open {} or remuda run sessions on the proxy server and retry",
+                    entry.qualified(),
+                    p.name()
+                ),
+            )),
+            Err(_) if ops::needs_sign_in(&self.store, p, &entry, fsx::now_ms()) => Err(sign_in()),
+            Err(_) => Err(unavailable()),
+        }
+    }
+
     fn spent(&self, provider: &str, refused: Option<&str>) {
         let Ok(mut all) = self.refused.lock() else {
             return;
