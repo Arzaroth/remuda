@@ -4,9 +4,9 @@
 | --- | --- | --- |
 | Import, list and remove | [store-commands.md](store-commands.md) | `import`, `ls`, `rm` |
 | Switching | [switching.md](switching.md) | `use`, `signout` |
-| Sign-in | [sign-in.md](sign-in.md) | `login` |
+| Sign-in and same-account renewal | [sign-in.md](sign-in.md) | `login`, the page’s Sign in button |
 | Setting up another machine | [another-machine.md](another-machine.md) | `export`, `restore` |
-| Token refresh | [refresh.md](refresh.md) | `refresh`, the timer |
+| Token refresh and sign-in warnings | [refresh.md](refresh.md) | `refresh`, the timer, `ls`, `doctor` |
 | Names and labels | [names-and-labels.md](names-and-labels.md) | `label`, `rename`, `provider/name` |
 | Team seats | [team-seats.md](team-seats.md) | `ls` |
 | Project policies, shims and scoped keys | [routing.md](routing.md) | `route`, `run`, `shims`, `serve` |
