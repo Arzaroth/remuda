@@ -44,7 +44,9 @@ live, read again on every request, so a switch switches the proxy too. The
 proxy [renews an expired access token on demand](../decisions/DEC-20261226-aff1a5-proxy-expiry.md)
 without the [timer grace](refresh.md#the-active-login). It respects the
 session checks and the active refresh opt-out. A dead login answers 401
-with the sign-in command. A temporary failure or signed-out CLI answers 503.
+with the sign-in command even if the server could not save the refusal.
+Concurrent requests for that provider share one renewal attempt. A temporary
+failure or signed-out CLI answers 503.
 Scoped routing still skips expired credentials. See [proxy tests](../../src/serve.rs).
 
 Any client format reaches any provider. Each provider's endpoint speaks

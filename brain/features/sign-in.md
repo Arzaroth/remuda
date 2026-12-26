@@ -13,6 +13,10 @@ the CLI too if it still uses that login. It checks the account and capture
 time again after the browser returns. Close any Codex or associated
 `remuda run` sessions first. An unconfirmed live match blocks the write.
 `--force` permits replacing an inactive login with a different account.
+The page rejects a stale Add Account form if the name has since been taken.
+Library callers use `LoginTarget::read` before authentication to renew.
+Without that snapshot, [`save_login` and `save_login_if`](../../crates/remuda-core/src/capture.rs)
+require a new name unless forced.
 See [DEC-20261226-728f70](../decisions/DEC-20261226-728f70-active-sign-in.md).
 
 ## Where it opens

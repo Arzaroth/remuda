@@ -120,7 +120,9 @@ configured target. The proxy library never opens the credential store.
 For unrestricted keys, `route::route` turns the model into a provider and the model name to send.
 `forward` then takes the provider's live login (`Provider::live`). On expiry it calls
 `Backend::renew_expired`, which defaults to refusal. [Remuda](../../src/serve.rs)
-serializes renewals under the store lock, checks the current login and uses
+shares the result of an in-progress renewal among requests for that provider.
+A later request can retry after a transient failure. The server takes the
+store lock, checks the current login and uses
 the core active refresh path with zero grace. The engine rereads the login and
 rejects a still-expired credential. It then asks the provider for its side of the request through three
 `Provider` methods:

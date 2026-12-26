@@ -124,7 +124,8 @@ Add a login.
   its access token and its sign-in (refresh token) have left, its
   keep-warm line, and Refresh, Sign in, Label, Rename and Remove.
   Sign in opens the Add a login dialog set to that login, with no CLI
-  or name to pick and no overwrite to confirm, and closes it once stored; it
+  or name to pick. It closes once stored. OAuth renewals need no overwrite
+  confirmation. Replacing an API key requires confirmation. The button
   stands out when the sign-in has run out. Remove asks
   for a second click; Use, Refresh and Remove are disabled on the active one.
   Sign in also updates a confirmed active login for the same account. The active one

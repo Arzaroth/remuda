@@ -8,7 +8,10 @@
 
 A [same-account sign-in](../features/sign-in.md) writes the stored entry
 before updating a matching live login. If installation fails, a set-aside
-copy survives a subsequent sync of the old live login.
+copy survives a subsequent sync of the old live login. Codex also records
+the outgoing and replacement pair before saving, so an equal or earlier
+expiry cannot make sync overwrite the replacement with the old tokens.
+See the [failed installation test](../../crates/remuda-core/src/capture.rs).
 
 ## Layout
 
@@ -22,7 +25,7 @@ copy survives a subsequent sync of the old live login.
 <store>/.remote.json              remote access settings: described in web.md
 <store>/.remote-auth.json         password hash and session hashes, under .remote-auth.lock, never exported
 <store>/.codex-recovery-<seat digest>.json   last early attempt or confirmed recovery
-<store>/.codex-install-<seat digest>         pending save or install with no expiry increase
+<store>/.codex-install-<seat digest>         pending sign-in or early renewal installation
 <store>/claude/<name>.json        {"claudeAiOauth": {...}}, the login only
 <store>/claude/<name>.meta.json
 <store>/codex/<name>.json         auth.json, whole
