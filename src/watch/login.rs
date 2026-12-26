@@ -1,8 +1,7 @@
 use std::io::{Read, Write};
-use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use reqwest::{Url, blocking::Client, redirect::Policy};
+use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -22,15 +21,14 @@ fn binding(machine: &Machine, id: &str) -> String {
 }
 
 fn send(machine: &Machine, request: Value, wait: u64) -> Result<Value> {
-    let response = Client::builder()
-        .redirect(Policy::none())
-        .timeout(Duration::from_secs(wait))
-        .build()?
+    let response = machine
+        .key
+        .client(&machine.origin, wait)?
         .post(format!("{}/remuda/v1/login", machine.origin))
-        .bearer_auth(&machine.key)
+        .bearer_auth(machine.key.secret())
         .json(&request)
         .send()
-        .map_err(|_| anyhow::anyhow!("could not reach the proxy or verify its certificate"))?;
+        .map_err(|_| machine.key.connection_error())?;
     match response.status().as_u16() {
         200 => {}
         401 => bail!("the proxy key was refused"),

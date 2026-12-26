@@ -12,7 +12,7 @@
 
 **Why** A private server may have no public DNS or certificate authority. Sending the key to an unverified endpoint or accepting a changed certificate on first contact would defeat authentication.
 
-**Where** `Cargo.toml` `Cargo.lock` `src/main.rs#ProxyHttps` `src/proxy/settings.rs#self_signed`
+**Where** `Cargo.toml` `Cargo.lock` `src/main.rs#ProxyHttps` `src/proxy/settings.rs#self_signed` `src/watch.rs#Key` `src/watch/login.rs#send` `src/watch/pin.rs#verify_server_cert`
 
 **Tests** `src/serve.rs#proxy_https_reloads_files_without_downgrading_a_failed_handshake`
 

@@ -1,4 +1,5 @@
 pub mod login;
+mod pin;
 
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read, Write};
@@ -23,6 +24,9 @@ pub enum Cmd {
         url: Option<String>,
         #[arg(long)]
         name: Option<String>,
+        /// Trust only the self-signed certificate with this SHA-256 fingerprint.
+        #[arg(long)]
+        fingerprint: Option<String>,
     },
     /// Forget a machine and its key.
     Remove { name: String },
@@ -70,9 +74,52 @@ struct Report {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Key {
+    Standard(String),
+    Pinned { secret: String, fingerprint: String },
+}
+
+impl Key {
+    fn secret(&self) -> &str {
+        match self {
+            Self::Standard(key) | Self::Pinned { secret: key, .. } => key,
+        }
+    }
+
+    fn fingerprint(&self) -> Option<&str> {
+        match self {
+            Self::Standard(_) => None,
+            Self::Pinned { fingerprint, .. } => Some(fingerprint),
+        }
+    }
+
+    fn client(&self, base: &str, wait: u64) -> Result<Client> {
+        let mut builder = Client::builder()
+            .redirect(Policy::none())
+            .timeout(Duration::from_secs(wait));
+        if let Some(fingerprint) = self.fingerprint() {
+            ensure!(base.starts_with("https://"), "a fingerprint requires HTTPS");
+            builder = builder.tls_backend_preconfigured(pin::config(fingerprint)?);
+        }
+        Ok(builder.build()?)
+    }
+
+    fn connection_error(&self) -> anyhow::Error {
+        if self.fingerprint().is_some() {
+            anyhow::anyhow!(
+                "cannot reach the proxy or verify its pinned certificate. Check the URL, expiry and SHA-256 fingerprint on the server before pairing again"
+            )
+        } else {
+            anyhow::anyhow!("cannot reach the proxy or verify its certificate")
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 struct Machine {
     origin: String,
-    key: String,
+    key: Key,
     updated: i64,
     logins: Vec<Login>,
     problem: Option<String>,
@@ -180,20 +227,18 @@ fn configured() -> Result<(String, String)> {
     bail!("supply the proxy URL to remuda watch add")
 }
 
-fn fetch(base: &str, key: &str) -> Result<Vec<Login>> {
+fn fetch(base: &str, access: &Key) -> Result<Vec<Login>> {
+    let key = access.secret();
     ensure!(
         key.starts_with("rmd-") && key.len() <= 4096 && key.bytes().all(|c| c.is_ascii_graphic()),
         "expected a Remuda proxy key"
     );
-    let client = Client::builder()
-        .redirect(Policy::none())
-        .timeout(Duration::from_secs(8))
-        .build()?;
-    let response = client
+    let response = access
+        .client(base, 8)?
         .get(format!("{base}/remuda/v1/logins"))
         .bearer_auth(key)
         .send()
-        .map_err(|_| anyhow::anyhow!("cannot reach the proxy or verify its certificate"))?;
+        .map_err(|_| access.connection_error())?;
     match response.status().as_u16() {
         200 => {}
         401 | 403 => bail!("proxy refused this key"),
@@ -272,7 +317,11 @@ impl Machine {
     }
 
     fn summary(&self, name: &str) -> Value {
-        json!({"name":name, "registration":self.registration(), "origin":self.origin, "updated":self.updated, "problem":self.problem, "logins":self.logins})
+        json!({
+            "name": name, "registration": self.registration(), "origin": self.origin,
+            "fingerprint": self.key.fingerprint(), "updated": self.updated,
+            "problem": self.problem, "logins": self.logins,
+        })
     }
 }
 
@@ -281,6 +330,62 @@ pub fn summaries(store: &Store) -> Result<Value> {
         .iter()
         .map(|(name, m)| m.summary(name))
         .collect())
+}
+
+pub fn add(
+    store: &Store,
+    url: &str,
+    name: Option<&str>,
+    secret: String,
+    fingerprint: Option<&str>,
+) -> Result<String> {
+    let base = origin(url)?;
+    let name = match name {
+        Some(n) => n.to_string(),
+        None => default_name(&base)?,
+    };
+    valid_name(&name)?;
+    let key = match fingerprint {
+        Some(pin) => Key::Pinned {
+            secret,
+            fingerprint: pin.to_ascii_lowercase(),
+        },
+        None => Key::Standard(secret),
+    };
+    let logins = fetch(&base, &key)?;
+    let _lock = fsx::lock_file(&store.root().join(".watch.lock"))?;
+    let mut machines = load(store)?;
+    ensure!(
+        !machines.contains_key(&name),
+        "already watching {name}, choose another name or remove it first"
+    );
+    machines.insert(
+        name.clone(),
+        Machine {
+            origin: base,
+            key,
+            updated: fsx::now_ms(),
+            logins,
+            problem: None,
+            delivered: BTreeMap::new(),
+            offline: false,
+        },
+    );
+    save(store, &machines)?;
+    Ok(name)
+}
+
+pub fn remove(store: &Store, name: &str, registration: Option<&str>) -> Result<()> {
+    let _lock = fsx::lock_file(&store.root().join(".watch.lock"))?;
+    let mut machines = load(store)?;
+    let machine = machines.remove(name).context("unknown machine")?;
+    if let Some(expected) = registration {
+        ensure!(
+            machine.registration() == expected,
+            "the watched machine changed, reload Status"
+        );
+    }
+    save(store, &machines)
 }
 
 pub fn run(
@@ -292,48 +397,25 @@ pub fn run(
     if command.is_none() && !path(store).try_exists()? {
         return Ok(());
     }
-    let add = if let Some(Cmd::Add { url, name }) = command {
+    if let Some(Cmd::Add {
+        url,
+        name,
+        fingerprint,
+    }) = command
+    {
         let (base, key) = match url {
             Some(url) => (origin(url)?, ask_key()?),
             None => configured()?,
         };
-        let name = match name {
-            Some(n) => n.clone(),
-            None => default_name(&base)?,
-        };
-        valid_name(&name)?;
-        let logins = fetch(&base, &key)?;
-        Some((
-            name,
-            Machine {
-                origin: base,
-                key,
-                updated: fsx::now_ms(),
-                logins,
-                problem: None,
-                delivered: BTreeMap::new(),
-                offline: false,
-            },
-        ))
-    } else {
-        None
-    };
-    let _lock = fsx::lock_file(&store.root().join(".watch.lock"))?;
-    let mut machines = load(store)?;
-    if let Some((name, machine)) = add {
-        ensure!(
-            !machines.contains_key(&name),
-            "already watching {name}, choose another --name or remove it first"
-        );
-        machines.insert(name.clone(), machine);
-        save(store, &machines)?;
+        let name = add(store, &base, name.as_deref(), key, fingerprint.as_deref())?;
         writeln!(out, "Watching {name}")?;
         return Ok(());
     }
     if let Some(Cmd::Remove { name }) = command {
-        ensure!(machines.remove(name).is_some(), "unknown machine");
-        return save(store, &machines);
+        return remove(store, name, None);
     }
+    let _lock = fsx::lock_file(&store.root().join(".watch.lock"))?;
+    let mut machines = load(store)?;
     let mut failed = false;
     for (name, machine) in &mut machines {
         let now = fsx::now_ms();
@@ -403,7 +485,10 @@ mod tests {
             .with_status(302)
             .with_header("Location", "/other")
             .create();
-        let error = fetch(&server.url(), "rmd-test").err().unwrap().to_string();
+        let error = fetch(&server.url(), &Key::Standard("rmd-test".into()))
+            .err()
+            .unwrap()
+            .to_string();
         assert_eq!(error, "proxy returned HTTP 302");
         redirect.assert();
         followed.assert();
@@ -453,7 +538,7 @@ mod tests {
         let now = fsx::now_ms();
         let mut machine = Machine {
             origin: "https://server.example".into(),
-            key: "rmd-secret".into(),
+            key: Key::Standard("rmd-secret".into()),
             updated: now,
             logins: vec![Login {
                 provider: "claude".into(),
