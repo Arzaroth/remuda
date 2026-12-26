@@ -435,3 +435,30 @@ describe('pick', () => {
     expect(pick([], undefined)).toBeNull();
   });
 });
+
+describe('planned resets', () => {
+  it('projects consecutive refills without changing the historical window or current balance', () => {
+    const day = HOUR * 24;
+    const window = { ...win(40, new Date(NOW + 6 * day).toISOString()), plannedResets: [NOW - HOUR, NOW + day, NOW + 2 * day] };
+    const ls = logins(combined('Weekly', [['work', window, 1]]), NOW);
+    expect(ls[0].resetsAt).toBe(NOW + 6 * day);
+    expect(remaining(ls)).toBe(60);
+    expect(shares(ls, NOW, 3)[0]).toMatchObject({ resetsAt: NOW + day, planned: true });
+    const ahead = project(ls, NOW, steady(1, NOW, []), NOW + 7 * day);
+    expect(ahead.refills).toEqual([
+      { at: NOW + day, gain: 64, name: 'work' },
+      { at: NOW + 2 * day, gain: 24, name: 'work' },
+    ]);
+    expect(remaining(ls)).toBe(60);
+  });
+
+  it('preserves an earlier regular deadline and spends the earliest login first', () => {
+    const later = login('later', 50, 8 * HOUR);
+    const early = { ...login('first', 50, 10 * HOUR), plans: [NOW + HOUR, NOW + 4 * HOUR] };
+    const ahead = project([later, early], NOW, steady(10, NOW, []), NOW + 5 * HOUR);
+    expect(ahead.refills.map((r) => r.gain)).toEqual([60, 30]);
+    early.resetsAt = NOW + 30 * MIN;
+    expect(shares([early], NOW, 1)[0].resetsAt).toBe(early.resetsAt);
+    expect(project([early], NOW, steady(10, NOW, []), NOW + 2 * HOUR).refills.map((r) => r.gain)).toEqual([55, 5]);
+  });
+});

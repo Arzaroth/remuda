@@ -793,6 +793,30 @@ reserve = { work = "workday" }
     }
 
     #[test]
+    fn planned_deadline_changes_balance_but_cannot_free_a_full_login() {
+        let now = at("10:00").timestamp();
+        let auto = &config().auto["claude"];
+        let at = |h| Timestamp::from_millisecond(now.as_millisecond() + h * H).unwrap();
+        let mut w = Window {
+            title: "Weekly".into(),
+            minutes: Some(10080),
+            extra: false,
+            used: 40,
+            resets_at: Some(at(144)),
+            planned_at: Some(at(24)),
+        };
+        let rate = |w: &Window| score(auto, "work", std::slice::from_ref(w), now).unwrap();
+        let planned = rate(&w);
+        w.planned_at = Some(at(192));
+        assert_eq!(planned, rate(&w) * 6.);
+        w.planned_at = Some(at(-1));
+        w.used = 100;
+        assert_eq!(rate(&w), 0.);
+        let f = Figures::Known(vec![w]);
+        assert_eq!(current(&f, now), f);
+    }
+
+    #[test]
     fn a_schedule_holds_its_days_and_hours_and_runs_past_midnight() {
         let workday = &config().schedules["workday"];
         assert!(contains(workday, &at("09:00")));

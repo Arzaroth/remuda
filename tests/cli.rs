@@ -3563,3 +3563,60 @@ mod codex_recovery {
         grant.assert();
     }
 }
+
+#[test]
+fn planned_resets_are_scoped_sorted_and_cancellable() {
+    let home = Home::new();
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let plan = [
+        "reset",
+        "plan",
+        "claude",
+        "--at",
+        "2099-12-26 16:00 PST",
+        "--login",
+        "work",
+        "--window",
+        "weekly",
+    ];
+    home.ok(&plan);
+    assert!(home.fails(&plan).contains("already planned"));
+    home.ok(&["reset", "plan", "codex", "--at", "2099-12-25T18:00Z"]);
+    let list = home.ok(&["reset", "list"]);
+    let lines: Vec<_> = list.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].contains("codex  all logins  all windows"));
+    assert!(
+        lines[1].contains("claude  work  10080m  2099-12-27T00:00:00Z"),
+        "{list}"
+    );
+    for line in lines {
+        let id = line.split_whitespace().next().unwrap();
+        home.ok(&["reset", "cancel", id]);
+        assert!(home.fails(&["reset", "cancel", id]).contains("no such"));
+    }
+    assert!(home.ok(&["reset", "list"]).is_empty());
+    for at in ["2001-01-01T00:00Z", "2099-01-01 01:00", "nonsense"] {
+        home.fails(&["reset", "plan", "claude", "--at", at]);
+    }
+    for (flag, value) in [
+        ("--window", "0"),
+        ("--window", "oops"),
+        ("--login", "missing"),
+    ] {
+        home.fails(&[
+            "reset",
+            "plan",
+            "claude",
+            "--at",
+            "2099-01-01T00:00Z",
+            flag,
+            value,
+        ]);
+    }
+    let file = home.path(".local/share/remuda/credentials/.planned-resets.json");
+    std::fs::write(&file, "{").unwrap();
+    home.fails(&["reset", "plan", "codex", "--at", "2099-01-01T00:00Z"]);
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "{");
+}

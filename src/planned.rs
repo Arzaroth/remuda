@@ -222,3 +222,48 @@ pub fn run(
     writeln!(out, "{message}")?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auto::{Figures, figures};
+
+    #[test]
+    fn only_observed_openings_confirm_a_planned_reset() {
+        let now = Timestamp::now();
+        let ms = now.as_millisecond();
+        let week = 10080 * 60_000;
+        let window = |start| json!({"minutes":10080,"usedPercent":100,"resetsAt":Timestamp::from_millisecond(start+week).unwrap().to_string()});
+        let mut usage = json!({"providers":{"codex":{"accounts":{
+            "work":{"windows":[window(ms-GRACE),{"minutes":300,"usedPercent":15}]},
+            "home":{"windows":[window(ms-GRACE)]}}}}});
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path());
+        let plan = |at| json!({"id":"test","provider":"codex","login":"work","minutes":10080,"at":at,"created":ms-2*GRACE});
+        fsx::write_json(
+            &store.root().join(FILE),
+            &json!([plan(ms + GRACE), plan(ms - 1000), plan(ms - GRACE)]),
+        )
+        .unwrap();
+        let mut plans = read(&store, ms).unwrap();
+        assert_eq!(plans.len(), 2);
+        apply(&mut usage, &mut plans, ms);
+        let accounts = &usage["providers"]["codex"]["accounts"];
+        assert_eq!(
+            accounts["work"]["windows"][0]["plannedResets"],
+            json!([ms - 1000, ms + GRACE])
+        );
+        assert!(accounts["work"]["windows"][1]["plannedResets"].is_null());
+        assert!(accounts["home"]["windows"][0]["plannedResets"].is_null());
+        let seen = figures(Some(&usage), "codex", None, None, now).unwrap();
+        let Figures::Known(w) = &seen["work"] else {
+            panic!()
+        };
+        assert_eq!(w[0].used, 100);
+        assert_eq!(w[0].planned_at.unwrap().as_millisecond(), ms + GRACE);
+        usage["providers"]["codex"]["accounts"]["work"]["windows"][0] = window(ms);
+        apply(&mut usage, &mut plans, ms);
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].at, ms + GRACE);
+    }
+}

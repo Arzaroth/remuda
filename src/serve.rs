@@ -1590,6 +1590,24 @@ mod tests {
     }
 
     #[test]
+    fn the_page_plans_and_cancels_without_redeeming_a_reset() {
+        let e = env(&OFFLINE);
+        let app = app(&e, &OFFLINE);
+        let daemon = gauge_daemon(&e);
+        let post = |body| call(&app, "POST", "/api/planned-resets", body);
+        let state = || call(&app, "GET", "/api/state", Value::Null).1;
+        let plan = json!({"action":"plan","provider":"claude","at":"2099-01-01T00:00:00Z","window":"session"});
+        assert_eq!(post(plan.clone()).0, 200);
+        assert!(daemon().contains("refresh"));
+        let saved = state()["plannedResets"][0].clone();
+        assert_eq!(saved["minutes"], 300);
+        assert_ne!(post(plan).0, 200);
+        assert_eq!(post(json!({"action":"cancel","id":saved["id"]})).0, 200);
+        assert!(daemon().contains("refresh"));
+        assert_eq!(state()["plannedResets"], json!([]));
+    }
+
+    #[test]
     fn the_page_manages_the_proxy() {
         let e = env(&OFFLINE);
         let app = app(&e, &OFFLINE);
