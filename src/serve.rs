@@ -2844,7 +2844,7 @@ mod tests {
         let app = on_perso(&e, true);
         let now = crate::fsx::now_ms();
         let file = e.store.root().join(".planned-resets.json");
-        let plan = json!({"id":"first","provider":"claude","at":now-1000,"created":now-2000});
+        let plan = json!({"id":"first","provider":"claude","at":now-6000,"created":now-7000});
         fsx::write_json(&file, &json!([plan])).unwrap();
         let seen = |login: &str| {
             json!({"provider":"claude","credential":login,
@@ -2866,6 +2866,17 @@ mod tests {
             "first"
         );
         assert_eq!(check(json!([seen("perso"), seen("work")])), json!([]));
+        remuda_core::switches::switched(&e.store, "claude", now - 200);
+        let mut unnamed = seen("perso");
+        unnamed["credential"] = Value::Null;
+        unnamed["usage"]["primary"]["openedAt"] = fsx::rfc3339(now - 4000).into();
+        unnamed["usage"]["updatedAt"] = fsx::rfc3339(now - 3000).into();
+        assert_eq!(check(json!([seen("work"), unnamed]))[0]["id"], "first");
+        unnamed["usage"]["updatedAt"] = jiff::Timestamp::from_millisecond(now)
+            .unwrap()
+            .to_string()
+            .into();
+        assert_eq!(check(json!([seen("work"), unnamed])), json!([]));
         fsx::write_json(&file, &json!([plan, {}])).unwrap();
         std::fs::write(
             places(&e).config,

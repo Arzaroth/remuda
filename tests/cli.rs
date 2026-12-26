@@ -3649,3 +3649,69 @@ fn planned_resets_are_scoped_sorted_and_cancellable() {
     home.fails(&["reset", "plan", "codex", "--at", "2099-01-01T00:00Z"]);
     assert_eq!(std::fs::read_to_string(file).unwrap(), "{");
 }
+
+#[test]
+fn invalid_plans_only_hold_balanced_auto_previews() {
+    let home = Home::new();
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    std::fs::create_dir_all(home.path(".config/remuda")).unwrap();
+    std::fs::write(
+        home.path(".config/remuda/config.toml"),
+        "[auto.claude]\nlogins = [\"work\"]\n[auto.codex]\nbalance = true\nlogins = [\"other\"]\n[warm]\nclaude = [\"work\"]\n",
+    )
+    .unwrap();
+    write(
+        &home.path(".local/state/tokengauge/tokengauge-usage.json"),
+        &json!({
+            "meta":{"schemaVersion":2,"updatedAtMs":now_ms()},
+            "payloads":[{"provider":"claude","credential":"work",
+                "usage":{"primary":{"usedPercent":20,"windowMinutes":300}}}]
+        }),
+    );
+    let preview = home.ok(&["auto"]);
+    write(
+        &home.path(".local/share/remuda/credentials/.planned-resets.json"),
+        &json!([{}]),
+    );
+    let out = home.ok(&["auto"]);
+    assert!(out.contains("hold: invalid planned resets"), "{out}");
+    assert_eq!(out.matches("invalid planned resets").count(), 1);
+    assert_eq!(out.split("\n\n").next(), preview.split("\n\n").next());
+    assert!(out.contains("keep warm claude/work:"), "{out}");
+    assert_eq!(out.lines().last(), preview.lines().last());
+}
+
+#[test]
+fn reset_list_confirms_only_fresh_unnamed_windows_for_the_active_login() {
+    let home = Home::new();
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let now = now_ms();
+    let file = home.path(".local/share/remuda/credentials/.planned-resets.json");
+    let plans = json!([{"id":"work-plan","provider":"claude","login":"work","at":now-6000,"created":now-7000}]);
+    write(&file, &plans);
+    write(
+        &home.path(".local/share/remuda/credentials/.last-switch.json"),
+        &json!({"claude":now-2000}),
+    );
+    let list = |updated| {
+        write(
+            &home.path(".local/state/tokengauge/tokengauge-usage.json"),
+            &json!({
+                "meta":{"schemaVersion":2,"updatedAtMs":updated},
+                "payloads":[{"provider":"claude","usage":{"primary":{
+                    "usedPercent":1,"windowMinutes":300,
+                    "openedAt":jiff::Timestamp::from_millisecond(now-4000).unwrap().to_string()
+                }}}]
+            }),
+        );
+        home.ok(&["reset", "list"])
+    };
+    assert!(list(now - 3000).contains("work-plan"));
+    assert!(list(now).is_empty());
+    home.sign_in("a-perso", "r-perso", "u-perso");
+    home.ok(&["import", "perso"]);
+    assert!(list(now_ms()).contains("work-plan"));
+    assert_eq!(read(&file), plans);
+}
