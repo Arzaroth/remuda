@@ -26,6 +26,7 @@ use crate::shown;
 use crate::store::Store;
 use crate::warm;
 
+mod relogin;
 mod remote;
 mod traffic;
 
@@ -134,6 +135,7 @@ pub struct App {
     warm: Mutex<BTreeMap<String, Value>>,
     proxy: proxy::Control,
     routes: proxy::scoped::Memory,
+    relogins: relogin::Sessions,
     traffic: proxy::traffic::Feed,
     /// Provider to why the proxy last turned its active login down, until
     /// it next spends it.
@@ -197,6 +199,7 @@ pub fn watch(app: std::sync::Arc<App>) {
         let mut seen = None;
         let mut last: Option<std::time::Instant> = None;
         loop {
+            app.relogins.expire();
             let now = app.fingerprint();
             if seen.as_ref() != Some(&now)
                 || last.is_none_or(|l| l.elapsed() >= std::time::Duration::from_secs(60))
@@ -282,6 +285,7 @@ impl App {
             warm: Mutex::new(BTreeMap::new()),
             proxy: proxy::Control::default(),
             routes: Default::default(),
+            relogins: Default::default(),
             traffic: Default::default(),
             refused: Mutex::new(BTreeMap::new()),
             spent: Mutex::new(BTreeMap::new()),
@@ -1157,13 +1161,17 @@ impl App {
                     key.relogin = allow;
                     Ok(())
                 })?;
+                if !allow {
+                    self.relogins.forget(id);
+                }
                 Ok(
                     json!({"message": if allow { "Remote sign-in allowed for this key" } else { "Remote sign-in disabled for this key" }}),
                 )
             }
             ("POST", "/api/proxy/keys/remove") => {
-                self.proxy_file()
-                    .remove_key(text("id").context("id is required")?)?;
+                let id = text("id").context("id is required")?;
+                self.proxy_file().remove_key(id)?;
+                self.relogins.forget(id);
                 Ok(json!({"message": "key removed"}))
             }
             ("POST", "/api/use") => {
@@ -1418,6 +1426,10 @@ impl proxy::Backend for App {
             "proxy disabled"
         );
         Ok(settings.https.map(|h| h.files()))
+    }
+
+    fn relogin(&self, presented: &str, body: Value) -> Result<Value, remuda_proxy::Refusal> {
+        self.remote_login(presented, body)
     }
 
     fn login_status(&self, presented: &str) -> Result<Value, remuda_proxy::Refusal> {

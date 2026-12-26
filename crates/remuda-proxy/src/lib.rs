@@ -110,6 +110,17 @@ pub trait Backend: Send + Sync {
             retry_after_secs: None,
         })
     }
+    fn relogin(
+        &self,
+        _presented: &str,
+        _body: serde_json::Value,
+    ) -> Result<serde_json::Value, Refusal> {
+        Err(Refusal {
+            status: 404,
+            message: "the proxy has no such endpoint".into(),
+            retry_after_secs: None,
+        })
+    }
     fn login_status(&self, _presented: &str) -> Result<serde_json::Value, Refusal> {
         Err(Refusal {
             status: 404,

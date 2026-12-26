@@ -203,6 +203,29 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
         return;
     }
     match (head.method.as_str(), head.path.as_str(), format) {
+        ("POST", "/remuda/v1/login", _) => {
+            if !peer.is_loopback() && !stream.encrypted() {
+                return refuse(stream, 403, None, "remote sign-in requires HTTPS");
+            }
+            let length = head
+                .header("Content-Length")
+                .and_then(|v| v.trim().parse::<usize>().ok());
+            if head.header("Transfer-Encoding").is_some() || !matches!(length, Some(1..=16384)) {
+                return refuse(stream, 400, None, "invalid sign-in request length");
+            }
+            let body = match read_body(&mut stream, &head) {
+                Ok(bytes) => serde_json::from_slice(&bytes),
+                Err((status, msg)) => return refuse(stream, status, None, msg),
+            };
+            let Ok(body) = body else {
+                return refuse(stream, 400, None, "invalid sign-in request");
+            };
+            let response = match backend.relogin(token, body) {
+                Ok(reply) => Response::json(200, reply),
+                Err(e) => Response::json(e.status, error_body(None, e.status, &e.message)),
+            };
+            return close_with(stream, &response, LINGER);
+        }
         ("GET", "/remuda/v1/logins", _) => {
             let response = match backend.login_status(token) {
                 Ok(status) => Response::json(200, status),
