@@ -85,8 +85,19 @@ from a hand edit of the file; a port that cannot be bound is said on the card.
 
 The card's "Reachable from other machines" switch (`lan`) makes the proxy
 listen on every interface instead of `127.0.0.1`, and its base URLs and
-`export` lines then carry this machine's LAN address. Traffic is plain HTTP,
-keys included, so it is meant for a network the user trusts or a tailnet.
+`export` lines then carry this machine's LAN address unless a public URL is set.
+With the default HTTP transport, keys and requests travel in clear.
+
+Run `remuda proxy-https --cert CHAIN.pem --key KEY.pem` on the server
+to require HTTPS from other machines. The service must be able to read
+the chain and unencrypted private key. Local HTTP clients keep working.
+Add `--public-url https://proxy.example:8317` for the origin clients use,
+including the port when it differs from 443. The certificate must cover
+that host. An external HTTPS terminator can forward to loopback and use
+`--public-url` alone. This setting changes the page's examples only.
+`--off` clears the certificate paths and public URL and switches LAN off.
+The page's own listener is unchanged.
+
 On macOS 15 and later, accepting connections from the LAN needs no
 permission, but a connection remuda opens to a LAN address, from `serve` run
 as a LaunchAgent, fails with `EHOSTUNREACH` until remuda is allowed under
@@ -149,3 +160,5 @@ never holds a key, a token or anything a request said.
 - [src/proxy/](../../src/proxy/), [src/serve/traffic.rs](../../src/serve/traffic.rs), [its tests](../../src/serve/traffic/tests.rs)
 - [Attempts of one request](../../crates/remuda-proxy/tests/attempts.rs)
 - [web/src/components/Proxy.tsx](../../web/src/components/Proxy.tsx)
+- [HTTPS command](../../src/main.rs), [settings](../../src/proxy/settings.rs) and [CLI tests](../../tests/cli.rs)
+- [HTTPS and client URL tests](../../src/serve.rs), [page tests](../../web/src/proxy.test.ts)

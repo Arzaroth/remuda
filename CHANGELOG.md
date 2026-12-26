@@ -4,6 +4,10 @@
 
 ### Added
 
+- `remuda proxy-https` serves HTTPS on the proxy port, reloads renewed
+  certificate files and sets the public address shown to clients. Status and
+  `remuda doctor` warn about certificates due to expire within 14 days.
+
 - With TokenGauge 0.70.0 or later, every stored Antigravity login shows its own
   usage, and auto mode can switch between them.
 - The page, `remuda ls`, `doctor` and CLI launches warn about sign-ins that

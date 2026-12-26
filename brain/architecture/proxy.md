@@ -33,7 +33,14 @@ key is the guard either way; `lan` adds nothing to it. The accept loop polls a s
 turning the proxy off frees the port. At most 32 connections at once; each
 runs on its own thread.
 
-1. The head is read within 10 s and 16 KiB.
+1. The head is read within 10 s and 16 KiB. The same deadline covers the
+   TLS handshake. `Backend::tls` returns the PEM paths for each connection.
+   With TLS configured, only a loopback peer may send plain HTTP. The
+   listener rechecks remote plaintext after reading the head in case the
+   settings changed. rustls loads the certificate chain and matching key
+   for each handshake. Invalid files fail the handshake. On disk, HTTPS
+   stores the LAN switch as `httpsLan` and writes `lan: false`, keeping older
+   listeners on loopback.
 2. The key, `Authorization: Bearer` or `x-api-key`, is checked against every
    key in `.proxy.json` in full, before any body is read
    (`Settings::matching`, which also says which key it was, for the log). No `Host` or
@@ -55,7 +62,9 @@ Errors are written in the client's shape: Anthropic's
 
 ## Reaching it from other machines (`mod.rs`, `firewall.rs`)
 
-With `lan` set, the base URLs the page shows use `proxy::lan_address`, the
+An optional `publicUrl` HTTPS origin takes precedence in client examples.
+It cannot include credentials, a path beyond `/`, a query or a fragment.
+Otherwise, with `lan` set, the base URLs the page shows use `proxy::lan_address`, the
 source address of the default route, found by connecting a UDP socket, which
 sends nothing. With no route `host` is null, the URLs say `127.0.0.1`, which only this
 machine can use (a client elsewhere puts this machine's address in by hand),
@@ -289,3 +298,5 @@ counts as the 5-minute kind.
 - [src/proxy/firewall.rs](../../src/proxy/firewall.rs)
 - [crates/remuda-proxy/src/translate/](../../crates/remuda-proxy/src/translate/)
 - [crates/remuda-core/src/provider.rs](../../crates/remuda-core/src/provider.rs)
+- [TLS handshake](../../crates/remuda-proxy/src/tls.rs) and [listener tests](../../crates/remuda-proxy/src/listen.rs)
+- [Certificate rotation test](../../src/serve.rs) and [downgrade test](../../tests/cli.rs)
