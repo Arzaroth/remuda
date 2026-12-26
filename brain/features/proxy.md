@@ -119,6 +119,24 @@ that host. An external HTTPS terminator can forward to loopback and use
 `--off` clears the certificate paths and public URL and switches LAN off.
 The page's own listener is unchanged.
 
+### Self-signed certificates
+
+Use **Proxy HTTPS** on the local API proxy card or
+`remuda proxy-https --self-signed --public-url https://server.example:8317`.
+The URL determines the certificate's name or IP. The CLI can infer the LAN IP
+and port when the URL is omitted. Creation leaves enablement and reachability
+unchanged. Check that clients can reach the advertised port. Copy pairing
+details to desktop Status or use `remuda proxy-https --show` for the
+fingerprint, expiry and public certificate path. The proxy key travels
+separately. Client trust for inference is independent of watch pairing.
+
+The certificate lasts one year. Confirm replacement in the card or supply
+`--replace` with `--self-signed`, then pair desktops again. See
+[the generation and rotation test](../../tests/cli.rs)
+`proxy_https_generates_private_files_and_requires_explicit_rotation`.
+
+### LAN access
+
 On macOS 15 and later, accepting connections from the LAN needs no
 permission, but a connection remuda opens to a LAN address, from `serve` run
 as a LaunchAgent, fails with `EHOSTUNREACH` until remuda is allowed under

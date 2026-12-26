@@ -147,7 +147,8 @@ The page offers the same flow in two calls; see [web-page.md](web-page.md).
 
 `remuda login --on MACHINE NAME` and the local Status page start with
 the saved URL and proxy key. The page offers this action when the last check reported renewal permission. The desktop checks the provider link before
-showing it. A change to the URL or key during authorization invalidates
+showing it. The [pinned verifier](../../src/watch/pin.rs) applies on begin, finish
+and status refresh. A change to the URL, fingerprint or key during authorization invalidates
 the attempt. The desktop forwards the pasted code or waits for device
 authorization and refreshes the watch results after confirmation.
 The local page binds Begin to the displayed registration. When the login was
@@ -157,6 +158,8 @@ directs the user to the server for recovery. See the [failure test](../../src/se
 See [DEC-20261226-e8741e](../decisions/DEC-20261226-e8741e-login-on.md).
 
 ## Sources
+
+- [Two-store TLS test](../../src/serve.rs) `watched_sign_in_uses_the_pin_for_both_requests_and_refresh`
 
 - [Desktop sign-in](../../src/watch/login.rs) `remote_login_checks_provider_links_and_binds_the_original_destination`
 - [CLI tests](../../tests/cli.rs) `remote_login_sends_only_the_code_and_never_touches_the_local_login`

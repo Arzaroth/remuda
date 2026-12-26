@@ -24,7 +24,8 @@ live and stored files. See [DEC-20261226-9abf2a](../decisions/DEC-20261226-9abf2
 <store>/.routing/rules.json       local permissions and mappings, never exported
 <store>/.shims/{claude,codex,grok} optional links to remuda
 <store>/.lock
-<store>/.watch.json               private proxy keys, last results and delivered remote reminders
+<store>/.proxy-tls/<id>/          generated cert.pem and private key.pem
+<store>/.watch.json               private proxy keys, optional pins, last results and remote reminders
 <store>/.watch.lock               serializes watch changes separately from credential operations
 <store>/.sign-in-notices.json     last delivered desktop warning and capture time per login
 <store>/.sign-in-notices.lock     serializes local delivery after the store lock is released
@@ -124,6 +125,14 @@ digests of key registrations opted into renewal. A key must still exist and
 match its ID, creation time, secret and scope. See [proxy.md](proxy.md)
 and [the rollback test](../../src/proxy/settings.rs)
 `older_proxy_edits_keep_tls_without_restoring_revoked_or_rotated_keys`.
+Generated certificates and keys stay on this machine. Replacing or disabling
+a certificate leaves earlier files in their private directories. For pinned
+watches, [the saved key](../../src/watch.rs) is an object containing the secret
+and fingerprint. A 0.56.0 reader refuses that watch file instead of silently
+dropping the pin. Remove pinned watches before downgrading. Standard watches
+keep the string key. See [the certificate permission test](../../tests/cli.rs)
+`proxy_https_generates_private_files_and_requires_explicit_rotation`.
+
 `<store>/.last-switch.json`
 records when each provider was last switched; see
 [../features/switching.md](../features/switching.md). None is under a
@@ -233,5 +242,5 @@ and [opening tests](../../src/planned.rs).
 - [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)
 - [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)
 - [Reminder selection and delivery tests](../../src/notify.rs), [timer test](../../tests/cli.rs) `scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge`
-- [Watched sign-in](../../src/watch/login.rs) binds a pending attempt to the saved endpoint and key. The desktop saves only the refreshed watch status. The cached renewal permission guides the next notification.
+- [Watched sign-in](../../src/watch/login.rs) binds a pending attempt to the saved endpoint, key and optional fingerprint. The desktop saves only the refreshed watch status. The cached renewal permission guides the next notification.
 - [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`

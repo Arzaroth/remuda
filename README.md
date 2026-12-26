@@ -148,7 +148,8 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda auto` | Say which login auto mode would put each CLI on now, and why |
 | `remuda log [name] [-n N] [--json]` | Show what remuda did: switches and who made them, refreshes, auto mode, keep-warm, the proxy |
 | `remuda proxy-https --cert PATH --key PATH [--public-url URL]` | [Enable HTTPS on the proxy port](#https-for-the-proxy) |
-| `remuda watch add [url] [--name name]` | Check a proxy and remember its key on this machine |
+| `remuda proxy-https --self-signed [--public-url URL]` | Create a certificate for desktop pairing. Use `--show` to see its fingerprint |
+| `remuda watch add [url] [--name name] [--fingerprint SHA256]` | Check a proxy and remember its key on this machine |
 | `remuda watch` | Check all watched machines and list their sign-ins |
 | `remuda login --on <machine> <name>` | Renew the same account on a watched machine |
 | `remuda watch remove <name>` | Forget a machine and its key |
@@ -185,8 +186,18 @@ to show the account balance.
 
 ## Monitor sign-ins on another machine
 
-Install Remuda 0.56.0 or later on your desktop and each server.
-[Set up HTTPS on the server's proxy](#https-for-the-proxy),
+Standard HTTPS monitoring needs Remuda 0.56.0 or later on both machines.
+For self-signed HTTPS, use a build with [desktop pairing](#self-signed-https) on both.
+On a fresh desktop with no local logins, run `remuda watch` once to initialize
+the private store, then `remuda open` if installed with `--serve` or
+`remuda serve` otherwise.
+
+On the desktop, open **Status → Watch another machine**, paste the pairing
+details or a trusted HTTPS URL, enter the proxy key and choose **Check and watch**.
+**Stop watching** forgets the key on this desktop. To revoke access for every
+copy, remove the key on the server.
+
+For the CLI, [set up HTTPS on the server's proxy](#https-for-the-proxy),
 then add it on your desktop. Enter the Remuda proxy key when prompted.
 
 ```sh
@@ -656,6 +667,37 @@ HTTPS for connections from another machine.
 
 ### HTTPS for the proxy
 
+#### Self-signed HTTPS
+
+For a private server, open **API proxy → Proxy HTTPS** on its local page
+(use an SSH tunnel for a headless server). Enter the HTTPS URL your desktop
+will use, including the proxy port, then choose **Create self-signed certificate**.
+Turn on the API proxy and **Reachable from other machines** for direct access.
+Use **Copy pairing details** to transfer the URL and SHA-256 fingerprint
+through a trusted channel. Copy the access key separately.
+
+You can also run these commands on the server.
+
+```sh
+remuda proxy-https --self-signed --public-url https://192.168.1.20:8317
+remuda proxy-https --show
+```
+
+Without a URL, generation uses the detected LAN address and configured port.
+On the desktop, pass the entire pairing string as one argument to
+`remuda watch add 'https://192.168.1.20:8317#sha256=…' --name box`,
+replacing the ellipsis with the full fingerprint. Alternatively, pass the
+URL and `--fingerprint` separately. Enter the key at the prompt.
+
+The watch checks the fingerprint, host and validity dates on every connection.
+The certificate lasts one year. To replace it, confirm in the API proxy card
+or repeat the generation command with `--replace`. Remove the old watch and
+pair again with the new fingerprint. Other clients such as Claude Code and
+Codex need their own certificate trust configuration. `--show` prints the
+public certificate path. Keep the private key on the server.
+
+#### Existing certificates and reverse proxies
+
 On the machine running `remuda serve`, point the proxy at a PEM certificate
 chain and its matching unencrypted private key. Use a DNS name on the
 certificate and a chain your clients trust.
@@ -809,7 +851,8 @@ copilot/<name>.json       {"key": ...}, a GitHub token
                           credsDigest, and Claude's oauthAccount block
 .proxy.json               proxy keys, port and HTTP listener settings
 .proxy.local.json         certificate paths, HTTPS listener settings, public URL and renewal grants
-.watch.json               watched machines, proxy keys and last results
+.proxy-tls/               generated certificates and private keys, one directory per generation
+.watch.json               watched machines, proxy keys, optional pins and last results
 .sign-in-notices.json     last desktop reminder for each local login
 .dirs.json                where the last interactive command found each
                           CLI's login, for the refresh timer

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Create and rotate a self-signed certificate from the API proxy card or
+  `remuda proxy-https --self-signed`. Copy the URL and SHA-256 fingerprint
+  to pair a desktop without changing system trust.
+- Add and remove watched machines in local Status. The desktop checks the
+  pinned certificate before sending a proxy key or renewing a sign-in.
+
 ## [0.56.0] - 2026-12-26
 
 ### Added

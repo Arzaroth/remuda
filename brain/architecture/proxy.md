@@ -62,6 +62,19 @@ Errors are written in the client's shape: Anthropic's
 `{type: "error", error: {type, message}}` on `/v1/messages`, OpenAI's
 `{error: {message, type, code}}` elsewhere.
 
+## Self-signed proxy HTTPS
+
+[Generation](../../src/proxy/settings.rs) writes a fresh certificate and
+matching private key under a unique private directory before committing the
+paths. Only the local API proxy card can change these settings through the web.
+The [watch verifier](../../src/watch/pin.rs) compares the full SHA-256 digest
+of the leaf DER to the trusted fingerprint, then verifies that certificate
+as its own trust anchor with rustls, including hostname, validity and the
+handshake signature. No trust setting changes on the machine. The same
+client configuration covers polling and both renewal requests.
+See [DEC-20261226-070b7b](../decisions/DEC-20261226-070b7b-proxy-pairing.md)
+and [rotation test](../../src/serve.rs) `proxy_pairing_checks_the_leaf_before_saving_and_after_rotation`.
+
 ## Read-only sign-in status
 
 The authenticated `GET /remuda/v1/logins` calls `Backend::login_status`.
