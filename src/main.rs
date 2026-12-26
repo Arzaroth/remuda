@@ -1458,9 +1458,11 @@ fn main() -> Result<()> {
             let https = settings
                 .https
                 .context("no certificate configured on this proxy")?;
-            let cert = https.inspect(fsx::now_ms())?;
+            let cert = https.metadata()?;
             writeln!(out, "SHA-256 fingerprint: {}", cert.fingerprint)?;
-            if cert.self_issued
+            if let Err(problem) = cert.validate(fsx::now_ms()) {
+                writeln!(out, "Status: {problem}")?;
+            } else if cert.self_issued
                 && let Some(url) = settings.public_url
             {
                 writeln!(out, "Pairing details: {url}#sha256={}", cert.fingerprint)?;

@@ -23,7 +23,16 @@ pub struct Https {
 pub struct Certificate {
     pub fingerprint: String,
     pub self_issued: bool,
+    starts: i64,
     pub expires: i64,
+}
+
+impl Certificate {
+    pub fn validate(&self, now: i64) -> Result<()> {
+        ensure!(self.starts <= now, "the proxy certificate is not valid yet");
+        ensure!(now < self.expires, "the proxy certificate expired");
+        Ok(())
+    }
 }
 
 impl Https {
@@ -39,22 +48,21 @@ impl Https {
     }
 
     pub fn inspect(&self, now: i64) -> Result<Certificate> {
+        let cert = self.metadata()?;
+        cert.validate(now)?;
+        Ok(cert)
+    }
+
+    pub fn metadata(&self) -> Result<Certificate> {
         use x509_cert::der::Decode;
         let (_, leaf) = self.files().load()?;
         let cert = x509_cert::Certificate::from_der(&leaf)?.tbs_certificate;
         let validity = cert.validity;
-        let starts = i64::try_from(validity.not_before.to_unix_duration().as_millis())?;
-        let ends = i64::try_from(validity.not_after.to_unix_duration().as_millis())?;
-        if starts > now {
-            bail!("the proxy certificate is not valid yet");
-        }
-        if ends <= now {
-            bail!("the proxy certificate expired");
-        }
         Ok(Certificate {
             fingerprint: inferfolio::credentials::digest(&leaf),
             self_issued: cert.issuer == cert.subject,
-            expires: ends,
+            starts: i64::try_from(validity.not_before.to_unix_duration().as_millis())?,
+            expires: i64::try_from(validity.not_after.to_unix_duration().as_millis())?,
         })
     }
 }
