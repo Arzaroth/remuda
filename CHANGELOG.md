@@ -4,6 +4,9 @@
 
 ### Added
 
+- Renew an existing login on a watched server with `remuda login --on` or
+  the local Status page. Enable Remote sign-in on the server key first.
+
 - `remuda watch` monitors sign-ins on multiple proxies, lists the last
   results on the local Status page and sends desktop reminders even when
   the page is closed.

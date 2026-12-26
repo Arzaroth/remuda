@@ -205,4 +205,5 @@ The credential and sidecar formats read by TokenGauge are unchanged.
 - [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)
 - [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)
 - [Reminder selection and delivery tests](../../src/notify.rs), [timer test](../../tests/cli.rs) `scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge`
+- [Watched sign-in](../../src/watch/login.rs) binds a pending attempt to the saved endpoint and key. The desktop saves only the refreshed watch status.
 - [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`

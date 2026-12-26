@@ -134,7 +134,19 @@ called back. remuda opens no browser for it, the link is opened by hand there.
 
 The page offers the same flow in two calls; see [web-page.md](web-page.md).
 
+## Signing in on a watched machine
+
+`remuda login --on MACHINE NAME` and the local Status page start with
+the saved URL and proxy key. The desktop checks the provider link before
+showing it. A change to the URL or key during authorization invalidates
+the attempt. The desktop forwards the pasted code or waits for device
+authorization and refreshes the watch results after confirmation.
+See [DEC-20261226-e8741e](../decisions/DEC-20261226-e8741e-login-on.md).
+
 ## Sources
+
+- [Desktop sign-in](../../src/watch/login.rs) `remote_login_checks_provider_links_and_binds_the_original_destination`
+- [CLI tests](../../tests/cli.rs) `remote_login_sends_only_the_code_and_never_touches_the_local_login`
 
 - [src/browser.rs](../../src/browser.rs) `choose`, `Choice`, `desktop_session`, `BROWSERS`, `profile_dir`
 - [capture.rs](../../crates/remuda-core/src/capture.rs) `LoginTarget::save`, `import`

@@ -147,6 +147,7 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda log [name] [-n N] [--json]` | Show what remuda did: switches and who made them, refreshes, auto mode, keep-warm, the proxy |
 | `remuda watch add [url] [--name name]` | Check a proxy and remember its key on this machine |
 | `remuda watch` | Check all watched machines and list their sign-ins |
+| `remuda login --on <machine> <name>` | Renew the same account on a watched machine |
 | `remuda watch remove <name>` | Forget a machine and its key |
 | `remuda doctor [--json]` | Check what remuda relies on (the service, the refresh timer, TokenGauge, the logins, the CLIs' versions) and say how to fix what is wrong |
 | `remuda serve [--port N] [--no-browser]` | Do all of the above from a page in the browser, and run auto mode |
@@ -201,6 +202,19 @@ reminders follow the local sign-in schedule. A machine that has not
 answered successfully for a day gets one alert until it recovers.
 The local page's Status view shows the last results. You can leave
 the page closed and run the timer without TokenGauge.
+
+To renew a login from your desktop, enable **Remote sign-in** on the
+server's proxy key. It starts off. Use **Sign in** on the local Status
+page or run one of these commands with an existing login name.
+
+```sh
+remuda login --on box work
+remuda login --on box -p codex work
+```
+
+Open the provider link and follow the prompt. Choose the same account.
+The server keeps the new credentials. Remote sign-in cannot add a login,
+replace it with a different account or take `--force`.
 
 ## Another machine
 

@@ -632,7 +632,10 @@ repeatable, `--loopback-only` for a front end alone), and `remuda remote off` en
 Status on the local page shows the last successful contact, any error and
 the most recent login states from `remuda watch` or the timer. Reading page
 state performs no remote request. The page never receives watch keys.
-Remote page sessions receive no watch data.
+Remote page sessions receive no watch data. Only local sessions can call
+`/api/watch/login` and `/api/watch/login/finish`. [Status](../../web/src/components/Health.tsx)
+shows the checked provider link and the code prompt or device instructions.
+[Desktop sign-in](../../src/watch/login.rs) keeps the proxy key outside the page.
 
 ## Sources
 

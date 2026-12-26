@@ -1,4 +1,7 @@
 {
+  "brain/features/sign-in.md": [
+    "src/watch/login.rs"
+  ],
   "brain/architecture/store.md": [
     "src/watch.rs",
     "src/notify.rs",
