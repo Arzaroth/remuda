@@ -68,8 +68,10 @@ off or from stdin. With no URL, it asks before using an Anthropic or OpenAI
 environment pair with a Remuda key. It checks the proxy before saving and
 accepts HTTPS, plus HTTP on a numeric loopback address. Each request has
 an eight-second deadline and refuses redirects. `remuda watch` checks all
-machines. `remuda watch remove NAME` forgets one. Reminders include the
-`login --on` command for that machine. After a successful sign-in the
+machines. `remuda watch remove NAME` forgets one. Reminders include
+`login --on` when allowed, otherwise the command to run on the server.
+Every successful check clears reminders for resolved problems, including
+manual checks between timer runs. After a successful sign-in the
 [desktop](../../src/watch/login.rs) checks that machine again.
 
 After local reminders, the timer checks each machine's proxy status using

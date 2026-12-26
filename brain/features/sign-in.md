@@ -146,7 +146,7 @@ The page offers the same flow in two calls; see [web-page.md](web-page.md).
 ## Signing in on a watched machine
 
 `remuda login --on MACHINE NAME` and the local Status page start with
-the saved URL and proxy key. The desktop checks the provider link before
+the saved URL and proxy key. The page offers this action when the last check reported renewal permission. The desktop checks the provider link before
 showing it. A change to the URL or key during authorization invalidates
 the attempt. The desktop forwards the pasted code or waits for device
 authorization and refreshes the watch results after confirmation.

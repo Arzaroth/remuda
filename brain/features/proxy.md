@@ -31,8 +31,9 @@ The page copies both `export` lines for the chosen protocol and key.
 | `GET /v1/models` | Anthropic's list shape when `anthropic-version` is sent, else OpenAI's |
 | `GET /remuda/v1/logins` | Read-only sign-in status for the logins this key can use |
 
-Each entry in `logins` contains only `provider`, `name`, `state` and
-`refreshTokenExpiresAt` (Unix milliseconds or null). The states are `ok`,
+Each entry in `logins` contains `provider`, `name`, `state`, `canRelogin`
+and `refreshTokenExpiresAt` (Unix milliseconds or null). `canRelogin`
+requires a verified account, a supported provider and an opted-in key. The states are `ok`,
 `expiring` within a week, `needsSignIn` for expired or refused refresh
 tokens, and `unverified` for a credential whose sidecar no longer matches.
 Checking status never tries to repair a credential or renew a token.

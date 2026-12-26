@@ -65,7 +65,8 @@ Errors are written in the client's shape: Anthropic's
 The authenticated `GET /remuda/v1/logins` calls `Backend::login_status`.
 Independent hosts default to 404. Remuda waits up to two seconds for the
 store lock, then rechecks the presented key against the current settings.
-Only served providers contribute logins. The response omits emails,
+Only served providers contribute logins. [The permission flag](../decisions/DEC-20261226-7a8ae3-watched-login-actions.md)
+guides the desktop. Every request still checks current access. The response omits emails,
 identity digests, tokens and quota details. It uses the proxy's existing
 `Cache-Control: no-store` response header.
 See [DEC-20261226-f794af](../decisions/DEC-20261226-f794af-proxy-sign-in-status.md).

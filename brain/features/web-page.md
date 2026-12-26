@@ -636,6 +636,9 @@ Remote page sessions receive no watch data. Only local sessions can call
 `/api/watch/login` and `/api/watch/login/finish`. [Status](../../web/src/components/Health.tsx)
 shows the checked provider link and the code prompt or device instructions.
 [Desktop sign-in](../../src/watch/login.rs) keeps the proxy key outside the page.
+Status offers Sign in when the last response included `canRelogin: true`.
+Otherwise a warning directs the user to the server. See [the two-store
+test](../../src/serve.rs) `watched_sign_in_from_status_renews_only_the_server_and_updates_the_desktop`.
 
 ## Remote sign-in permission
 
