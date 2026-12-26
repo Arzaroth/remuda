@@ -922,3 +922,15 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   :root[data-skin='slate'] .side { border-bottom-color: transparent; }
   :root[data-skin='slate'] :is(.nav-item, .nav-cli)[aria-current='page'] { box-shadow: inset 0 0 0 2px var(--side-mark); }
 }
+
+.pairing { min-width: 0; margin-top: 16px; border: 1px solid var(--rule); border-radius: 12px; padding: 12px 14px; }
+.pairing summary { cursor: pointer; font-weight: 650; }
+.pairing-form, .pairing-info { display: grid; min-width: 0; gap: 10px; margin-top: 14px; }
+.pairing-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; min-width: 0; }
+.pairing-form input { width: 100%; min-width: 0; }
+.pairing p, .pairing-info span { font-size: 13px; line-height: 1.5; color: var(--muted); margin: 4px 0; }
+.pairing-info { gap: 4px; overflow-wrap: anywhere; }
+.pairing-info code { display: block; font-size: 12px; user-select: all; }
+.pairing-info button { justify-self: start; margin: 6px 0; }
+.pairing [role=alert] { color: var(--bad); }
+.pairing .btn { white-space: normal; height: auto; min-height: 34px; }

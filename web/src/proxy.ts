@@ -53,3 +53,15 @@ export function blocked(p: Proxy): string | null {
     ? `${f.name} blocks port ${p.running}: other machines cannot reach the proxy until it is opened.`
     : `${f.name} may keep some or all other machines off port ${p.running}: remuda cannot tell for sure, since some rules need root to read or cover only some machines. This opens it on the LAN interface; rules or zones that name some machines may still need their own change:`;
 }
+
+export function pairingDetails(url: string, fingerprint: string): string {
+  return `${url}#sha256=${fingerprint}`;
+}
+
+export function pairingTarget(value: string) {
+  const [url, ...parts] = value.trim().split('#');
+  if (!parts.length) return { url, fingerprint: null };
+  const match = /^sha256=([a-f0-9]{64})$/i.exec(parts.join('#'));
+  if (!match || !url.startsWith('https://')) return null;
+  return { url, fingerprint: match[1].toLowerCase() };
+}
