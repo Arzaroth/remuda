@@ -65,19 +65,32 @@ pub fn read(store: &Store, now: i64) -> Result<Vec<Plan>> {
     Ok(plans)
 }
 
-pub fn forecast(store: &Store, usage: &mut Value, lives: &[commands::Live]) -> Result<()> {
-    let now = fsx::now_ms();
-    for plan in read(store, now)? {
-        plan.apply(usage, now, active_name(lives, &plan.provider));
+pub fn forecast(
+    plans: &[Plan],
+    usage: &mut Value,
+    now: i64,
+    provider: &str,
+    live: Option<&crate::ops::LiveState>,
+    switched_at: Option<i64>,
+) {
+    let active = active_name(usage, provider, live, switched_at);
+    for plan in plans.iter().filter(|plan| plan.provider == provider) {
+        plan.apply(usage, now, active);
     }
-    Ok(())
 }
 
-fn active_name<'a>(lives: &'a [commands::Live], provider: &str) -> Option<&'a str> {
-    match &lives.iter().find(|l| l.provider.id() == provider)?.state {
-        crate::ops::LiveState::Stored { name, synced: true } => Some(name),
-        _ => None,
-    }
+fn active_name<'a>(
+    usage: &Value,
+    provider: &str,
+    live: Option<&'a crate::ops::LiveState>,
+    switched_at: Option<i64>,
+) -> Option<&'a str> {
+    let crate::ops::LiveState::Stored { name, synced: true } = live? else {
+        return None;
+    };
+    switched_at
+        .is_none_or(|at| sampled_since(usage, provider, at))
+        .then_some(name)
 }
 
 fn opening(w: &Value) -> Option<i64> {
@@ -113,11 +126,13 @@ pub fn apply(
 ) {
     let switches = remuda_core::switches::switches(store);
     plans.retain(|plan| {
-        let active = active_name(lives, &plan.provider).filter(|_| {
-            switches
-                .get(&plan.provider)
-                .is_none_or(|at| sampled_since(usage, &plan.provider, *at))
-        });
+        let live = lives.iter().find(|l| l.provider.id() == plan.provider);
+        let active = active_name(
+            usage,
+            &plan.provider,
+            live.map(|l| &l.state),
+            switches.get(&plan.provider).copied(),
+        );
         if plan.apply(usage, now, active) {
             return true;
         }
@@ -143,7 +158,7 @@ impl Plan {
             .is_none_or(|minutes| window["minutes"] == minutes)
     }
 
-    pub fn apply(&self, usage: &mut Value, now: i64, active: Option<&str>) -> bool {
+    fn apply(&self, usage: &mut Value, now: i64, active: Option<&str>) -> bool {
         let Some(provider) = usage
             .get_mut("providers")
             .and_then(|p| p.get_mut(&self.provider))

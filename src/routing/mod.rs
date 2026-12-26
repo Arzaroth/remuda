@@ -376,7 +376,9 @@ impl Inputs {
         let now = Zoned::now();
         let mut usage = crate::gauge::read(snapshot);
         let plan_error = usage.as_mut().and_then(|usage| {
-            crate::planned::forecast(store, usage, &[])
+            let at = now.timestamp().as_millisecond();
+            crate::planned::read(store, at)
+                .map(|plans| crate::planned::forecast(&plans, usage, at, provider, None, None))
                 .err()
                 .map(|e| format!("{e:#}"))
         });

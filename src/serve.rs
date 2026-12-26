@@ -489,16 +489,16 @@ impl App {
                 continue;
             }
             let synced = ops::sync_live(&self.store, p);
+            let switched_at = switches.get(id).copied();
+            let at = now.timestamp().as_millisecond();
             if let (Ok(live), Ok(plans), Some(usage)) = (&synced, &plans, &mut usage) {
-                for plan in plans.iter().filter(|plan| plan.provider == *id) {
-                    plan.apply(usage, now.timestamp().as_millisecond(), live.active_name());
-                }
+                crate::planned::forecast(plans, usage, at, id, Some(live), switched_at);
             }
             let in_use = |name: &str| crate::session::in_use(&self.store, p.id(), name);
             let cx = auto::Context {
                 schedules: &config.schedules,
                 usage: usage.as_ref(),
-                switched_at: switches.get(id).copied(),
+                switched_at,
                 now,
                 in_use: &in_use,
             };
@@ -508,7 +508,6 @@ impl App {
                 (_, Err(e)) if settings.balance => auto::Decision::hold(format!("{e:#}")),
                 (Ok(live), _) => auto::assess(settings, p, &live, &cx),
             };
-            let at = now.timestamp().as_millisecond();
             let mut seen = json!({"enabled": true, "at": at, "decision": decision});
             let last = before.get(id.as_str());
             if let Some(prev) = last.and_then(|l| l.get("switched")) {
