@@ -4561,6 +4561,139 @@ mod tests {
     }
 
     #[test]
+    fn proxy_relogin_requires_the_same_key_and_account() {
+        let mut server = mockito::Server::new();
+        let token = server
+            .mock("POST", "/v1/oauth/token")
+            .with_body(
+                json!({"access_token":"a-login","refresh_token":"r-login","expires_in":28800})
+                    .to_string(),
+            )
+            .expect(3)
+            .create();
+        let wrong = server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("another"))
+            .expect(1)
+            .create();
+        let e = env(&server.url());
+        e.stored("team", "company", HOUR);
+        e.sign_in(
+            e.store.get("claude", "team").unwrap().unwrap().creds,
+            account("company"),
+        );
+        let app = Arc::new(app(&e, &server.url()));
+        let file = app.proxy_file();
+        let key = file.add_key("laptop", None).unwrap();
+        let second = file.add_key("desktop", None).unwrap();
+        file.edit(|s| {
+            s.enabled = true;
+            s.port = 0;
+            Ok(())
+        })
+        .unwrap();
+        app.start();
+        let url = format!("http://{}/remuda/v1/login", app.proxy.status().0.unwrap());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let post = |k: &str, body: Value| {
+            let response = client.post(&url).bearer_auth(k).json(&body).send().unwrap();
+            let status = response.status().as_u16();
+            let body = response.json::<Value>().unwrap();
+            assert!(!body.to_string().contains("r-login"));
+            assert!(!body.to_string().contains("@example.com"));
+            (status, body)
+        };
+        let begin = |name| {
+            post(
+                &key.key,
+                json!({"action":"begin","provider":"claude","name":name}),
+            )
+        };
+        let set = |id: &str, allow| {
+            assert_eq!(
+                call(
+                    &app,
+                    "POST",
+                    "/api/proxy/keys/relogin",
+                    json!({"id":id,"allow":allow})
+                )
+                .0,
+                200
+            );
+        };
+        let finish = || {
+            let (status, pending) = begin("team");
+            assert_eq!(status, 200, "{pending}");
+            let link = reqwest::Url::parse(pending["url"].as_str().unwrap()).unwrap();
+            let state = link.query_pairs().find(|(k, _)| k == "state").unwrap().1;
+            json!({"action":"finish","id":pending["id"],"code":format!("c#{state}")})
+        };
+        assert_eq!(begin("team").0, 403);
+        set(&key.id, true);
+        set(&second.id, true);
+        assert_eq!(begin("new").0, 403);
+        assert_eq!(
+            post(
+                &key.key,
+                json!({"action":"begin","provider":"claude","name":"team","force":true})
+            )
+            .0,
+            400
+        );
+        let pending = finish();
+        assert_eq!(post(&second.key, pending.clone()).0, 409);
+        set(&key.id, false);
+        assert_eq!(post(&key.key, pending.clone()).0, 403);
+        set(&key.id, true);
+        assert_eq!(post(&key.key, pending).0, 409);
+        assert_eq!(post(&key.key, finish()).0, 409);
+        assert_eq!(e.stored_refresh_token("team").as_deref(), Some("r-team"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-team"));
+        wrong.assert();
+        wrong.remove();
+        let root = e.store.root().to_owned();
+        let revoke = server
+            .mock("GET", "/api/oauth/profile")
+            .with_body_from_request(move |_| {
+                let _lock = fsx::lock_within(&root, Duration::ZERO).unwrap().unwrap();
+                file.edit(|s| {
+                    for k in &mut s.keys {
+                        k.relogin = false;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                profile_body("company").into_bytes()
+            })
+            .expect(1)
+            .create();
+        assert_eq!(post(&key.key, finish()).0, 409);
+        revoke.assert();
+        revoke.remove();
+        assert_eq!(e.stored_refresh_token("team").as_deref(), Some("r-team"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-team"));
+        set(&key.id, true);
+        let right = server
+            .mock("GET", "/api/oauth/profile")
+            .with_body(profile_body("company"))
+            .expect(1)
+            .create();
+        let pending = finish();
+        assert_eq!(
+            post(&key.key, pending.clone()),
+            (200, json!({"renewed":true}))
+        );
+        assert_eq!(post(&key.key, pending).0, 409);
+        assert_eq!(e.stored_refresh_token("team").as_deref(), Some("r-login"));
+        assert_eq!(e.live_refresh_token().as_deref(), Some("r-login"));
+        right.assert();
+        token.assert();
+    }
+
+    #[test]
     fn a_sign_in_runs_in_two_calls() {
         let mut server = mockito::Server::new();
         server
