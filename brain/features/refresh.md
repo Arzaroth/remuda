@@ -48,6 +48,45 @@ could not be synced), but not `Failed` itself, which only counts them. The
 page's health line reads it. Only a run with no store at all records nothing.
 Interactive runs record nothing.
 
+After recording the run, Remuda releases the store lock and takes the
+reminder lock. It then reads a fresh snapshot under the store lock and
+holds the reminder lock through delivery. This prevents delayed runs from
+erasing newer deliveries. Remuda checks stored logins for every provider
+whose directories matched, including on a failed refresh. It releases the
+store lock before asking `notify-send` on Linux or Notification Center on
+macOS to show the login and sign-in command. An unavailable desktop leaves
+the reminder due for the next run. The helper has three seconds to answer.
+
+The most urgent due reminder wins, at seven days, three days, 24 hours or
+when sign-in is required. An explicit refusal needs no known deadline.
+A private record tracks the last delivered warning per qualified login and
+capture time. A new sign-in starts a fresh sequence. A healthy login drops
+out of the record. Skipped providers keep their previous reminders.
+See [DEC-20261226-8b809d](../decisions/DEC-20261226-8b809d-sign-in-notifications.md).
+
+## Watched machines
+
+`remuda watch add URL [--name NAME]` reads a proxy key with terminal echo
+off or from stdin. With no URL, it asks before using an Anthropic or OpenAI
+environment pair with a Remuda key. It checks the proxy before saving and
+accepts HTTPS, plus HTTP on a numeric loopback address. An IPv6 host
+gets the prefix `ipv6-` with colons converted to hyphens. Each request has
+an eight-second deadline and refuses redirects. `remuda watch` checks all
+machines. `remuda watch remove NAME` forgets one. Reminders include
+`login --on` when allowed, otherwise the command to run on the server.
+Every successful check clears reminders for resolved problems, including
+manual checks between timer runs. After a successful sign-in the
+[desktop](../../src/watch/login.rs) checks that machine again.
+
+After local reminders, the timer checks each machine's proxy status using
+its key. No local login or running page is needed. A failure hides the
+old login list, keeps the time of the last success and never prevents
+checking other machines. An outage lasting a day triggers one desktop
+alert until a successful check. Login reminders use the same thresholds
+as local alerts. See [DEC-20261226-15eb25](../decisions/DEC-20261226-15eb25-watch-logins.md).
+
+## TokenGauge usage
+
 When the report lists anything refreshed, the command asks TokenGauge's daemon
 to fetch at once (`gauge::nudge`), so a login it skipped as expired gets its
 figures back without waiting for its next poll. A run that refreshed nothing,
@@ -152,3 +191,5 @@ Routing still applies its own identity, freshness and quota checks.
 - [crates/remuda-core/src/claude.rs](../../crates/remuda-core/src/claude.rs) `replan`, `apply_plan`
 - [src/runs.rs](../../src/runs.rs)
 - [systemd/remuda-refresh.timer](../../systemd/remuda-refresh.timer)
+- [Reminder selection and delivery tests](../../src/notify.rs), [timer test](../../tests/cli.rs) `scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge`
+- [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`

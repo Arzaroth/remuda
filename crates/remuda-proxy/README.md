@@ -36,6 +36,10 @@ Remuda opts in. Standard Messages translation works with the feature off.
    long it took on its own. The [attempt tests](tests/attempts.rs) show it.
    No release up to v0.51.1 has this callback, nor does the revision named
    below: depend on a later tag, or on a revision of `master` that has it.
+   Return `Some(tls::Files { certificate, key })` from `Backend::tls` to
+   require HTTPS for non-loopback clients. Each handshake reads the PEM
+   files again. The default implementation serves HTTP. The tagged version
+   in the example above predates this callback.
 3. Keep the host in an `Arc`. Pass `Arc::downgrade(&host)` and
    `Some(Bind { port: 0, lan: false })` to `Control::apply`. Read the assigned
    address from `Control::status`. Keep the host alive while serving. If its

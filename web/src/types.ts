@@ -126,7 +126,7 @@ export type AutoStatus = {
   error?: string;
 };
 
-export type ProxyKey = { id: string; name: string; key: string; scope?: { alias?: string; aliases?: string[]; fallback?: string; policy: string }; created: number };
+export type ProxyKey = { relogin?: boolean; id: string; name: string; key: string; scope?: { alias?: string; aliases?: string[]; fallback?: string; policy: string }; created: number };
 
 export type ProxyRoute = { provider: string; models: string[]; formats: string[] };
 
@@ -136,6 +136,8 @@ export type Proxy = {
   enabled: boolean;
   port: number;
   lan: boolean;
+  https?: boolean;
+  publicUrl?: string | null;
   host: string | null;
   firewall: Firewall | null;
   running: number | null;
@@ -180,9 +182,26 @@ export type LogEvent = {
   message: string;
 };
 
+export type Watched = {
+  registration: string;
+  name: string;
+  origin: string;
+  updated: number;
+  problem: string | null;
+  logins: {
+    provider: string;
+    name: string;
+    state: 'ok' | 'expiring' | 'unverified' | 'needsSignIn';
+    canRelogin: boolean;
+    refreshTokenExpiresAt: number | null;
+  }[];
+};
+
 export type ResetPlan = { id: string; provider: string; login: string | null; minutes: number | null; at: number; created: number };
 
 export type State = {
+  watched?: Watched[];
+  watchError?: string;
   plannedResets?: ResetPlan[];
   planError?: string;
   store: string;

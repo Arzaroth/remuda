@@ -142,9 +142,45 @@ pub fn vitals(c: &Checkup) -> Vec<Vital> {
         .map(|l| l.provider.id())
         .filter(|id| config.auto.get(*id).is_some_and(|a| a.enabled))
         .collect();
-    let proxy = crate::proxy::settings::File::at(c.store.root().join(".proxy.json"))
-        .read()
-        .is_ok_and(|s| s.enabled);
+    let proxy = crate::proxy::settings::File::at(c.store.root().join(".proxy.json")).read();
+    if let Ok(settings) = &proxy
+        && settings.enabled
+    {
+        if let Some(https) = &settings.https {
+            let vital = match https.expires(c.now) {
+                Ok(end) if end - c.now <= 14 * 86400000 => Vital::new(
+                    "proxy-https",
+                    Level::Warn,
+                    "Proxy HTTPS",
+                    "the certificate expires within 14 days",
+                ),
+                Ok(_) => Vital::new(
+                    "proxy-https",
+                    Level::Ok,
+                    "Proxy HTTPS",
+                    "the certificate and key are readable and match",
+                ),
+                Err(error) => Vital::new(
+                    "proxy-https",
+                    Level::Bad,
+                    "Proxy HTTPS",
+                    format!("check the certificate and key: {error}"),
+                ),
+            };
+            out.push(vital);
+        } else if settings.lan {
+            out.push(
+                Vital::new(
+                    "proxy-https",
+                    Level::Warn,
+                    "Proxy HTTPS",
+                    "other machines can send keys and requests over plain HTTP",
+                )
+                .fix("configure `remuda proxy-https --cert FILE --key FILE` or restrict the proxy to loopback"),
+            );
+        }
+    }
+    let proxy = proxy.is_ok_and(|s| s.enabled);
     let mut needs = Vec::new();
     if !automated.is_empty() {
         needs.push("auto mode");
@@ -896,6 +932,47 @@ mod tests {
             out.contains("ok    Last refresh    under a minute ago, refreshed 1 login"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn proxy_https_reports_cleartext_invalid_and_expiring_certificates() {
+        use crate::proxy::settings::{File, Https};
+        let e = env(&OFFLINE);
+        let s = setup(&e);
+        let file = File::at(e.store.root().join(".proxy.json"));
+        let level = || find(&check(&e, &s, LiveState::SignedOut, None), "proxy-https").level;
+        file.edit(|p| {
+            p.enabled = true;
+            p.lan = true;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(level(), Level::Warn);
+
+        let https = Https {
+            certificate: e.tmp.path().join("cert.pem"),
+            key: e.tmp.path().join("key.pem"),
+        };
+        file.edit(|p| {
+            p.https = Some(https.clone());
+            Ok(())
+        })
+        .unwrap();
+        assert!(file.read().unwrap().lan);
+        assert_eq!(level(), Level::Bad);
+
+        let key = rcgen::KeyPair::generate().unwrap();
+        crate::fsx::write_private(&https.key, &key.serialize_pem()).unwrap();
+        let mut params = rcgen::CertificateParams::new(vec!["proxy.example".into()]).unwrap();
+        let now = std::time::SystemTime::now();
+        for (days, expected) in [(30, Level::Ok), (7, Level::Warn)] {
+            params.not_after = (now + std::time::Duration::from_secs(days * 86400)).into();
+            let cert = params.self_signed(&key).unwrap();
+            std::fs::write(&https.certificate, cert.pem()).unwrap();
+            assert_eq!(level(), expected);
+        }
+        assert!(https.expires(now_ms() + 8 * 86400000).is_err());
+        assert!(https.expires(0).is_err());
     }
 
     #[test]

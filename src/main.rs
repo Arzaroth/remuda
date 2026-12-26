@@ -10,6 +10,7 @@ mod gauge;
 mod http;
 mod interfaces;
 mod launchd;
+mod notify;
 mod paths;
 mod pins;
 mod planned;
@@ -29,6 +30,7 @@ mod usage;
 mod value;
 mod versions;
 mod warm;
+mod watch;
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, Write};
@@ -111,6 +113,9 @@ enum Cmd {
     /// Sign in or renew a stored login, updating the CLI if it uses that account.
     Login {
         name: String,
+        /// Renew an existing login on a watched proxy with an opted-in key.
+        #[arg(long, conflicts_with_all = ["force", "no_paste"])]
+        on: Option<String>,
         #[arg(short, long, default_value = commands::DEFAULT_PROVIDER, value_parser = PROVIDERS)]
         provider: String,
         /// Allow a different account to replace an inactive login.
@@ -313,6 +318,23 @@ enum Cmd {
         #[command(subcommand)]
         what: Option<RemoteCmd>,
     },
+    /// Check sign-ins on watched proxy servers.
+    Watch {
+        #[command(subcommand)]
+        what: Option<watch::Cmd>,
+    },
+    /// Set the proxy's certificate files or the HTTPS address clients use.
+    ProxyHttps {
+        #[arg(long, requires = "key")]
+        cert: Option<std::path::PathBuf>,
+        #[arg(long, requires = "cert")]
+        key: Option<std::path::PathBuf>,
+        #[arg(long)]
+        public_url: Option<String>,
+        /// Remove HTTPS settings and restrict the proxy to loopback.
+        #[arg(long, conflicts_with_all=["cert","key","public_url"])]
+        off: bool,
+    },
     /// Print a completion script for a shell.
     Completions { shell: clap_complete::Shell },
     /// Show the help of a command, or a topic: skill (a SKILL.md that tells
@@ -378,8 +400,10 @@ impl Cmd {
             Cmd::Pin { name, .. } => name.as_ref().map(|_| "pinning"),
             Cmd::Serve { .. } => Some("serving"),
             Cmd::Export { .. } => Some("exporting"),
+            Cmd::ProxyHttps { .. } => Some("configuring proxy HTTPS"),
             Cmd::Remote { .. } => Some("setting up remote access"),
-            Cmd::Import { .. }
+            Cmd::Watch { .. }
+            | Cmd::Import { .. }
             | Cmd::Restore { .. }
             | Cmd::Login { .. }
             | Cmd::Open { .. }
@@ -1327,6 +1351,7 @@ fn main() -> Result<()> {
 
     if let Cmd::Login {
         name,
+        on,
         provider,
         force,
         no_browser,
@@ -1353,6 +1378,9 @@ fn main() -> Result<()> {
             paste: pastes(*paste, *no_paste, &set),
             expect: None,
         };
+        if let Some(machine) = on {
+            return watch::login::cli(&store, machine, provider, name, prompt, out);
+        }
         return commands::login(&store, p, name, *force, prompt, out);
     }
     if let Cmd::Export {
@@ -1371,6 +1399,43 @@ fn main() -> Result<()> {
             passphrase_file.as_deref(),
             out,
         );
+    }
+    if let Cmd::Watch { what } = &command {
+        return watch::run(&store, what.as_ref(), false, out);
+    }
+    if let Cmd::ProxyHttps {
+        cert,
+        key,
+        public_url,
+        off,
+    } = &command
+    {
+        let _lock = store.lock()?;
+        let file = proxy::settings::File::at(store.root().join(".proxy.json"));
+        file.edit(|s| {
+            if *off {
+                s.lan = false;
+                s.https = None;
+                s.public_url = None;
+            } else {
+                if let (Some(certificate), Some(key)) = (cert, key) {
+                    let https = proxy::settings::Https {
+                        certificate: std::path::absolute(certificate)?,
+                        key: std::path::absolute(key)?,
+                    };
+                    https.expires(fsx::now_ms())?;
+                    s.https = Some(https);
+                } else if public_url.is_none() {
+                    bail!("supply --cert and --key, --public-url, or --off");
+                }
+                if let Some(url) = public_url {
+                    s.public_url = Some(proxy::settings::public_origin(url)?);
+                }
+            }
+            Ok(())
+        })?;
+        println!("Saved proxy settings");
+        return Ok(());
     }
     if let Cmd::Remote { what } = &command {
         return remote_access(&store, what.as_ref(), out);
@@ -1502,6 +1567,11 @@ fn main() -> Result<()> {
             if let Some(plan) = &plan {
                 let run = runs::Run::of(fsx::now_ms(), &plan.skipped, report, &result);
                 runs::record(&store, &run);
+                drop(_lock);
+                notify::local(&store, &providers, &plan.usable);
+                if let Err(error) = watch::run(&store, None, true, &mut io::sink()) {
+                    eprintln!("warning: cannot check watched machines: {error}");
+                }
             }
             result?;
             let skipped = plan.map_or(0, |p| p.skipped.len());
@@ -1582,6 +1652,8 @@ fn main() -> Result<()> {
         | Cmd::ShellInit { .. }
         | Cmd::Pin { .. }
         | Cmd::Serve { .. }
+        | Cmd::Watch { .. }
+        | Cmd::ProxyHttps { .. }
         | Cmd::Remote { .. }
         | Cmd::Open { .. }
         | Cmd::Completions { .. }

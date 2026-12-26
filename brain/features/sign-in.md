@@ -19,6 +19,15 @@ Without that snapshot, [`save_login` and `save_login_if`](../../crates/remuda-co
 require a new name unless forced.
 See [DEC-20261226-728f70](../decisions/DEC-20261226-728f70-active-sign-in.md).
 
+## Through a proxy key
+
+An opted-in key can start one browser or device sign-in at a time for an
+existing verified login. The desktop receives the authorization link and
+any device code. The proxy keeps the verifier, completes the exchange and
+saves only a matching account after checking the key again. A new attempt
+replaces an unfinished one on the same key. The user has ten minutes to
+begin completion. See [DEC-20261226-182919](../decisions/DEC-20261226-182919-proxy-relogin.md).
+
 ## Where it opens
 
 `[login]` in config.toml says where ([config.md](../architecture/config.md)),
@@ -134,7 +143,23 @@ called back. remuda opens no browser for it, the link is opened by hand there.
 
 The page offers the same flow in two calls; see [web-page.md](web-page.md).
 
+## Signing in on a watched machine
+
+`remuda login --on MACHINE NAME` and the local Status page start with
+the saved URL and proxy key. The page offers this action when the last check reported renewal permission. The desktop checks the provider link before
+showing it. A change to the URL or key during authorization invalidates
+the attempt. The desktop forwards the pasted code or waits for device
+authorization and refreshes the watch results after confirmation.
+The local page binds Begin to the displayed registration. When the login was
+saved but the active CLI write failed, the desktop refreshes status and
+directs the user to the server for recovery. See the [failure test](../../src/serve.rs)
+`watched_sign_in_refreshes_status_and_reports_a_failed_active_install`.
+See [DEC-20261226-e8741e](../decisions/DEC-20261226-e8741e-login-on.md).
+
 ## Sources
+
+- [Desktop sign-in](../../src/watch/login.rs) `remote_login_checks_provider_links_and_binds_the_original_destination`
+- [CLI tests](../../tests/cli.rs) `remote_login_sends_only_the_code_and_never_touches_the_local_login`
 
 - [src/browser.rs](../../src/browser.rs) `choose`, `Choice`, `desktop_session`, `BROWSERS`, `profile_dir`
 - [capture.rs](../../crates/remuda-core/src/capture.rs) `LoginTarget::save`, `import`
@@ -146,3 +171,4 @@ The page offers the same flow in two calls; see [web-page.md](web-page.md).
 - [crates/remuda-core/src/cursor.rs](../../crates/remuda-core/src/cursor.rs) `CursorPending`
 - [crates/remuda-core/src/antigravity.rs](../../crates/remuda-core/src/antigravity.rs) `AgyPending`, `Seat`, `Running`
 - [crates/remuda-core/src/apikey.rs](../../crates/remuda-core/src/apikey.rs) `KeyPending`
+- [Remote sign-in](../../src/serve/relogin.rs), [key switch](../../web/src/components/Proxy.tsx) and [key and account tests](../../src/serve.rs) `proxy_relogin_requires_the_same_key_and_account`

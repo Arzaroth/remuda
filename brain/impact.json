@@ -1,12 +1,16 @@
 {
   "brain/features/auto-mode.md": ["src/planned.rs", "src/auto.rs"],
   "brain/architecture/store.md": [
+    "src/watch.rs",
+    "src/notify.rs",
     "src/planned.rs",
     "crates/remuda-core/src/store.rs",
     "src/recovery.rs",
     "crates/remuda-core/src/ops.rs"
   ],
   "brain/features/refresh.md": [
+    "src/watch.rs",
+    "src/notify.rs",
     "src/recovery.rs",
     "tests/fixtures/tokengauge-codex-401.json"
   ],
@@ -15,11 +19,21 @@
     "crates/remuda-core/src/apikey.rs",
     "crates/remuda-core/src/oauth.rs"
   ],
+  "brain/features/sign-in.md": [
+    "src/serve/relogin.rs",
+    "src/watch/login.rs"
+  ],
   "brain/architecture/proxy.md": [
+    "src/serve/relogin.rs",
     "crates/remuda-proxy/src/*.rs",
     "src/proxy/*.rs"
   ],
+  "brain/features/routing.md": [
+    "src/proxy/scoped.rs",
+    "src/routing/mod.rs"
+  ],
   "brain/features/proxy.md": [
+    "src/proxy/scoped.rs",
     "src/proxy/traffic.rs",
     "src/serve/traffic.rs"
   ],
@@ -38,6 +52,8 @@
     ".repo/test"
   ],
   "brain/features/web-page.md": [
+    "web/src/components/Health.tsx",
+    "web/src/components/Proxy.tsx",
     "src/planned.rs",
     "web/src/quota.ts",
     "web/src/components/Quota.tsx",

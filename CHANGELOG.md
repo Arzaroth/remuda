@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Added
+
+- Renew an existing login on a watched server with `remuda login --on` or
+  the local Status page. Each proxy key can opt in to remote sign-in for
+  accounts within its permissions. The switch is off by default.
+  Reminders say where to sign in based on that permission. If the server
+  saves a login but cannot update the active CLI, the desktop reports which
+  step failed.
+
+- `remuda watch` monitors sign-ins on multiple proxies, lists the last
+  results on the local Status page and sends desktop reminders even when
+  the page is closed.
+
+- The refresh timer sends desktop reminders for local sign-ins at 7 days,
+  3 days and 24 hours left, then when sign-in is required.
+
+- Proxy clients can monitor sign-in status through `GET /remuda/v1/logins`
+  using their existing key, within its routing permissions.
+
+- `remuda proxy-https` serves HTTPS on the proxy port, reloads renewed
+  certificate files and sets the public address shown to clients. Status and
+  `remuda doctor` warn about certificates due to expire within 14 days.
+
 ## [0.55.0] - 2026-12-26
 
 ### Added

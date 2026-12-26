@@ -442,6 +442,10 @@ pub(crate) struct Grants<'a> {
 }
 
 impl Grants<'_> {
+    pub fn permits_account(&self, account: &Account) -> bool {
+        account.verified && self.allowed.contains(&account.id.as_str())
+    }
+
     pub fn permits_provider(&self, provider: &str) -> bool {
         self.allowed
             .iter()

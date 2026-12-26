@@ -29,6 +29,22 @@ The page copies both `export` lines for the chosen protocol and key.
 | `POST /v1/responses` | OpenAI responses |
 | `POST /v1/messages`, `/v1/messages/count_tokens` | Anthropic messages |
 | `GET /v1/models` | Anthropic's list shape when `anthropic-version` is sent, else OpenAI's |
+| `GET /remuda/v1/logins` | Read-only sign-in status for the logins this key can use |
+
+Each entry in `logins` contains `provider`, `name`, `state`, `canRelogin`
+and `refreshTokenExpiresAt` (Unix milliseconds or null). `canRelogin`
+requires a verified account, a supported provider and an opted-in key. The states are `ok`,
+`expiring` within a week, `needsSignIn` for expired or refused refresh
+tokens, and `unverified` for a credential whose sidecar no longer matches.
+Checking status never tries to repair a credential or renew a token.
+
+## Renewing an existing login
+
+Select a key on the proxy card and switch on Remote sign-in. Every key
+starts with this permission off. The key must already cover the verified
+login. Turning the switch off or deleting the key cancels pending sign-ins
+for that key. API-key providers require local setup. The account must match
+and the proxy never accepts a force flag.
 
 ## Which login answers
 
@@ -79,7 +95,10 @@ works only on a provider that takes Anthropic requests. A request that Codex get
 The card makes keys (`rmd-` and 32 random bytes), shows one masked with a
 button to reveal or copy it, and removes them. With no key, every client is
 refused. Keys, `enabled`, `port` and `lan` live in `<store>/.proxy.json` (0600),
-beside `.last-refresh.json`, outside any provider's directory. Switching the
+beside `.last-refresh.json`, outside any provider's directory. The private
+[`.proxy.local.json`](../decisions/DEC-20261226-f6c8f7-proxy-local-settings.md)
+stores HTTPS, the public URL and per-key renewal permissions. Older versions
+leave it alone when editing keys. Keep LAN off while running an older version. Switching the
 proxy on or off, or changing its port, takes effect at once, from the page or
 from a hand edit of the file; a port that cannot be bound is said on the card.
 
@@ -87,8 +106,19 @@ from a hand edit of the file; a port that cannot be bound is said on the card.
 
 The card's "Reachable from other machines" switch (`lan`) makes the proxy
 listen on every interface instead of `127.0.0.1`, and its base URLs and
-`export` lines then carry this machine's LAN address. Traffic is plain HTTP,
-keys included, so it is meant for a network the user trusts or a tailnet.
+`export` lines then carry this machine's LAN address unless a public URL is set.
+With the default HTTP transport, keys and requests travel in clear.
+
+Run `remuda proxy-https --cert CHAIN.pem --key KEY.pem` on the server
+to require HTTPS from other machines. The service must be able to read
+the chain and unencrypted private key. Local HTTP clients keep working.
+Add `--public-url https://proxy.example:8317` for the origin clients use,
+including the port when it differs from 443. The certificate must cover
+that host. An external HTTPS terminator can forward to loopback and use
+`--public-url` alone. This setting changes the page's examples only.
+`--off` clears the certificate paths and public URL and switches LAN off.
+The page's own listener is unchanged.
+
 On macOS 15 and later, accepting connections from the LAN needs no
 permission, but a connection remuda opens to a LAN address, from `serve` run
 as a LaunchAgent, fails with `EHOSTUNREACH` until remuda is allowed under
@@ -151,3 +181,7 @@ never holds a key, a token or anything a request said.
 - [src/proxy/](../../src/proxy/), [src/serve/traffic.rs](../../src/serve/traffic.rs), [its tests](../../src/serve/traffic/tests.rs)
 - [Attempts of one request](../../crates/remuda-proxy/tests/attempts.rs)
 - [web/src/components/Proxy.tsx](../../web/src/components/Proxy.tsx)
+- [HTTPS command](../../src/main.rs), [settings](../../src/proxy/settings.rs) and [CLI tests](../../tests/cli.rs)
+- [HTTPS and client URL tests](../../src/serve.rs), [page tests](../../web/src/proxy.test.ts)
+- [Visibility checks](../../src/proxy/scoped.rs) and [proxy status tests](../../src/serve.rs) `proxy_login_status_exposes_only_permitted_names_and_deadlines`
+- [Remote sign-in](../../src/serve/relogin.rs), [key switch](../../web/src/components/Proxy.tsx) and [key and account tests](../../src/serve.rs) `proxy_relogin_requires_the_same_key_and_account`

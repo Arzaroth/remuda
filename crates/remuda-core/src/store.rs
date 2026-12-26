@@ -188,7 +188,7 @@ impl Store {
         }))
     }
 
-    pub fn list(&self, provider: &str) -> Result<Vec<Entry>> {
+    fn names(&self, provider: &str) -> Result<Vec<String>> {
         validate_provider(provider)?;
         let dir = self.root.join(provider);
         let read = match fs::read_dir(&dir) {
@@ -198,8 +198,22 @@ impl Store {
                 return Err(e).with_context(|| format!("failed to read {}", dir.display()));
             }
         };
-        let names = inferfolio::credentials::names(read);
-        Ok(names
+        Ok(inferfolio::credentials::names(read))
+    }
+
+    pub fn list_checked(&self, provider: &str) -> Result<Vec<Entry>> {
+        self.names(provider)?
+            .iter()
+            .map(|name| {
+                self.get(provider, name)?
+                    .context("credential disappeared while reading the store")
+            })
+            .collect()
+    }
+
+    pub fn list(&self, provider: &str) -> Result<Vec<Entry>> {
+        Ok(self
+            .names(provider)?
             .iter()
             .filter_map(|n| match self.get(provider, n) {
                 Ok(entry) => entry,

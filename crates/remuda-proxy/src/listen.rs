@@ -1,5 +1,5 @@
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::io::Read;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::Backend;
 use super::forward;
 use crate::http::Response;
-use crate::http::{Head, LINGER, Slot, close_with, read_head, write_head};
+use crate::http::{Connection, Head, LINGER, Slot, close_with, read_head, write_head};
 use crate::provider::Format;
 
 /// Requests carry whole conversations, attachments included.
@@ -74,8 +74,8 @@ pub fn start<B: Backend + 'static>(backend: Weak<B>, port: u16, lan: bool) -> Re
 fn accept<B: Backend + 'static>(listener: TcpListener, backend: Weak<B>, stop: &AtomicBool) {
     let busy = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::SeqCst) && backend.strong_count() > 0 {
-        let stream = match listener.accept() {
-            Ok((stream, _)) => stream,
+        let (stream, peer) = match listener.accept() {
+            Ok(socket) => socket,
             Err(_) => {
                 std::thread::sleep(POLL);
                 continue;
@@ -93,7 +93,7 @@ fn accept<B: Backend + 'static>(listener: TcpListener, backend: Weak<B>, stop: &
         };
         let _ = std::thread::Builder::new().spawn(move || {
             let _slot = slot;
-            answer(backend.as_ref(), stream);
+            let _ = connect(backend.as_ref(), stream, peer.ip());
         });
     }
 }
@@ -127,12 +127,12 @@ pub fn error_body(format: Option<Format>, status: u16, message: &str) -> Value {
 }
 
 /// On the accepting thread, drains only what has already arrived.
-fn refuse(stream: TcpStream, status: u16, format: Option<Format>, message: &str) {
+fn refuse(stream: impl Connection, status: u16, format: Option<Format>, message: &str) {
     linger_refuse(stream, status, format, message, LINGER);
 }
 
 fn linger_refuse(
-    stream: TcpStream,
+    stream: impl Connection,
     status: u16,
     format: Option<Format>,
     message: &str,
@@ -156,23 +156,83 @@ pub(super) fn presented(head: &Head) -> Option<&str> {
         .map(str::trim)
 }
 
-fn answer(backend: &impl Backend, mut stream: TcpStream) {
+fn connect(backend: &impl Backend, stream: TcpStream, peer: IpAddr) -> Result<()> {
+    let deadline = Instant::now() + HEAD_WITHIN;
+    let Some(files) = backend.tls(peer)? else {
+        answer(backend, stream, peer, deadline);
+        return Ok(());
+    };
+    stream.set_read_timeout(Some(HEAD_WITHIN))?;
+    stream.set_write_timeout(Some(HEAD_WITHIN))?;
+    let mut first = [0];
+    if stream.peek(&mut first)? == 0 {
+        return Ok(());
+    }
+    if first[0] == 0x16 {
+        answer(backend, files.accept(stream, deadline)?, peer, deadline);
+    } else if peer.is_loopback() {
+        answer(backend, stream, peer, deadline);
+    } else {
+        refuse(stream, 400, None, "Use HTTPS on this proxy port");
+    }
+    Ok(())
+}
+
+fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, deadline: Instant) {
     let started = Instant::now();
     let at = crate::now_ms();
-    let Some(head) = read_head(&mut stream, Instant::now() + HEAD_WITHIN) else {
+    let Some(head) = read_head(&mut stream, deadline) else {
         refuse(stream, 400, None, "bad request");
         return;
     };
+    if !peer.is_loopback() && !stream.encrypted() && !matches!(backend.tls(peer), Ok(None)) {
+        return refuse(stream, 400, None, "Use HTTPS on this proxy port");
+    }
     let format = format_of(&head.path);
-    let key = presented(&head).and_then(|k| backend.authorize(k));
-    let Some(key) = key else {
+    let Some((token, key)) =
+        presented(&head).and_then(|k| backend.authorize(k).map(|key| (k, key)))
+    else {
         refuse(stream, 401, format, backend.authentication_hint());
         return;
     };
-    if stream.set_write_timeout(Some(WRITE_STALL)).is_err() {
+    if stream
+        .socket()
+        .set_write_timeout(Some(WRITE_STALL))
+        .is_err()
+    {
         return;
     }
     match (head.method.as_str(), head.path.as_str(), format) {
+        ("POST", "/remuda/v1/login", _) => {
+            if !peer.is_loopback() && !stream.encrypted() {
+                return refuse(stream, 403, None, "remote sign-in requires HTTPS");
+            }
+            let length = head
+                .header("Content-Length")
+                .and_then(|v| v.trim().parse::<usize>().ok());
+            if head.header("Transfer-Encoding").is_some() || !matches!(length, Some(1..=16384)) {
+                return refuse(stream, 400, None, "invalid sign-in request length");
+            }
+            let body = match read_body(&mut stream, &head) {
+                Ok(bytes) => serde_json::from_slice(&bytes),
+                Err((status, msg)) => return refuse(stream, status, None, msg),
+            };
+            let Ok(body) = body else {
+                return refuse(stream, 400, None, "invalid sign-in request");
+            };
+            let response = match backend.relogin(token, body) {
+                Ok(reply) => Response::json(200, reply),
+                Err(e) => Response::json(e.status, error_body(None, e.status, &e.message)),
+            };
+            return close_with(stream, &response, LINGER);
+        }
+        ("GET", "/remuda/v1/logins", _) => {
+            let response = match backend.login_status(token) {
+                Ok(status) => Response::json(200, status),
+                Err(e) => Response::json(e.status, error_body(None, e.status, &e.message)),
+            };
+            return close_with(stream, &response, LINGER);
+        }
         ("GET", "/v1/models" | "/models", _) => {
             let anthropic = head.header("anthropic-version").is_some();
             let body = forward::models(backend, anthropic, key.scope.as_ref()).to_string();
@@ -187,7 +247,7 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
             {
                 return;
             }
-            let body = match read_body(&stream, &head) {
+            let body = match read_body(&mut stream, &head) {
                 Ok(body) => body,
                 Err((status, message)) => return refuse(stream, status, Some(format), message),
             };
@@ -217,33 +277,29 @@ fn answer(backend: &impl Backend, mut stream: TcpStream) {
                 if let Some(seconds) = e.retry_after_secs {
                     response = response.with("Retry-After", seconds.to_string());
                 }
-                close_with(stream, &response, LINGER);
+                return close_with(stream, &response, LINGER);
             }
         }
-        _ => refuse(stream, 404, format, "the proxy has no such endpoint"),
+        _ => return refuse(stream, 404, format, "the proxy has no such endpoint"),
     }
+    stream.finish();
 }
 
 /// Reads with a deadline for each read and one for them all.
-struct Timed<'a> {
-    stream: &'a TcpStream,
+struct Timed<'a, C> {
+    stream: &'a mut C,
     until: Instant,
 }
 
-impl Read for Timed<'_> {
+impl<C: Connection> Read for Timed<'_, C> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let left = self
-            .until
-            .checked_duration_since(Instant::now())
-            .filter(|d| !d.is_zero())
-            .ok_or(ErrorKind::TimedOut)?;
-        self.stream.set_read_timeout(Some(left.min(BODY_STALL)))?;
-        let mut stream = self.stream;
-        stream.read(buf)
+        self.stream
+            .set_read_deadline(self.until.min(Instant::now() + BODY_STALL))?;
+        self.stream.read(buf)
     }
 }
 
-fn read_body(stream: &TcpStream, head: &Head) -> Result<Vec<u8>, (u16, &'static str)> {
+fn read_body(stream: &mut impl Connection, head: &Head) -> Result<Vec<u8>, (u16, &'static str)> {
     let timed = Timed {
         stream,
         until: Instant::now() + BODY_WITHIN,
@@ -317,6 +373,48 @@ fn read_line(reader: &mut impl Read) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxy_https_rejects_plaintext_before_authentication_even_during_enablement() {
+        use std::io::Write;
+        struct Secure(AtomicBool);
+        impl Backend for Secure {
+            type Provider = dyn crate::Provider<Login = ()>;
+
+            fn tls(&self, _: IpAddr) -> Result<Option<crate::tls::Files>> {
+                Ok(self
+                    .0
+                    .swap(true, Ordering::SeqCst)
+                    .then(|| crate::tls::Files {
+                        certificate: "unused".into(),
+                        key: "unused".into(),
+                    }))
+            }
+
+            fn authenticate(&self, _: &str) -> Option<String> {
+                panic!("plaintext reached authentication")
+            }
+
+            fn providers(&self) -> Vec<&Self::Provider> {
+                vec![]
+            }
+        }
+
+        for enabled in [true, false] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (socket, _) = listener.accept().unwrap();
+            client
+                .write_all(b"GET /models HTTP/1.1\r\nx-api-key: synthetic\r\n\r\n")
+                .unwrap();
+            client.shutdown(std::net::Shutdown::Write).unwrap();
+            let remote = IpAddr::from([192, 0, 2, 1]);
+            connect(&Secure(AtomicBool::new(enabled)), socket, remote).unwrap();
+            let mut reply = String::new();
+            client.read_to_string(&mut reply).unwrap();
+            assert!(reply.contains("Use HTTPS"), "{reply}");
+        }
+    }
 
     #[test]
     fn a_chunked_body_is_put_back_together() {

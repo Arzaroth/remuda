@@ -1,7 +1,8 @@
 import { createSignal, For, Show } from 'solid-js';
-import { plural } from '../format';
-import { act, now } from '../state';
-import type { State, Vital } from '../types';
+import { ago, date, plural } from '../format';
+import { act, load, now, toast } from '../state';
+import { api } from '../api';
+import type { State, Vital, Watched } from '../types';
 import { detail, parts, tone, worst } from '../vitals';
 
 export function healthTone(s: State): '' | 'warn' | 'bad' {
@@ -67,7 +68,79 @@ function Row(props: { v: Vital }) {
   );
 }
 
+type Target = { machine: string; registration: string; provider: string; name: string };
+type Pending = Target & { id: string; url: string; binding: string; needsCode: boolean; userCode: string | null };
+
+function Machine(props: { machine: Watched; disabled: boolean; start: (target: Target) => void }) {
+  const machine = () => props.machine;
+  const labels = { ok: 'OK', expiring: 'Sign-in ending soon', unverified: 'Unverified', needsSignIn: 'Sign in again' };
+  const problem = () => machine().problem;
+  const attention = () => machine().logins.some((row) => row.state !== 'ok');
+  return (
+    <div class="vital">
+      <span class={`dot ${problem() ? 'bad' : attention() ? 'warn' : 'good'}`} />
+      <div class="vital-body">
+        <div>
+          <b>{machine().name}</b> {machine().origin}
+        </div>
+        <div class="vital-fix">Last reached {ago(machine().updated, now())}</div>
+        <Show when={problem()}>{problem()}</Show>
+        <Show when={!problem() && !machine().logins.length}>No logins visible to this key</Show>
+        <For each={machine().logins}>
+          {(login) => (
+            <div>
+              <code>{login.provider}/{login.name}</code> · {labels[login.state]}
+              <Show when={login.refreshTokenExpiresAt}>{(end) => ` · ${date(end())}`}</Show>
+              <Show when={!login.canRelogin && login.state !== 'ok'}> · Sign in on {machine().name}</Show>
+              <Show when={login.canRelogin}>
+                {' '}
+                <button
+                  class="linkish"
+                  disabled={props.disabled}
+                  onClick={() => props.start({ machine: machine().name, registration: machine().registration, provider: login.provider, name: login.name })}
+                >
+                  Sign in
+                </button>
+              </Show>
+            </div>
+          )}
+        </For>
+      </div>
+    </div>
+  );
+}
+
 export function Health(props: { state: State }) {
+  const [pending, setPending] = createSignal<Pending>();
+  const [busy, setBusy] = createSignal(false);
+  const [code, setCode] = createSignal('');
+  const start = async (target: Target) => {
+    setBusy(true);
+    setCode('');
+    try {
+      const result = await api<Pending>('/api/watch/login', target);
+      setPending({ ...result, ...target });
+    } catch (error) {
+      toast((error as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const finish = async (login: Pending) => {
+    setBusy(true);
+    try {
+      const { machine, id, binding } = login;
+      await api('/api/watch/login/finish', { machine, id, binding, code: code().trim() || null });
+      toast(`Signed in to ${login.provider}/${login.name} on ${machine}`);
+    } catch (error) {
+      toast((error as Error).message, true);
+    } finally {
+      setCode('');
+      setPending(undefined);
+      setBusy(false);
+      await load();
+    }
+  };
   return (
     <div class="health">
       <div class="health-line">
@@ -75,6 +148,31 @@ export function Health(props: { state: State }) {
           Refresh tokens
         </button>
         <For each={props.state.health.vitals}>{(v) => <Row v={v} />}</For>
+        <Show when={props.state.watchError}><div>{props.state.watchError}</div></Show>
+        <For each={props.state.watched}>
+          {(machine) => <Machine machine={machine} start={start} disabled={busy() || !!pending()} />}
+        </For>
+        <Show when={pending()}>
+          {(login) => (
+            <div class="vital">
+              <div class="vital-body">
+                <b>Sign in to {login().provider}/{login().name} on {login().machine}</b>
+                <a href={login().url} target="_blank" rel="noopener noreferrer">Open the provider in a new tab</a>
+                <Show when={login().userCode}>{(value) => <span>Enter <code>{value()}</code> there.</span>}</Show>
+                <form class="inline" onSubmit={(event) => { event.preventDefault(); void finish(login()); }}>
+                  <Show when={login().needsCode}>
+                    <input type="password" autocomplete="off" placeholder="Paste authorization code" aria-label="Authorization code"
+                      value={code()} onInput={(event) => setCode(event.currentTarget.value)} />
+                  </Show>
+                  <button class="btn go" disabled={busy() || (login().needsCode && !code().trim())}>
+                    {busy() ? 'Waiting for sign-in' : 'Finish sign-in'}
+                  </button>
+                  <button class="btn" type="button" disabled={busy()} onClick={() => { setCode(''); setPending(undefined); }}>Close</button>
+                </form>
+              </div>
+            </div>
+          )}
+        </Show>
         <div>
           <span>
             Store <code>{props.state.store}</code>

@@ -129,11 +129,14 @@ mod tests {
             enabled: true,
             port: 0,
             lan: false,
+            https: None,
+            public_url: None,
             keys: vec![settings::Key {
                 id: "k".into(),
                 name: "test".into(),
                 key: KEY.into(),
                 scope: None,
+                relogin: false,
                 created: 0,
             }],
         }

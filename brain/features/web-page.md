@@ -652,6 +652,27 @@ the browser is not on remuda's machine.
 password, `remuda remote on --listen ADDRESS --name HOST` turns it on (both
 repeatable, `--loopback-only` for a front end alone), and `remuda remote off` ends it.
 
+## Watched machines
+
+Status on the local page shows the last successful contact, any error and
+the most recent login states from `remuda watch` or the timer. Reading page
+state performs no remote request. The page never receives watch keys.
+Remote page sessions receive no watch data. Only local sessions can call
+`/api/watch/login` and `/api/watch/login/finish`. [Status](../../web/src/components/Health.tsx)
+shows the checked provider link and the code prompt or device instructions.
+[Desktop sign-in](../../src/watch/login.rs) keeps the proxy key outside the page.
+The desktop checks the displayed registration digest before contacting a
+server. A replaced watch requires a reload. Status offers Sign in when the last
+response included `canRelogin: true`.
+Otherwise a warning directs the user to the server. See [the two-store
+test](../../src/serve.rs) `watched_sign_in_from_status_renews_only_the_server_and_updates_the_desktop`.
+
+## Remote sign-in permission
+
+The API proxy card shows a switch for the currently selected key. Changing
+the switch updates only that key and never starts a sign-in. The server
+checks its current value before storing a login.
+
 ## Sources
 
 - [src/planned.rs](../../src/planned.rs), [CLI tests](../../tests/cli.rs) and [forecast tests](../../web/src/quota.test.ts)
@@ -676,3 +697,5 @@ repeatable, `--loopback-only` for a front end alone), and `remuda remote off` en
   [usageView.ts](../../web/src/usageView.ts), [scale.ts](../../web/src/scale.ts), [insight tests](../../web/src/insight.test.ts)
 - [web/src/components/Glance.tsx](../../web/src/components/Glance.tsx), [compare.ts](../../web/src/compare.ts), [compare tests](../../web/src/compare.test.ts)
 - [web/src/components/Live.tsx](../../web/src/components/Live.tsx), [traffic.ts](../../web/src/traffic.ts), [traffic tests](../../web/src/traffic.test.ts)
+- [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`
+- [Remote sign-in](../../src/serve/relogin.rs), [key switch](../../web/src/components/Proxy.tsx) and [key and account tests](../../src/serve.rs) `proxy_relogin_requires_the_same_key_and_account`

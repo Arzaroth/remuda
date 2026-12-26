@@ -147,6 +147,11 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda reset list` and `remuda reset cancel ID` | Show or cancel plans |
 | `remuda auto` | Say which login auto mode would put each CLI on now, and why |
 | `remuda log [name] [-n N] [--json]` | Show what remuda did: switches and who made them, refreshes, auto mode, keep-warm, the proxy |
+| `remuda proxy-https --cert PATH --key PATH [--public-url URL]` | [Enable HTTPS on the proxy port](#https-for-the-proxy) |
+| `remuda watch add [url] [--name name]` | Check a proxy and remember its key on this machine |
+| `remuda watch` | Check all watched machines and list their sign-ins |
+| `remuda login --on <machine> <name>` | Renew the same account on a watched machine |
+| `remuda watch remove <name>` | Forget a machine and its key |
 | `remuda doctor [--json]` | Check what remuda relies on (the service, the refresh timer, TokenGauge, the logins, the CLIs' versions) and say how to fix what is wrong |
 | `remuda serve [--port N] [--no-browser]` | Do all of the above from a page in the browser, and run auto mode |
 | `remuda open [--no-browser] [--add]` | Open the page a running `serve` shows; `--add` opens it on the add-account sheet |
@@ -178,12 +183,56 @@ open their key page and ask for the key; Copilot asks for a GitHub token
 `cn`), and OpenRouter for an optional management key, which TokenGauge needs
 to show the account balance.
 
+## Monitor sign-ins on another machine
+
+Use a version of Remuda that supports watching on both your desktop and
+each server. [Set up HTTPS on the server's proxy](#https-for-the-proxy),
+then add it on your desktop. Enter the Remuda proxy key when prompted.
+
+```sh
+remuda watch add https://proxy.example.com:8317 --name box
+remuda watch
+```
+
+Without a URL, `remuda watch add` offers to reuse an Anthropic or OpenAI
+base URL and matching Remuda key from the environment. The command checks
+the connection before saving the key in the private local store. A
+restricted key shows only the logins it can use. For a tunnel, you can
+also use HTTP on a numeric loopback address. IPv6 addresses get a name
+starting with `ipv6-`. Use `--name` to choose a shorter one.
+
+Enable the refresh timer on your desktop to check watched machines every
+30 minutes. Reminders follow the local sign-in schedule. A machine that has not
+answered successfully for a day gets one alert until it recovers.
+The local page's Status view shows the last results. You can leave
+the page closed and run the timer without TokenGauge.
+
+To renew a login from your desktop, enable **Remote sign-in** on the
+server's proxy key. It starts off. Use **Sign in** on the local Status
+page or run one of these commands with an existing login name.
+
+```sh
+remuda login --on box work
+remuda login --on box -p codex work
+```
+
+Open the provider link and follow the prompt. Choose the same account.
+The server keeps the new credentials. Remote sign-in cannot add a login,
+replace it with a different account or take `--force`. If Remuda reports
+that the login was saved but the active CLI update failed, close that CLI
+on the server. Run `remuda doctor` there and check that the service can
+write the CLI's login files before using the saved login again.
+
+To stop monitoring a machine and delete its saved key from your desktop,
+run `remuda watch remove box`. The key still works on the server.
+
 ## Another machine
 
 `remuda export` on this machine and `remuda restore` on the new one copy the
-logins, `config.toml`, the proxy's settings (without its client keys) and
-TokenGauge's fleet, S3 keys included unless `--without-s3-keys`, so the new
-machine joins the fleet on its own. That needs TokenGauge on both machines,
+logins, `config.toml`, the proxy's settings and TokenGauge's
+fleet. Proxy keys, certificate and key paths, the public URL and watched
+machines stay local. The fleet includes S3 keys unless you pass
+`--without-s3-keys`, so the new machine can join on its own. That needs TokenGauge on both machines,
 with `--sync-export` on this one and `--sync-join` on the new one; when
 TokenGauge or its fleet key is missing here, export says so and goes on
 without the fleet. With wyrmyon or magic-wormhole installed,
@@ -581,7 +630,8 @@ remuda translates where the CLI's endpoint speaks another, so Claude Code runs
 on a Codex login with `--model gpt-5` and an OpenAI SDK on a Claude login. It
 listens on `127.0.0.1` unless "Reachable from other machines" is switched on,
 which listens on every interface and shows the LAN address in the base URLs.
-Traffic is plain HTTP, keys included. When ufw or firewalld blocks the port,
+By default, keys and requests travel over plain HTTP. Configure HTTPS before
+enabling access from other machines. When ufw or firewalld blocks the port,
 the card shows the command that opens it (`sudo ufw allow in on eth0 to any port 8317 proto tcp`),
 after `sudo ufw status numbered` when a deny for some machines may still refuse them.
 On macOS 15 and later, LAN clients can reach a `serve` started by its
@@ -589,6 +639,52 @@ LaunchAgent as they are, but a connection remuda itself opens to a LAN address
 fails with `EHOSTUNREACH` until remuda is allowed under System Settings,
 Privacy & Security, Local Network. A `serve` started from Terminal or over SSH
 is not held to it.
+
+An authenticated `GET /remuda/v1/logins` on the same port lists each
+login's CLI, name, sign-in state, refresh deadline and whether this key
+can renew it. An unrestricted
+key sees every stored login on the served CLIs. A scoped key sees only
+verified accounts permitted by both the key and an applicable alias.
+Checking status leaves credentials untouched.
+
+To let a trusted client renew an existing login, select its key on the
+API proxy card and turn on **Remote sign-in**. This is off for every key
+by default. Run `remuda watch` on your desktop to pick up a permission
+change immediately. The account must match the one already stored and be within
+the key's permissions. API-key logins cannot be replaced this way. Use
+HTTPS for connections from another machine.
+
+### HTTPS for the proxy
+
+On the machine running `remuda serve`, point the proxy at a PEM certificate
+chain and its matching unencrypted private key. Use a DNS name on the
+certificate and a chain your clients trust.
+
+```sh
+remuda proxy-https --cert /etc/remuda/fullchain.pem --key /etc/remuda/key.pem \
+  --public-url https://proxy.example.com:8317
+remuda doctor
+```
+
+Give the service user read access to both files and keep the key private.
+Turn on the API proxy and "Reachable from other machines" on the page.
+Remote clients must now use HTTPS on the existing proxy port. Copy the
+base URL and a proxy key from the page. Local clients can keep using
+`http://127.0.0.1:8317`. Each new TLS connection reads the files again,
+so certificate renewal needs no restart. Status and `remuda doctor` warn
+when the certificate has 14 days left.
+
+If a reverse proxy already handles HTTPS, keep Remuda on loopback and set
+only `remuda proxy-https --public-url https://proxy.example.com`. This
+changes the URLs the page offers clients. It leaves Remuda's own transport
+unchanged. Run `remuda proxy-https --off` to clear both settings and
+return to loopback. The web page has separate remote access settings.
+
+If you temporarily run an older version without proxy HTTPS, leave
+"Reachable from other machines" off. Turning it on there exposes HTTP.
+When you upgrade again, Remuda reads the local HTTPS settings and keeps
+remote sign-in enabled only for matching keys. Removing or rotating a key
+in the older version still takes effect.
 
 ## How a switch works
 
@@ -682,6 +778,13 @@ page and `remuda run` also warn a week ahead when the provider supplies an
 end date. Run `remuda login work` for Claude or `remuda login -p codex work`
 for Codex. Close any Codex or associated `remuda run` sessions first.
 
+The refresh timer also sends desktop reminders when a local sign-in has
+7 days, 3 days or 24 hours left, then when you need to sign in again. If
+your laptop was asleep, you get the most urgent reminder. Linux uses
+`notify-send` and macOS uses Notification Center. Each reminder names the
+login and shows the command to run. The timer works without TokenGauge
+or an open Remuda page.
+
 ## The store
 
 `$REMUDA_STORE`, else `$XDG_DATA_HOME/remuda/credentials`, else
@@ -704,6 +807,10 @@ copilot/<name>.json       {"key": ...}, a GitHub token
                           organization: <accountUuid>__<organizationUuid>),
                           email, capturedAt, label, the credential's
                           credsDigest, and Claude's oauthAccount block
+.proxy.json               proxy keys, port and HTTP listener settings
+.proxy.local.json         certificate paths, HTTPS listener settings, public URL and renewal grants
+.watch.json               watched machines, proxy keys and last results
+.sign-in-notices.json     last desktop reminder for each local login
 .dirs.json                where the last interactive command found each
                           CLI's login, for the refresh timer
 .rejected-<cli>-<digest>.json  capture time and digest of a refused refresh token

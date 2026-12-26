@@ -201,6 +201,15 @@ impl LoginTarget {
     }
 }
 
+#[derive(Debug)]
+pub struct SavedButNotInstalled(String);
+
+impl std::fmt::Display for SavedButNotInstalled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 fn persist_login(
     store: &Store,
     p: &dyn Provider,
@@ -227,13 +236,15 @@ fn persist_login(
     if let Some(live) = outgoing
         && let Err(error) = p.install(entry, Some(&live))
     {
-        let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
-        return Err(error.context(format!(
-            "saved {}, but could not update {}. A copy is in {}",
+        let recovery = match store.set_aside(p.id(), &entry.meta.account_id, &entry.creds) {
+            Ok(kept) => format!("A copy is in {}", kept.display()),
+            Err(why) => format!("Could not keep a recovery copy: {why}"),
+        };
+        return Err(error.context(SavedButNotInstalled(format!(
+            "saved {}, but could not update {}. {recovery}",
             entry.qualified(),
-            p.name(),
-            kept.display()
-        )));
+            p.name()
+        ))));
     }
     if let Some(marker) = marker {
         let _ = std::fs::remove_file(marker);
@@ -369,6 +380,7 @@ mod tests {
             .join(format!(".auth.json.remuda-{}", std::process::id()));
         std::fs::create_dir(&block).unwrap();
         let err = persist_login(&e.store, &p, &entry, Some(old.clone())).unwrap_err();
+        assert!(err.is::<SavedButNotInstalled>());
         assert!(err.to_string().contains("could not update"), "{err:#}");
         crate::ops::sync_live(&e.store, &p).unwrap();
         assert_eq!(e.store.get("codex", "work").unwrap().unwrap().creds, next);

@@ -14,6 +14,7 @@ title, a detail, and when there is one a `fix` and a list of `items`.
 | Vital | Says |
 | --- | --- |
 | `config` | Only when `config.toml` cannot be read: bad, since the rest is then checked as if it were empty |
+| `proxy-https` | For an enabled proxy, warns on plain HTTP over LAN or a certificate expiring within 14 days. A missing, mismatched, expired or future certificate and key pair is bad. The check reads local files without contacting the public host |
 | `serve` | Whether `remuda serve` runs, whether a remuda unit runs it, and whether its version is this binary's. Not running is bad when auto mode is on for a CLI, `[warm]` lists a login, the proxy or remote access is on, since they run only inside it; info otherwise. Running by hand is a warning in that case too, since it stops with its terminal. The fix restarts the service when it runs an older remuda, and points at `remuda --update` when this binary is the older one |
 | `remote` | Only once remote access is on, or its settings cannot be read: the names it answers to. Bad when a file cannot be read, or when no password or no name is set, so nothing is let in; a warning when an address it should listen on is not one of this machine's |
 | `boot` | Only once remote access is on, on Linux with systemd: a warning when the page would not come back by itself after a reboot. Either `remuda-serve.service` runs without being enabled, or it is enabled but logind keeps no linger file for the user (`units::linger_flag`), so it waits for their next login. A `serve` that is down or run by hand is left to the `serve` vital |
@@ -57,3 +58,4 @@ a bad one ([web-page.md](web-page.md)).
 - [src/serve.rs](../../src/serve.rs) `App::health`
 - [web/src/components/Health.tsx](../../web/src/components/Health.tsx)
 - [web/src/vitals.ts](../../web/src/vitals.ts)
+- [Certificate validity](../../src/proxy/settings.rs) and [proxy health tests](../../src/doctor.rs)

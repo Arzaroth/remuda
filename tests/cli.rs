@@ -175,6 +175,49 @@ impl Home {
 }
 
 #[test]
+fn proxy_https_keeps_older_listeners_local_and_rejects_bad_updates() {
+    let home = Home::new();
+    let file = home.path(".local/share/remuda/credentials/.proxy.json");
+    write(&file, &json!({"enabled": true, "lan": true, "port": 8787}));
+    let pair = rcgen::generate_simple_self_signed(vec!["proxy.example".into()]).unwrap();
+    let cert = home.path("chain.pem");
+    let key = home.path("private.pem");
+    std::fs::write(&cert, pair.cert.pem()).unwrap();
+    std::fs::write(&key, pair.signing_key.serialize_pem()).unwrap();
+    let args = [
+        "proxy-https",
+        "--cert",
+        cert.to_str().unwrap(),
+        "--key",
+        key.to_str().unwrap(),
+    ];
+    home.fails(&["proxy-https"]);
+    home.fails(&args[..3]);
+    home.ok(&args);
+    let settings = file.with_extension("local.json");
+    let secure = read(&settings);
+    assert_eq!(read(&file)["lan"], false);
+    assert_eq!(secure["httpsLan"], true);
+    assert_eq!(secure["https"]["certificate"], cert.to_str().unwrap());
+    assert_eq!(secure["https"]["key"], key.to_str().unwrap());
+    home.fails(&["proxy-https", "--public-url", "http://proxy.example"]);
+    let other = rcgen::generate_simple_self_signed(vec!["proxy.example".into()]).unwrap();
+    std::fs::write(&key, other.signing_key.serialize_pem()).unwrap();
+    home.fails(&args);
+    assert_eq!(read(&settings), secure);
+    home.ok(&["proxy-https", "--off"]);
+    let local = read(&file);
+    assert_eq!(local["lan"], false);
+    assert_eq!(local["port"], 8787);
+    assert!(read(&settings).get("httpsLan").is_none());
+    assert!(read(&settings).get("https").is_none());
+    home.ok(&["proxy-https", "--public-url", "https://proxy.example/"]);
+    assert_eq!(read(&settings)["publicUrl"], "https://proxy.example");
+    home.ok(&["proxy-https", "--off"]);
+    assert!(read(&settings).get("publicUrl").is_none());
+}
+
+#[test]
 fn two_accounts_imported_switched_and_removed() {
     let home = Home::new();
     let store = home.path(".local/share/remuda/credentials/claude");
@@ -822,6 +865,184 @@ fn updating_is_a_flag_as_in_tokengauge_and_tailgauge() {
         home.fails(&["--update", "--check-update"])
             .contains("cannot be used")
     );
+}
+
+#[test]
+fn remote_login_sends_only_the_code_and_never_touches_the_local_login() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let home = Home::new();
+    home.sign_in("local-access", "local-refresh", "local-account");
+    let before = read(&home.creds());
+    let mut server = mockito::Server::new();
+    let file = home.path(".local/share/remuda/credentials/.watch.json");
+    write(
+        &file,
+        &json!({"box":{"origin":server.url(),"key":"rmd-test","delivered":{},"updated":1,"logins":[],"offline":false}}),
+    );
+    let begin = server.mock("POST","/remuda/v1/login")
+        .match_header("authorization","Bearer rmd-test")
+        .match_body(mockito::Matcher::Json(json!({"action":"begin","provider":"claude","name":"work"})))
+        .with_body(json!({"url":"https://claude.com/cai/oauth/authorize?state=s","id":"ticket","needsCode":true}).to_string())
+        .expect(1).create();
+    let finish = server
+        .mock("POST", "/remuda/v1/login")
+        .match_header("authorization", "Bearer rmd-test")
+        .match_body(mockito::Matcher::Json(
+            json!({"action":"finish","id":"ticket","code":"private-code"}),
+        ))
+        .with_body(r#"{"renewed":true}"#)
+        .expect(1)
+        .create();
+    let fresh = server
+        .mock("GET", "/remuda/v1/logins")
+        .with_body(r#"{"logins":[]}"#)
+        .expect(1)
+        .create();
+    home.fails(&["login", "--on", "box", "work", "--force"]);
+    let mut child = home
+        .command(&["login", "--on", "box", "work", "--no-browser"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"private-code\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("Signed in to claude/work on box"));
+    for secret in ["private-code", "rmd-test", "local-refresh", "ticket"] {
+        assert!(!text.contains(secret));
+    }
+    assert_eq!(read(&home.creds()), before);
+    assert!(!file.parent().unwrap().join("claude/work.json").exists());
+    begin.assert();
+    finish.assert();
+    fresh.assert();
+}
+
+#[test]
+fn watch_checks_two_machines_with_private_keys_and_recovers_from_refusal() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    let home = Home::new();
+    let mut a = mockito::Server::new();
+    let mut b = mockito::Server::new();
+    let state = json!({"logins":[{"provider":"claude","name":"work","state":"needsSignIn","refreshTokenExpiresAt":null}]});
+    let first = a
+        .mock("GET", "/remuda/v1/logins")
+        .match_header("authorization", "Bearer rmd-one")
+        .with_body(state.to_string())
+        .expect(2)
+        .create();
+    let second = b
+        .mock("GET", "/remuda/v1/logins")
+        .match_header("authorization", "Bearer rmd-two")
+        .with_body(state.to_string())
+        .expect(4)
+        .create();
+    let add = |mut command: Command, input: &[u8]| {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("rmd-"));
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("rmd-"));
+    };
+    add(
+        home.command(&["watch", "add", &a.url(), "--name", "one"]),
+        b"rmd-one\n",
+    );
+    let mut from_env = home.command(&["watch", "add", "--name", "two"]);
+    from_env
+        .env("OPENAI_BASE_URL", format!("{}/v1", b.url()))
+        .env("OPENAI_API_KEY", "rmd-two");
+    add(from_env, b"y\n");
+    let path = home.path(".local/share/remuda/credentials/.watch.json");
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let list = home.ok(&["watch"]);
+    assert!(list.contains("one  http") && list.contains("two  http"));
+    assert_eq!(list.matches("claude/work  needs sign-in").count(), 2);
+    assert!(!list.contains("rmd-"));
+    first.assert();
+    first.remove();
+    let refused = a
+        .mock("GET", "/remuda/v1/logins")
+        .with_status(401)
+        .with_body("rmd-never-echo-this")
+        .expect(1)
+        .create();
+    let out = home.run(&["watch"]);
+    assert!(!out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("proxy refused this key"));
+    assert!(!text.contains("rmd-"));
+    assert_eq!(text.matches("claude/work").count(), 1);
+    refused.assert();
+    home.ok(&["watch", "remove", "one"]);
+    assert!(!std::fs::read_to_string(path).unwrap().contains("rmd-one"));
+    home.ok(&["refresh", "--scheduled"]);
+    second.assert();
+}
+
+#[test]
+fn scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.sign_in("secret-access", "secret-refresh", "u-work");
+    let mut creds = read(&home.creds());
+    creds["claudeAiOauth"]["refreshTokenExpiresAt"] = json!(now_ms() + 2 * 86_400_000);
+    write(&home.creds(), &creds);
+    home.ok(&["import", "work"]);
+    let notifier = home.path("bin/desktop");
+    std::fs::write(
+        &notifier,
+        r#"#!/bin/sh
+printf '%s\n' "$@" >> "$HOME/notified"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&notifier, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |args: &[&str]| {
+        let output = home
+            .command(args)
+            .env("REMUDA_TEST_NOTIFY", &notifier)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    run(&["refresh"]);
+    assert!(!home.path("notified").exists());
+    run(&["refresh", "--scheduled"]);
+    run(&["refresh", "--scheduled"]);
+    let sent = std::fs::read_to_string(home.path("notified")).unwrap();
+    assert_eq!(
+        sent.matches("claude/work sign-in ends within 3 days")
+            .count(),
+        1
+    );
+    assert!(sent.contains("remuda login work"));
+    assert!(!sent.contains("secret-"));
+    assert!(!sent.contains("@example.com"));
 }
 
 #[test]

@@ -24,6 +24,10 @@ live and stored files. See [DEC-20261226-9abf2a](../decisions/DEC-20261226-9abf2
 <store>/.routing/rules.json       local permissions and mappings, never exported
 <store>/.shims/{claude,codex,grok} optional links to remuda
 <store>/.lock
+<store>/.watch.json               private proxy keys, last results and delivered remote reminders
+<store>/.watch.lock               serializes watch changes separately from credential operations
+<store>/.sign-in-notices.json     last delivered desktop warning and capture time per login
+<store>/.sign-in-notices.lock     serializes local delivery after the store lock is released
 <store>/.rejected-<provider>-<seat digest>.json   last refused refresh token digest and capture time
 <store>/.remote.json              remote access settings: described in web.md
 <store>/.remote-auth.json         password hash and session hashes, under .remote-auth.lock, never exported
@@ -114,7 +118,12 @@ that if the credential cannot follow.
 CLI's login; see [distribution.md](distribution.md). `<store>/.last-refresh.json`
 records the last scheduled refresh for the page; see
 [../features/refresh.md](../features/refresh.md). `<store>/.proxy.json` holds
-the proxy's settings and access keys; see [proxy.md](proxy.md).
+the proxy's keys, port and HTTP settings. The private
+`.proxy.local.json` keeps TLS paths, the HTTPS LAN switch, public URL and
+digests of key registrations opted into renewal. A key must still exist and
+match its ID, creation time, secret and scope. See [proxy.md](proxy.md)
+and [the rollback test](../../src/proxy/settings.rs)
+`older_proxy_edits_keep_tls_without_restoring_revoked_or_rotated_keys`.
 `<store>/.last-switch.json`
 records when each provider was last switched; see
 [../features/switching.md](../features/switching.md). None is under a
@@ -223,3 +232,6 @@ and [opening tests](../../src/planned.rs).
 - [Run lines](../../crates/remuda-core/src/attribution.rs) `RunWatch`, and [tests/cli.rs](../../tests/cli.rs) `a_grok_session_and_a_nested_remuda_each_see_their_own_login`
 - [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)
 - [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)
+- [Reminder selection and delivery tests](../../src/notify.rs), [timer test](../../tests/cli.rs) `scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge`
+- [Watched sign-in](../../src/watch/login.rs) binds a pending attempt to the saved endpoint and key. The desktop saves only the refreshed watch status. The cached renewal permission guides the next notification.
+- [Watch settings and reminders](../../src/watch.rs), [CLI tests](../../tests/cli.rs) and [page redaction test](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`
