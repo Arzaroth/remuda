@@ -3573,6 +3573,51 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_proxy_failures_share_one_grant_and_allow_a_later_retry() {
+        let mut server = mockito::Server::new();
+        let e = env(&server.url());
+        e.stored("work", "u-work", -1);
+        e.sign_in(
+            e.store.get("claude", "work").unwrap().unwrap().creds,
+            account("u-work"),
+        );
+        let app = app(&e, &server.url());
+        let grant = server
+            .mock("POST", "/v1/oauth/token")
+            .with_status(503)
+            .expect(2)
+            .create();
+        let renew = || {
+            proxy::Backend::renew_expired(&app, &e.claude)
+                .unwrap_err()
+                .status
+        };
+        std::thread::scope(|s| {
+            let hold = app.store.lock().unwrap();
+            let a = s.spawn(renew);
+            let b = s.spawn(renew);
+            let start = Instant::now();
+            let joined = || {
+                app.renewals
+                    .lock()
+                    .unwrap()
+                    .get("claude")
+                    .is_some_and(|r| r.strong_count() == 2)
+            };
+            while !joined() && start.elapsed() < Duration::from_secs(5) {
+                std::thread::yield_now();
+            }
+            let together = joined();
+            drop(hold);
+            assert!(together);
+            assert_eq!(a.join().unwrap(), 503);
+            assert_eq!(b.join().unwrap(), 503);
+        });
+        assert_eq!(renew(), 503);
+        grant.assert();
+    }
+
+    #[test]
     fn the_proxy_only_asks_for_sign_in_on_a_definitive_refusal() {
         for (status, expected, enabled) in [(400, 401, true), (503, 503, true), (400, 401, false)] {
             let mut server = mockito::Server::new();
@@ -3590,7 +3635,7 @@ mod tests {
                 .mock("POST", "/v1/oauth/token")
                 .with_status(status)
                 .with_body(r#"{"error":"invalid_grant","detail":"private-value"}"#)
-                .expect(usize::from(enabled))
+                .expect(usize::from(enabled) + usize::from(enabled && status == 400))
                 .create();
             let renew = || proxy::Backend::renew_expired(&app, &e.claude).unwrap_err();
             let refusal = renew();
@@ -3600,6 +3645,20 @@ mod tests {
                 assert!(refusal.message.contains("claude/work"));
                 assert!(refusal.message.contains("remuda login work"));
                 assert_eq!(renew().status, 401);
+                let marker = e
+                    .store
+                    .root()
+                    .read_dir()
+                    .unwrap()
+                    .flatten()
+                    .find(|f| f.file_name().to_string_lossy().starts_with(".rejected-"))
+                    .unwrap()
+                    .path();
+                std::fs::remove_file(&marker).unwrap();
+                std::fs::create_dir(&marker).unwrap();
+                let retry = renew();
+                assert_eq!(retry.status, 401);
+                assert!(retry.message.contains("remuda login work"));
             } else {
                 assert!(!refusal.message.contains("remuda login"));
             }
@@ -4378,6 +4437,14 @@ mod tests {
             e.store.get("claude", "new").unwrap().unwrap().creds,
             account("u-new"),
         );
+        let (status, reply) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"name": "new", "again": false, "force": false}),
+        );
+        assert_eq!(status, 400);
+        assert!(reply["error"].as_str().unwrap().contains("already exists"));
         let (status, again) = call(
             &app,
             "POST",

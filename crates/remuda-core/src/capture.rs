@@ -273,3 +273,52 @@ pub fn plan_shown(p: &dyn Provider, e: &Entry) -> String {
         None => plan,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::testing::{OFFLINE, env, identity, oauth};
+
+    #[test]
+    fn library_saves_are_create_only_without_force() {
+        let e = env(&OFFLINE);
+        let done = |token| crate::provider::Login {
+            creds: oauth("a", token, 1000),
+            identity: identity("u-work"),
+        };
+        save_login(&e.store, &e.claude, "work", false, done("first")).unwrap();
+        let err = save_login(&e.store, &e.claude, "work", false, done("second")).unwrap_err();
+        assert!(err.to_string().contains("already exists"));
+        assert_eq!(e.stored_refresh_token("work").as_deref(), Some("first"));
+    }
+
+    #[test]
+    fn failed_codex_install_keeps_equal_expiry_tokens_through_sync() {
+        use crate::codex::testing::{auth, codex};
+        let e = env(&OFFLINE);
+        let p = codex(e.tmp.path(), &OFFLINE);
+        let old = auth("acct-1", "a", "old", 1_900_000_000);
+        let next = auth("acct-1", "b", "new", 1_900_000_000);
+        let entry = Entry::new("codex", "work", next.clone(), p.identify(&next).unwrap(), 1);
+        crate::fsx::write_json(&e.tmp.path().join("auth.json"), &old).unwrap();
+        let block = e
+            .tmp
+            .path()
+            .join(format!(".auth.json.remuda-{}", std::process::id()));
+        std::fs::create_dir(&block).unwrap();
+        let err = persist_login(&e.store, &p, &entry, Some(old.clone())).unwrap_err();
+        assert!(err.to_string().contains("could not update"), "{err:#}");
+        crate::ops::sync_live(&e.store, &p).unwrap();
+        assert_eq!(e.store.get("codex", "work").unwrap().unwrap().creds, next);
+        assert_eq!(p.live().unwrap(), Some(old.clone()));
+        std::fs::remove_dir(block).unwrap();
+        persist_login(&e.store, &p, &entry, Some(old)).unwrap();
+        assert_eq!(p.live().unwrap(), Some(next));
+        assert!(!e.store.root().read_dir().unwrap().any(|file| {
+            file.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".codex-install-")
+        }));
+    }
+}

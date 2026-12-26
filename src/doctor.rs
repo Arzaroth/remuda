@@ -1148,23 +1148,21 @@ mod tests {
         let mut gone = e.store.get("claude", "gone").unwrap().unwrap();
         gone.creds[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now_ms() - HOUR);
         e.store.save(&gone).unwrap();
-        write_json(
-            &e.store.root().join("claude/work.json"),
-            &oauth("a-torn", "r-torn", HOUR),
-        )
-        .unwrap();
+        let mut torn = oauth("a-torn", "r-torn", HOUR);
+        torn[crate::claude::OAUTH_KEY]["refreshTokenExpiresAt"] = json!(now_ms() + 2 * 24 * HOUR);
+        write_json(&e.store.root().join("claude/work.json"), &torn).unwrap();
         let s = setup(&e);
         let vitals = check(&e, &s, LiveState::SignedOut, Some(OURS));
         let logins = find(&vitals, "logins");
         assert_eq!(logins.level, Level::Bad);
         assert_eq!(logins.detail, "2 stored, 2 need attention");
         assert_eq!(
-            logins.items,
-            [
-                "claude/gone: needs sign-in. Run `remuda login gone`",
-                "claude/work: unverified, so it is not refreshed; sign it in again: `remuda login work`",
-            ]
+            logins.items[0],
+            "claude/gone: needs sign-in. Run `remuda login gone`"
         );
+        assert!(logins.items[1].contains("unverified, so it is not refreshed"));
+        assert!(logins.items[1].contains("sign-in ends"));
+        assert!(logins.items[1].contains("remuda login work"));
     }
 
     #[test]
