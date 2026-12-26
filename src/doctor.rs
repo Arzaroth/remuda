@@ -142,9 +142,37 @@ pub fn vitals(c: &Checkup) -> Vec<Vital> {
         .map(|l| l.provider.id())
         .filter(|id| config.auto.get(*id).is_some_and(|a| a.enabled))
         .collect();
-    let proxy = crate::proxy::settings::File::at(c.store.root().join(".proxy.json"))
-        .read()
-        .is_ok_and(|s| s.enabled);
+    let proxy = crate::proxy::settings::File::at(c.store.root().join(".proxy.json")).read();
+    if let Ok(settings) = &proxy
+        && settings.enabled
+    {
+        if let Some(https) = &settings.https {
+            let vital = match https.expires(c.now) {
+                Ok(end) if end - c.now <= 14 * 86400000 => Vital::new(
+                    "proxy-https",
+                    Level::Warn,
+                    "Proxy HTTPS",
+                    "the certificate expires within 14 days",
+                ),
+                Ok(_) => Vital::new(
+                    "proxy-https",
+                    Level::Ok,
+                    "Proxy HTTPS",
+                    "the certificate and key are readable and match",
+                ),
+                Err(error) => Vital::new(
+                    "proxy-https",
+                    Level::Bad,
+                    "Proxy HTTPS",
+                    format!("check the certificate and key: {error}"),
+                ),
+            };
+            out.push(vital);
+        } else if settings.lan {
+            out.push(Vital::new("proxy-https",Level::Warn,"Proxy HTTPS","other machines can send keys and requests over plain HTTP").fix("configure `remuda proxy-https --cert FILE --key FILE` or restrict the proxy to loopback"));
+        }
+    }
+    let proxy = proxy.is_ok_and(|s| s.enabled);
     let mut needs = Vec::new();
     if !automated.is_empty() {
         needs.push("auto mode");

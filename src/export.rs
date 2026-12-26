@@ -118,6 +118,11 @@ pub fn build(
     bundle.config = config::read(config_path)?;
     let proxy = crate::proxy::settings::File::at(proxy_path.to_owned()).read()?;
     if proxy != crate::proxy::settings::Settings::default() {
+        let mut proxy = proxy;
+        if proxy.https.take().is_some() {
+            proxy.lan = false;
+        }
+        proxy.public_url = None;
         let mut proxy = serde_json::to_value(proxy)?;
         proxy["keys"] = Value::Array(Vec::new());
         bundle.proxy = Some(proxy);
@@ -611,7 +616,10 @@ fn restore_proxy(
         let mut settings: crate::proxy::settings::Settings =
             serde_json::from_value(proxy.clone()).context("the ones sent are malformed")?;
         let file = crate::proxy::settings::File::at(path.to_owned());
-        settings.keys = file.read().context("they cannot be read")?.keys;
+        let here = file.read().context("they cannot be read")?;
+        settings.keys = here.keys;
+        settings.https = here.https;
+        settings.public_url = here.public_url;
         file.write(&settings)?;
         if settings.keys.is_empty() {
             writeln!(out, "set the proxy up as it was, with no client keys yet")?;

@@ -91,8 +91,10 @@ export function Proxy() {
         <div>
           <div class="lan-title">Reachable from other machines</div>
           <p class="muted">
-            Listens on every interface instead of 127.0.0.1 alone. Requests and keys cross the network unencrypted, so
-            keep it to a network you trust.
+            Listens on every interface.{' '}
+            {p().https
+              ? 'Other machines must use HTTPS. Local clients can still use HTTP.'
+              : 'Keys and requests travel over plain HTTP. Use remuda proxy-https to configure a certificate.'}
           </p>
         </div>
         <button

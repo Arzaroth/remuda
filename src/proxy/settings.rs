@@ -14,6 +14,60 @@ fn default_port() -> u16 {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Https {
+    pub certificate: PathBuf,
+    pub key: PathBuf,
+}
+
+impl Https {
+    pub fn files(&self) -> remuda_proxy::tls::Files {
+        remuda_proxy::tls::Files {
+            certificate: self.certificate.clone(),
+            key: self.key.clone(),
+        }
+    }
+
+    pub fn expires(&self, now: i64) -> Result<i64> {
+        use x509_cert::der::Decode;
+        let (_, leaf) = self.files().load()?;
+        let validity = x509_cert::Certificate::from_der(&leaf)?
+            .tbs_certificate
+            .validity;
+        let starts = i64::try_from(validity.not_before.to_unix_duration().as_millis())?;
+        let ends = i64::try_from(validity.not_after.to_unix_duration().as_millis())?;
+        if starts > now {
+            bail!("the proxy certificate is not valid yet");
+        }
+        if ends <= now {
+            bail!("the proxy certificate expired");
+        }
+        Ok(ends)
+    }
+}
+
+pub fn public_origin(input: &str) -> Result<String> {
+    let url = reqwest::Url::parse(input)?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        bail!("use an HTTPS origin such as https://server.example:8317");
+    }
+    let origin = url.origin().ascii_serialization();
+    if !origin
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b":/.-[]_".contains(&b))
+    {
+        bail!("invalid proxy host");
+    }
+    Ok(origin)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub enabled: bool,
@@ -22,6 +76,10 @@ pub struct Settings {
     /// Listens on every interface rather than on loopback alone.
     #[serde(default)]
     pub lan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https: Option<Https>,
+    #[serde(default, rename = "publicUrl", skip_serializing_if = "Option::is_none")]
+    pub public_url: Option<String>,
     #[serde(default)]
     pub keys: Vec<Key>,
 }
@@ -32,6 +90,8 @@ impl Default for Settings {
             enabled: false,
             port: DEFAULT_PORT,
             lan: false,
+            https: None,
+            public_url: None,
             keys: Vec::new(),
         }
     }
@@ -156,6 +216,9 @@ impl File {
                     || disk.settings.keys.iter().any(|k| k.scope.is_some())
                 {
                     return Err(invalid());
+                }
+                if let Some(url) = &disk.settings.public_url {
+                    disk.settings.public_url = Some(public_origin(url).map_err(|_| invalid())?);
                 }
                 disk.settings.keys.extend(disk.scoped);
                 Ok(disk.settings)

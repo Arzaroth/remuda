@@ -135,6 +135,8 @@ export type Proxy = {
   enabled: boolean;
   port: number;
   lan: boolean;
+  https?: boolean;
+  publicUrl?: string | null;
   host: string | null;
   firewall: Firewall | null;
   running: number | null;

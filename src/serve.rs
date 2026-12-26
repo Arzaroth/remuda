@@ -623,11 +623,14 @@ impl App {
         } else {
             Some("127.0.0.1".to_owned())
         };
-        let origin = format!(
-            "http://{}:{}",
-            host.as_deref().unwrap_or("127.0.0.1"),
-            running.map_or(s.port, |a| a.port())
-        );
+        let scheme = if s.https.is_some() { "https" } else { "http" };
+        let origin = s.public_url.clone().unwrap_or_else(|| {
+            format!(
+                "{scheme}://{}:{}",
+                host.as_deref().unwrap_or("127.0.0.1"),
+                running.map_or(s.port, |a| a.port())
+            )
+        });
         let providers: Vec<Value> = self
             .providers
             .iter()
@@ -649,6 +652,8 @@ impl App {
             "enabled": s.enabled,
             "port": s.port,
             "lan": s.lan,
+            "https": s.https.is_some(),
+            "publicUrl": s.public_url,
             "host": host,
             "firewall": self.proxy_firewall(&s),
             "running": running.map(|a| a.port()),
@@ -1386,6 +1391,15 @@ impl App {
 
 impl proxy::Backend for App {
     type Provider = dyn proxy::Inference;
+
+    fn tls(&self, peer: std::net::IpAddr) -> Result<Option<remuda_proxy::tls::Files>> {
+        let settings = self.proxy_file().read()?;
+        anyhow::ensure!(
+            settings.enabled && (settings.lan || peer.is_loopback()),
+            "proxy disabled"
+        );
+        Ok(settings.https.map(|h| h.files()))
+    }
 
     fn authentication_hint(&self) -> &'static str {
         "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one"
