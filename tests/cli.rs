@@ -194,8 +194,9 @@ fn proxy_https_keeps_older_listeners_local_and_rejects_bad_updates() {
     home.fails(&["proxy-https"]);
     home.fails(&args[..3]);
     home.ok(&args);
-    let secure = read(&file);
-    assert_eq!(secure["lan"], false);
+    let settings = file.with_extension("local.json");
+    let secure = read(&settings);
+    assert_eq!(read(&file)["lan"], false);
     assert_eq!(secure["httpsLan"], true);
     assert_eq!(secure["https"]["certificate"], cert.to_str().unwrap());
     assert_eq!(secure["https"]["key"], key.to_str().unwrap());
@@ -203,17 +204,17 @@ fn proxy_https_keeps_older_listeners_local_and_rejects_bad_updates() {
     let other = rcgen::generate_simple_self_signed(vec!["proxy.example".into()]).unwrap();
     std::fs::write(&key, other.signing_key.serialize_pem()).unwrap();
     home.fails(&args);
-    assert_eq!(read(&file), secure);
+    assert_eq!(read(&settings), secure);
     home.ok(&["proxy-https", "--off"]);
     let local = read(&file);
     assert_eq!(local["lan"], false);
     assert_eq!(local["port"], 8787);
-    assert!(local.get("httpsLan").is_none());
-    assert!(local.get("https").is_none());
+    assert!(read(&settings).get("httpsLan").is_none());
+    assert!(read(&settings).get("https").is_none());
     home.ok(&["proxy-https", "--public-url", "https://proxy.example/"]);
-    assert_eq!(read(&file)["publicUrl"], "https://proxy.example");
+    assert_eq!(read(&settings)["publicUrl"], "https://proxy.example");
     home.ok(&["proxy-https", "--off"]);
-    assert!(read(&file).get("publicUrl").is_none());
+    assert!(read(&settings).get("publicUrl").is_none());
 }
 
 #[test]

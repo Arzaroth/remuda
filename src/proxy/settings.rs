@@ -199,6 +199,27 @@ struct Stored {
     https_lan: Option<bool>,
 }
 
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Local {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    https: Option<Https>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    https_lan: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    public_url: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    renewals: std::collections::BTreeSet<String>,
+}
+
+fn registration(key: &Key) -> String {
+    inferfolio::credentials::digest(
+        serde_json::json!([key.id, key.created, key.key, key.scope])
+            .to_string()
+            .as_bytes(),
+    )
+}
+
 /// The settings file, read again on every use so the page, the listener and
 /// an editor never disagree.
 pub struct File {
@@ -208,6 +229,10 @@ pub struct File {
 impl File {
     pub fn at(path: PathBuf) -> Self {
         File { path }
+    }
+
+    fn local_path(&self) -> PathBuf {
+        self.path.with_extension("local.json")
     }
 
     pub fn read(&self) -> Result<Settings> {
@@ -221,6 +246,17 @@ impl File {
                 {
                     return Err(invalid());
                 }
+                disk.settings.keys.extend(disk.scoped);
+                if let Some(value) = read_json(&self.local_path())? {
+                    let local: Local = serde_json::from_value(value).map_err(|_| invalid())?;
+                    disk.settings.https = local.https;
+                    disk.https_lan = local.https_lan;
+                    disk.settings.public_url = local.public_url;
+                    for key in &mut disk.settings.keys {
+                        key.relogin = !local.renewals.is_empty()
+                            && local.renewals.contains(&registration(key));
+                    }
+                }
                 if let Some(url) = &disk.settings.public_url {
                     disk.settings.public_url = Some(public_origin(url).map_err(|_| invalid())?);
                 }
@@ -229,7 +265,6 @@ impl File {
                 } else if disk.https_lan.is_some() {
                     return Err(invalid());
                 }
-                disk.settings.keys.extend(disk.scoped);
                 Ok(disk.settings)
             }
             None => Ok(Settings::default()),
@@ -238,21 +273,39 @@ impl File {
 
     pub(crate) fn write(&self, settings: &Settings) -> Result<()> {
         let mut settings = settings.clone();
+        let mut local = Local {
+            https: settings.https.take(),
+            public_url: settings.public_url.take(),
+            ..Default::default()
+        };
+        if local.https.is_some() {
+            local.https_lan = Some(std::mem::take(&mut settings.lan));
+        }
+        for key in &mut settings.keys {
+            if std::mem::take(&mut key.relogin) {
+                local.renewals.insert(registration(key));
+            }
+        }
         let (scoped, unrestricted) = settings.keys.into_iter().partition(|k| k.scope.is_some());
         settings.keys = unrestricted;
-        // Versions without TLS must see a loopback-only listener.
-        let https_lan = settings
-            .https
-            .as_ref()
-            .map(|_| std::mem::take(&mut settings.lan));
-        write_json(
-            &self.path,
-            &serde_json::to_value(Stored {
-                settings,
-                scoped,
-                https_lan,
-            })?,
-        )
+        // An older writer can change keys without knowing about TLS or renewal.
+        let primary = serde_json::to_value(Stored {
+            settings,
+            scoped,
+            https_lan: None,
+        })?;
+        let path = self.local_path();
+        let previous = read_json(&path)?;
+        if read_json(&self.path)?.as_ref() != Some(&primary) {
+            write_json(&self.path, &primary)?;
+        }
+        if previous.is_some() || local != Local::default() {
+            let value = serde_json::to_value(local)?;
+            if previous.as_ref() != Some(&value) {
+                write_json(&path, &value)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn edit(&self, change: impl FnOnce(&mut Settings) -> Result<()>) -> Result<Settings> {
