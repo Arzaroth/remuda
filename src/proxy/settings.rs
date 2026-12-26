@@ -332,7 +332,7 @@ impl File {
         use std::time::{Duration, SystemTime};
         self.edit(|s| {
             ensure!(replace || s.https.is_none(), "HTTPS is already configured. Use --replace to rotate the certificate and pair clients again");
-            let origin = match url {
+            let origin = match url.or(s.public_url.as_deref()) {
                 Some(url) => public_origin(url)?,
                 None => {
                     let ip = super::lan_address().context("supply --public-url with the HTTPS address clients use")?;
