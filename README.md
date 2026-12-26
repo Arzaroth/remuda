@@ -651,6 +651,13 @@ page and `remuda run` also warn a week ahead when the provider supplies an
 end date. Run `remuda login work` for Claude or `remuda login -p codex work`
 for Codex. Close any Codex or associated `remuda run` sessions first.
 
+The refresh timer also sends desktop reminders when a local sign-in has
+7 days, 3 days or 24 hours left, then when you need to sign in again. If
+your laptop was asleep, you get the most urgent reminder. Linux uses
+`notify-send` and macOS uses Notification Center. Each reminder names the
+login and shows the command to run. The timer works without TokenGauge
+or an open Remuda page.
+
 ## The store
 
 `$REMUDA_STORE`, else `$XDG_DATA_HOME/remuda/credentials`, else
@@ -673,6 +680,7 @@ copilot/<name>.json       {"key": ...}, a GitHub token
                           organization: <accountUuid>__<organizationUuid>),
                           email, capturedAt, label, the credential's
                           credsDigest, and Claude's oauthAccount block
+.sign-in-notices.json     last desktop reminder for each local login
 .dirs.json                where the last interactive command found each
                           CLI's login, for the refresh timer
 .runs/<cli>/<name>/       a `remuda run` session's directory, until its

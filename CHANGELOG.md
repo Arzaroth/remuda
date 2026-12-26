@@ -4,6 +4,9 @@
 
 ### Added
 
+- The refresh timer sends desktop reminders for local sign-ins at 7 days,
+  3 days and 24 hours left, then when sign-in is required.
+
 - With TokenGauge 0.70.0 or later, every stored Antigravity login shows its own
   usage, and auto mode can switch between them.
 - The page, `remuda ls`, `doctor` and CLI launches warn about sign-ins that

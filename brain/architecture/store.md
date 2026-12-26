@@ -21,6 +21,8 @@ See the [failed installation test](../../crates/remuda-core/src/capture.rs).
 <store>/.routing/rules.json       local permissions and mappings, never exported
 <store>/.shims/{claude,codex,grok} optional links to remuda
 <store>/.lock
+<store>/.sign-in-notices.json     last delivered desktop warning and capture time per login
+<store>/.sign-in-notices.lock     serializes local delivery after the store lock is released
 <store>/.rejected-<provider>-<seat digest>.json   last refused refresh token digest and capture time
 <store>/.remote.json              remote access settings: described in web.md
 <store>/.remote-auth.json         password hash and session hashes, under .remote-auth.lock, never exported
@@ -200,3 +202,4 @@ The credential and sidecar formats read by TokenGauge are unchanged.
 - [Run lines](../../crates/remuda-core/src/attribution.rs) `RunWatch`, and [tests/cli.rs](../../tests/cli.rs) `a_grok_session_and_a_nested_remuda_each_see_their_own_login`
 - [crates/remuda-core/src/fsx.rs](../../crates/remuda-core/src/fsx.rs)
 - [crates/remuda-core/src/paths.rs](../../crates/remuda-core/src/paths.rs)
+- [Reminder selection and delivery tests](../../src/notify.rs), [timer test](../../tests/cli.rs) `scheduled_sign_in_notifications_do_not_need_the_page_or_tokengauge`

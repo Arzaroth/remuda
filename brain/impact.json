@@ -1,10 +1,12 @@
 {
   "brain/architecture/store.md": [
+    "src/notify.rs",
     "crates/remuda-core/src/store.rs",
     "src/recovery.rs",
     "crates/remuda-core/src/ops.rs"
   ],
   "brain/features/refresh.md": [
+    "src/notify.rs",
     "src/recovery.rs",
     "tests/fixtures/tokengauge-codex-401.json"
   ],
