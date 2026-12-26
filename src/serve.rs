@@ -1385,46 +1385,8 @@ impl App {
             _ => bail!("no such endpoint: {method} {path}"),
         }
     }
-}
 
-impl proxy::Backend for App {
-    type Provider = dyn proxy::Inference;
-
-    fn authentication_hint(&self) -> &'static str {
-        "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one"
-    }
-
-    fn authorize(&self, presented: &str) -> Option<remuda_proxy::Access> {
-        let settings = self.proxy_file().read().ok()?;
-        let key = settings.matching(presented)?;
-        Some(remuda_proxy::Access {
-            id: key.id.clone(),
-            scope: key.scope.as_ref().map(|s| remuda_proxy::Scope {
-                aliases: s.aliases.clone(),
-                fallback: s.fallback.clone(),
-            }),
-        })
-    }
-
-    fn select(
-        &self,
-        request: remuda_proxy::RouteRequest<'_>,
-    ) -> Result<remuda_proxy::Selection<'_, Self::Provider>, remuda_proxy::Refusal> {
-        proxy::scoped::Router {
-            store: &self.store,
-            config: &self.places.config,
-            snapshot: &self.places.snapshot,
-            memory: &self.routes,
-            settings: self.proxy_file(),
-        }
-        .choose(proxy::Backend::providers(self), request)
-    }
-
-    fn providers(&self) -> Vec<&Self::Provider> {
-        self.providers.iter().map(|p| p.as_ref()).collect()
-    }
-
-    fn renew_expired(&self, p: &Self::Provider) -> Result<(), remuda_proxy::Refusal> {
+    fn renew_proxy_login(&self, p: &dyn proxy::Inference) -> Result<(), remuda_proxy::Refusal> {
         let refuse = |status, message| remuda_proxy::Refusal {
             status,
             message,
@@ -1511,6 +1473,48 @@ impl proxy::Backend for App {
             Err(_) if ops::needs_sign_in(&self.store, p, &entry, fsx::now_ms()) => Err(sign_in()),
             Err(_) => Err(unavailable()),
         }
+    }
+}
+
+impl proxy::Backend for App {
+    type Provider = dyn proxy::Inference;
+
+    fn authentication_hint(&self) -> &'static str {
+        "send a remuda proxy key as a bearer token or x-api-key; the remuda page makes one"
+    }
+
+    fn authorize(&self, presented: &str) -> Option<remuda_proxy::Access> {
+        let settings = self.proxy_file().read().ok()?;
+        let key = settings.matching(presented)?;
+        Some(remuda_proxy::Access {
+            id: key.id.clone(),
+            scope: key.scope.as_ref().map(|s| remuda_proxy::Scope {
+                aliases: s.aliases.clone(),
+                fallback: s.fallback.clone(),
+            }),
+        })
+    }
+
+    fn select(
+        &self,
+        request: remuda_proxy::RouteRequest<'_>,
+    ) -> Result<remuda_proxy::Selection<'_, Self::Provider>, remuda_proxy::Refusal> {
+        proxy::scoped::Router {
+            store: &self.store,
+            config: &self.places.config,
+            snapshot: &self.places.snapshot,
+            memory: &self.routes,
+            settings: self.proxy_file(),
+        }
+        .choose(proxy::Backend::providers(self), request)
+    }
+
+    fn providers(&self) -> Vec<&Self::Provider> {
+        self.providers.iter().map(|p| p.as_ref()).collect()
+    }
+
+    fn renew_expired(&self, p: &Self::Provider) -> Result<(), remuda_proxy::Refusal> {
+        self.renew_proxy_login(p)
     }
 
     fn spent(&self, provider: &str, refused: Option<&str>) {

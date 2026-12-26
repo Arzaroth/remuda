@@ -191,37 +191,7 @@ impl LoginTarget {
             }
         }
         ensure_new_account(store, &entry)?;
-        let save = || {
-            let marker = outgoing
-                .as_ref()
-                .filter(|live| p.id() == "codex" && **live != entry.creds)
-                .map(|live| crate::ops::mark_rotation(store, &entry, live))
-                .transpose()?;
-            store.save(&entry)?;
-            Ok(marker)
-        };
-        let marker = save().or_else(|error: anyhow::Error| {
-            let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
-            Err(error.context(format!(
-                "could not save {}, its tokens are in {}",
-                entry.qualified(),
-                kept.display()
-            )))
-        })?;
-        if let Some(live) = outgoing
-            && let Err(error) = p.install(&entry, Some(&live))
-        {
-            let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
-            return Err(error.context(format!(
-                "saved {}, but could not update {}. A copy is in {}",
-                entry.qualified(),
-                p.name(),
-                kept.display()
-            )));
-        }
-        if let Some(marker) = marker {
-            let _ = std::fs::remove_file(marker);
-        }
+        persist_login(store, p, &entry, outgoing)?;
         let message = format!("signed in and {}", stored_message(p, &entry));
         logbook::note(
             store,
@@ -229,6 +199,46 @@ impl LoginTarget {
         );
         Ok(entry)
     }
+}
+
+fn persist_login(
+    store: &Store,
+    p: &dyn Provider,
+    entry: &Entry,
+    outgoing: Option<serde_json::Value>,
+) -> Result<()> {
+    let save = || {
+        let marker = outgoing
+            .as_ref()
+            .filter(|live| p.id() == "codex" && **live != entry.creds)
+            .map(|live| crate::ops::mark_rotation(store, entry, live))
+            .transpose()?;
+        store.save(entry)?;
+        Ok(marker)
+    };
+    let marker = save().or_else(|error: anyhow::Error| {
+        let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
+        Err(error.context(format!(
+            "could not save {}, its tokens are in {}",
+            entry.qualified(),
+            kept.display()
+        )))
+    })?;
+    if let Some(live) = outgoing
+        && let Err(error) = p.install(entry, Some(&live))
+    {
+        let kept = store.set_aside(p.id(), &entry.meta.account_id, &entry.creds)?;
+        return Err(error.context(format!(
+            "saved {}, but could not update {}. A copy is in {}",
+            entry.qualified(),
+            p.name(),
+            kept.display()
+        )));
+    }
+    if let Some(marker) = marker {
+        let _ = std::fs::remove_file(marker);
+    }
+    Ok(())
 }
 
 pub fn refuse_in_use(store: &Store, p: &dyn Provider, name: &str) -> Result<()> {
