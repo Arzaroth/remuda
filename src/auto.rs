@@ -808,6 +808,14 @@ reserve = { work = "workday" }
         let planned = rate(&w);
         w.planned_at = Some(at(192));
         assert_eq!(planned, rate(&w) * 6.);
+        w.resets_at = None;
+        w.minutes = Some(300);
+        w.used = 0;
+        let natural = rate(&w);
+        w.planned_at = None;
+        assert_eq!(natural, rate(&w));
+        w.planned_at = Some(at(2));
+        assert_eq!(rate(&w), natural * 2.5);
         w.planned_at = Some(at(-1));
         w.used = 100;
         assert_eq!(rate(&w), 0.);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HOUR, MIN } from './format';
-import { burn, capacity, hourAfter, knownFrom, logins, pick, project, rateAt, recorded, remaining, shares, steady, usual, weekly, type Login, type Point } from './quota';
+import { burn, capacity, hourAfter, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, shares, steady, usual, weekly, type Login, type Point } from './quota';
 import type { Combined, Window } from './types';
 
 const NOW = Date.UTC(2026, 10, 4, 12);
@@ -437,6 +437,33 @@ describe('pick', () => {
 });
 
 describe('planned resets', () => {
+  it('rejects a nonexistent local time instead of scheduling a different hour', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    try {
+      expect(localReset('2027-03-14T02:30')).toBeNull();
+      expect(localReset('2027-03-14T03:30')).toBe('2027-03-14T07:30:00.000Z');
+      expect(localReset('')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('labels only the planned login when two logins refill together', () => {
+    const a = login('natural', 50, HOUR);
+    const b = { ...login('planned', 40, 4 * HOUR), plans: [NOW + HOUR] };
+    const [first, second] = project([a, b], NOW, steady(0, NOW, []), NOW + 2 * HOUR).refills;
+    expect(first.name).toBe('natural');
+    expect(first.planned).toBeUndefined();
+    expect(second.planned).toBe(true);
+  });
+
+  it('limits the usual pace forecast to fourteen days even with a distant plan', () => {
+    const l = { ...login('work', 40, null), plans: [Date.UTC(2099, 0, 1)] };
+    const slots = Array(168).fill(0.1);
+    const week = { slots, days: 1, week: 16.8, own: [slots], unseen: [] };
+    expect(shares([l], NOW, 3, week)[0].empty).toBeNull();
+  });
+
   it('projects consecutive refills without changing the historical window or current balance', () => {
     const day = HOUR * 24;
     const window = { ...win(40, new Date(NOW + 6 * day).toISOString()), plannedResets: [NOW - HOUR, NOW + day, NOW + 2 * day] };

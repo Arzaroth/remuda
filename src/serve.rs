@@ -2719,6 +2719,103 @@ mod tests {
     }
 
     #[test]
+    fn planned_resets_need_all_logins_and_invalid_plans_hold_balancing() {
+        let e = env(&OFFLINE);
+        let app = on_perso(&e, true);
+        let now = crate::fsx::now_ms();
+        let file = e.store.root().join(".planned-resets.json");
+        let plan = json!({"id":"first","provider":"claude","at":now-1000,"created":now-2000});
+        fsx::write_json(&file, &json!([plan])).unwrap();
+        let seen = |login: &str| {
+            json!({"provider":"claude","credential":login,
+            "usage":{"primary":{"usedPercent":1,"windowMinutes":300,"openedAt":fsx::rfc3339(now)}}})
+        };
+        let check = |payloads: Value| {
+            fsx::write_json(
+                &places(&e).snapshot,
+                &json!({
+                    "meta":{"schemaVersion":2,"updatedAtMs":now}, "payloads":payloads
+                }),
+            )
+            .unwrap();
+            call(&app, "GET", "/api/state", Value::Null).1["plannedResets"].clone()
+        };
+        assert_eq!(check(json!([seen("perso")]))[0]["id"], "first");
+        assert_eq!(
+            check(json!([seen("perso"),{"provider":"claude","credential":"work","usage":{}}]))[0]["id"],
+            "first"
+        );
+        assert_eq!(check(json!([seen("perso"), seen("work")])), json!([]));
+        fsx::write_json(&file, &json!([plan, {}])).unwrap();
+        std::fs::write(
+            places(&e).config,
+            "[auto.claude]\nenabled = true\nbalance = true\nlogins = [\"work\", \"perso\"]\n",
+        )
+        .unwrap();
+        app.auto_round(&Zoned::now());
+        let state = call(&app, "GET", "/api/state", Value::Null).1;
+        let action = &state["auto"]["claude"]["decision"]["action"];
+        assert_eq!(action["kind"], "hold");
+        assert!(
+            action["why"]
+                .as_str()
+                .unwrap()
+                .contains("invalid planned resets")
+        );
+        assert!(state["planError"].is_string());
+    }
+
+    #[test]
+    fn planned_reset_follows_only_the_active_unnamed_reading() {
+        let e = env(&OFFLINE);
+        let app = on_perso(&e, true);
+        let now = crate::fsx::now_ms();
+        let at = |hours: i64| {
+            jiff::Timestamp::from_millisecond(now + hours * 3_600_000)
+                .unwrap()
+                .to_string()
+        };
+        let week = |hours| json!({"secondary":{"usedPercent":40,"windowMinutes":10080,"resetsAt":at(hours)}});
+        std::fs::write(
+            places(&e).config,
+            "[auto.claude]\nenabled = true\nbalance = true\nlogins = [\"work\", \"perso\"]\n",
+        )
+        .unwrap();
+        fsx::write_json(
+            &places(&e).snapshot,
+            &json!({
+                "meta":{"schemaVersion":2,"updatedAtMs":now},
+                "payloads":[{"provider":"claude","usage":week(144)},
+                            {"provider":"claude","credential":"work","usage":week(24)}]
+            }),
+        )
+        .unwrap();
+        let plan = |login: &str| json!({"id":"first","login":login,"provider":"claude","at":now+7_200_000,"created":now});
+        let file = e.store.root().join(".planned-resets.json");
+        fsx::write_json(&file, &json!([plan("perso")])).unwrap();
+        app.auto_round(&Zoned::now());
+        let state = || call(&app, "GET", "/api/state", Value::Null).1;
+        let s = state();
+        assert_eq!(
+            s["auto"]["claude"]["decision"]["action"]["kind"], "stay",
+            "{:?}",
+            s["auto"]
+        );
+        assert_eq!(
+            s["usage"]["providers"]["claude"]["windows"][0]["plannedResets"],
+            json!([now + 7_200_000])
+        );
+        fsx::write_json(&file, &json!([plan("work")])).unwrap();
+        let s = state();
+        let p = &s["usage"]["providers"]["claude"];
+        assert!(p["windows"][0]["plannedResets"].is_null());
+        assert_eq!(
+            p["accounts"]["work"]["windows"][0]["plannedResets"],
+            json!([now + 7_200_000])
+        );
+    }
+
+    #[test]
     fn auto_mode_moves_a_cli_off_a_maxed_login_then_waits_for_new_figures() {
         let e = env(&OFFLINE);
         let app = on_perso(&e, true);

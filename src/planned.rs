@@ -277,6 +277,12 @@ mod tests {
     use crate::auto::{Figures, figures};
 
     #[test]
+    fn a_reported_opening_wins_over_a_shifted_deadline() {
+        let w = json!({"minutes":300, "openedAt":1000, "resetsAt":"1970-01-01T05:10:00Z"});
+        assert_eq!(opening(&w), Some(1000));
+    }
+
+    #[test]
     fn only_observed_openings_confirm_a_planned_reset() {
         let now = Timestamp::now();
         let ms = now.as_millisecond();

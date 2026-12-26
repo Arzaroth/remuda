@@ -831,6 +831,18 @@ ceiling=92
         assert_eq!(decide(100, 0, false), None);
         assert_eq!(decide(1, 0, true), None);
         assert_eq!(decide(1, HOUR, false), None);
+        fsx::write_json(&e.store.root().join(".planned-resets.json"), &json!([{}])).unwrap();
+        assert_eq!(decide(1, 0, false).as_deref(), Some("work"));
+        fs::write(&config, "[auto.claude]\nlogins=[\"work\"]\nbalance=true\n").unwrap();
+        let inputs = Inputs::read(&e.store, "claude", &config, &snapshot).unwrap();
+        let error = routing
+            .decide("claude", &inputs, &["team"], None)
+            .err()
+            .unwrap();
+        assert!(
+            error.to_string().contains("invalid planned resets"),
+            "{error}"
+        );
     }
 
     #[test]
