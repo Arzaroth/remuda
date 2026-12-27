@@ -33,6 +33,8 @@ struct Session {
     /// not the artifact.
     #[serde(default)]
     paths: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    restore: Option<Value>,
     #[serde(default)]
     seen: i64,
 }
@@ -149,9 +151,14 @@ pub fn hook(store: &Store, p: &dyn Provider, seat: Seat, raw: &str) -> Result<Op
     };
     let mut ledger = load(store);
     let now = now_ms();
+    if ledger.sessions.values().any(|s| s.restore.is_some()) {
+        eprintln!(
+            "warning: an older artifact hook recorded a pending restore. Check the active Claude login. This hook leaves it unchanged."
+        );
+    }
     ledger
         .sessions
-        .retain(|_, s| now.saturating_sub(s.seen) < FORGET_MS);
+        .retain(|_, s| s.restore.is_some() || now.saturating_sub(s.seen) < FORGET_MS);
     let session = ledger.sessions.entry(input.session_id.clone()).or_default();
     session.seen = now;
     if input.hook_event_name == "PostToolUse" {
