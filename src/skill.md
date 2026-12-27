@@ -28,7 +28,9 @@ ambiguous, select the intended login explicitly.
 - Edit a copy and run `remuda artifact update URL edited.html --base original.html`.
   On conflict read again and merge. Verify uncertain writes before retrying.
 - Only use `remuda artifact create FILE.html` when a new page is requested.
-  Never create a copy to work around an update failure.
+  Never create a copy to work around an update failure. If a publish reports
+  `owner_recorded: false`, keep the verified URL and use an owned read with
+  `--account NAME` to repair the local record once the store is writable.
 - Permanent deletion requires explicit user intent and confirmation at a
   terminal with `remuda artifact delete URL --interactive`.
 

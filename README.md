@@ -157,6 +157,7 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda serve [--port N] [--no-browser]` | Do all of the above from a page in the browser, and run auto mode |
 | `remuda open [--no-browser] [--add]` | Open the page a running `serve` shows; `--add` opens it on the add-account sheet |
 | `remuda remote [password\|on\|off]` | Show or change whether the page answers other machines, [with a password](#from-another-machine) |
+| `remuda artifact` | [Manage Claude HTML pages](#claude-code-artifacts) without changing the active login |
 | `remuda help skill` | Print a SKILL.md that tells Claude Code sessions how to live with remuda, with the artifact hook's settings |
 | `remuda completions <shell>` | Print a completion script |
 | `remuda --update` | Replace the binary with the latest release |
@@ -384,7 +385,14 @@ specialized editors.
 
 The hook shares the account records with the command. It warns on native
 calls under another login and blocks a file-only republish that could make a
-duplicate, including when a known file has no confirmed owner. The old `REMUDA_ARTIFACT_SWITCH` setting has no effect.
+duplicate, including when a known file has no confirmed owner. The old
+`REMUDA_ARTIFACT_SWITCH` setting has no effect. If you previously opted in,
+let those calls finish before upgrading. The new hook preserves pending
+restore records and warns about them. Check the active login if warned.
+
+If a verified publish returns `owner_recorded: false`, keep its URL. Once the
+store is writable, read the page with `--account NAME` to record the owner
+again. Do not republish to repair the local record.
 
 ```bash
 mkdir -p ~/.claude/skills/remuda   # or wherever your skills live

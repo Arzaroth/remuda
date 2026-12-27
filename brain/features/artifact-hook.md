@@ -41,7 +41,10 @@ confirmation of the resolved ID.
 store lock after the requests finish. Owned reads, verified owned publishes
 and mine listings teach ownership. A shared editor never becomes the owner
 by editing. Native publishes also remember file paths by session. Inactive
-sessions expire after 30 days.
+sessions expire after 30 days. A session with a pending legacy restore is
+retained and triggers a warning. Only the old opt-in hook can complete that
+restore. A verified publish returns its URL even when recording ownership
+fails. For `owner_recorded: false`, recover with an owned read or mine listing.
 
 Claude Code runs `remuda hook artifact` for Artifact, ArtifactComments and
 ArtifactData. PostToolUse learns from successful native publishes and mine
