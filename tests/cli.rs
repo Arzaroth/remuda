@@ -2275,6 +2275,52 @@ fn the_artifact_hook_never_moves_the_login_even_with_the_old_opt_in() {
 }
 
 #[test]
+fn artifact_commands_share_the_hook_ledger_and_leave_the_login_alone() {
+    let home = Home::new();
+    home.sign_in("a-home", "r-home", "u-home");
+    let mut free = read(&home.creds());
+    free["claudeAiOauth"]["subscriptionType"] = json!("free");
+    write(&home.creds(), &free);
+    home.ok(&["import", "home"]);
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let before = read(&home.creds());
+    let owner=home.api.borrow_mut().mock("GET","/api/frame/artifacts?rel=mine&kind=page&sort=last_viewed&limit=25")
+        .match_header("authorization","Bearer a-home")
+        .with_body(json!({"artifacts":[{"id":"12345678-9abc-4def-8123-456789abcdef","rel":"mine","kind":"page","open_url":"https://claude.ai/artifact/P"}]}).to_string()).create();
+    let result = home.ok(&["artifact", "list", "--account", "home"]);
+    assert!(result.contains("https://claude.ai/artifact/P"));
+    owner.assert();
+    let said = home.hook(
+        "PreToolUse",
+        json!({"action":"read","url":"https://claude.ai/artifact/P"}),
+        Value::Null,
+    );
+    assert!(
+        said.contains("home published") && said.contains("remuda artifact read"),
+        "{said}"
+    );
+    assert!(
+        home.ok(&["artifact", "--account", "work", "check"])
+            .contains("work")
+    );
+    assert!(
+        home.fails(&[
+            "artifact",
+            "delete",
+            "https://claude.ai/artifact/P",
+            "--interactive"
+        ])
+        .contains("terminal")
+    );
+    assert!(
+        home.fails(&["artifact", "delete", "https://claude.ai/artifact/P"])
+            .contains("--interactive")
+    );
+    assert_eq!(read(&home.creds()), before);
+}
+
+#[test]
 fn help_prints_the_skill_and_each_command() {
     let home = Home::new();
     let skill = home.ok(&["help", "skill"]);

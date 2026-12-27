@@ -292,3 +292,6 @@ fn publish(client: &Client, html: &Html, prior: Option<&Page>, icon: Option<&str
         .deploy(&body, prior, content.as_bytes())
         .context("publish failed or could not be verified. Check the live page before retrying")
 }
+
+#[cfg(test)]
+mod tests;
