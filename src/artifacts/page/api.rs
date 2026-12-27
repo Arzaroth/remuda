@@ -288,7 +288,14 @@ impl<'a> Client<'a> {
             prior.is_none_or(|p| p.id == id),
             "unexpected publish target"
         );
-        self.verify(id, &result["version"], prior, content)
+        ensure!(uuid(id), "invalid page identifier");
+        let verified = self.verify(id, &result["version"], prior, content);
+        if prior.is_none() {
+            return verified.with_context(|| format!(
+                "Frame returned a page ID. Check it with the same account before creating another page: remuda artifact read https://claude.ai/artifact/{id}"
+            ));
+        }
+        verified
     }
 
     fn verify(
