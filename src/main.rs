@@ -352,8 +352,7 @@ enum Cmd {
     /// Claude Code sessions how to live with remuda, and the artifact hook).
     Help { topic: Vec<String> },
     /// Run by Claude Code's hooks on its artifact tools: `remuda hook artifact`
-    /// reads the event on stdin and switches to the login that published the
-    /// artifact for the call. Never fails the call.
+    /// reads the event on stdin and advises on ownership.
     #[command(hide = true)]
     Hook { what: String },
     /// Run by `--update` as the new binary: bring the installed units up to
@@ -1144,13 +1143,9 @@ fn hook(store: &Store, claude: &Claude, what: &str) -> Result<()> {
     let pinned = run_login(store);
     let seat = match &pinned {
         Some(name) => artifacts::Seat::Run(name),
-        None => artifacts::Seat::Live {
-            switch: std::env::var(artifacts::SWITCH_VAR).is_ok_and(|v| v == "1"),
-        },
+        None => artifacts::Seat::Live,
     };
-    let pause = || std::thread::sleep(std::time::Duration::from_millis(500));
-    let nudge = || gauge::nudge(&paths::tokengauge_snapshot());
-    match artifacts::hook(store, claude, seat, &raw, &pause, &nudge) {
+    match artifacts::hook(store, claude, seat, &raw) {
         Ok(Some(out)) => println!("{out}"),
         Ok(None) => {}
         Err(e) => eprintln!("remuda hook artifact: {e:#}"),

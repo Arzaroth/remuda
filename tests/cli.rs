@@ -2240,7 +2240,7 @@ impl Home {
 }
 
 #[test]
-fn the_artifact_hook_moves_the_login_only_for_a_session_that_asked() {
+fn the_artifact_hook_never_moves_the_login_even_with_the_old_opt_in() {
     let home = Home::new();
     assert_eq!(home.hook("PreToolUse", json!({}), Value::Null), "");
 
@@ -2256,7 +2256,7 @@ fn the_artifact_hook_moves_the_login_only_for_a_session_that_asked() {
     );
     home.ok(&["use", "work"]);
 
-    for switch in [None, Some("0")] {
+    for switch in [None, Some("0"), Some("1")] {
         let said = home.hook_as("PreToolUse", page.clone(), Value::Null, switch);
         assert!(said.contains(r#""permissionDecision":"deny""#), "{said}");
         assert_eq!(
@@ -2265,24 +2265,13 @@ fn the_artifact_hook_moves_the_login_only_for_a_session_that_asked() {
         );
     }
 
-    let said = home.hook_as("PreToolUse", page.clone(), Value::Null, Some("1"));
-    let said: Value = serde_json::from_str(&said).unwrap();
-    let text = said["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap();
-    assert!(text.contains("from work to perso"), "{text}");
-    assert_eq!(
-        read(&home.creds())["claudeAiOauth"]["refreshToken"],
-        "r-perso"
-    );
-
     home.hook_as("PostToolUse", page, published, Some("1"));
     assert_eq!(
         read(&home.creds())["claudeAiOauth"]["refreshToken"],
         "r-work"
     );
     let log = home.ok(&["log", "-n", "2"]);
-    assert_eq!(log.matches("[artifact hook]").count(), 2, "{log}");
+    assert_eq!(log.matches("[artifact hook]").count(), 0, "{log}");
 }
 
 #[test]
