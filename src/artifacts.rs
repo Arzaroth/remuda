@@ -35,6 +35,8 @@ struct Session {
     paths: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     restore: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    completed_restore: Option<Value>,
     #[serde(default)]
     seen: i64,
 }
@@ -140,15 +142,14 @@ fn target(input: &Input, session: &Session) -> Option<String> {
 pub fn hook(store: &Store, p: &dyn Provider, seat: Seat, raw: &str) -> Result<Option<Value>> {
     let input: Input = serde_json::from_str(raw)?;
     if !TOOLS.contains(&input.tool_name.as_str())
-        || !matches!(input.hook_event_name.as_str(), "PreToolUse" | "PostToolUse")
+        || !matches!(
+            input.hook_event_name.as_str(),
+            "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
+        )
     {
         return Ok(None);
     }
     let _lock = store.lock()?;
-    let current = match seat {
-        Seat::Live => live(store, p)?,
-        Seat::Run(name) => login(store, p, name)?,
-    };
     let mut ledger = load(store);
     let now = now_ms();
     if ledger.sessions.values().any(|s| s.restore.is_some()) {
@@ -156,6 +157,21 @@ pub fn hook(store: &Store, p: &dyn Provider, seat: Seat, raw: &str) -> Result<Op
             "warning: an older artifact hook recorded a pending restore. Check the active Claude login. This hook leaves it unchanged."
         );
     }
+    if input.hook_event_name != "PreToolUse"
+        && let Some(session) = ledger.sessions.get_mut(&input.session_id)
+        && let Some(pending) = session.restore.take()
+    {
+        session.completed_restore = Some(pending);
+        session.seen = now;
+        save(store, &ledger);
+    }
+    if input.hook_event_name == "PostToolUseFailure" {
+        return Ok(None);
+    }
+    let current = match seat {
+        Seat::Live => live(store, p)?,
+        Seat::Run(name) => login(store, p, name)?,
+    };
     ledger
         .sessions
         .retain(|_, s| s.restore.is_some() || now.saturating_sub(s.seen) < FORGET_MS);
