@@ -167,7 +167,7 @@ impl<'a> Client<'a> {
         ))
     }
 
-    pub fn resolve(&self, target: &str) -> Result<Page> {
+    fn lookup(&self, target: &str) -> Result<Value> {
         let mut cursor = None;
         let mut seen = BTreeSet::new();
         loop {
@@ -184,14 +184,7 @@ impl<'a> Client<'a> {
                     row["plain_page"] == true,
                     "this artifact requires its native editor"
                 );
-                let id = field(&row, "id")?;
-                let mut page = self.read(id)?;
-                ensure!(
-                    key == Some(slug(&page.url)?) && page.owned == (row["rel"] == "mine"),
-                    "page identity or owner changed"
-                );
-                page.description = row["description"].as_str().map(str::to_owned);
-                return Ok(page);
+                return Ok(row);
             }
             let Some(next) = listing.next_page_token.filter(|s| !s.is_empty()) else {
                 bail!("page not found for this login. Use --account to select another login")
@@ -199,6 +192,18 @@ impl<'a> Client<'a> {
             ensure!(seen.insert(next.clone()), "repeated artifact page token");
             cursor = Some(next);
         }
+    }
+
+    pub fn resolve(&self, target: &str) -> Result<Page> {
+        let row = self.lookup(target)?;
+        let mut page = self.read(field(&row, "id")?)?;
+        ensure!(
+            slug(field(&row, "open_url")?)? == slug(&page.url)?
+                && page.owned == (row["rel"] == "mine"),
+            "page identity or owner changed"
+        );
+        page.description = row["description"].as_str().map(str::to_owned);
+        Ok(page)
     }
 
     fn read(&self, id: &str) -> Result<Page> {
