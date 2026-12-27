@@ -1401,6 +1401,16 @@ mod tests {
         assert_eq!(hook.level, Level::Warn);
         assert!(hook.detail.contains("PostToolUse"), "{}", hook.detail);
 
+        hooks(&["PreToolUse", "PostToolUse"]);
+        let v = check(&e, &s, on("work"), Some(OURS));
+        let hook = find(&v, "artifact-hook");
+        assert_eq!(hook.level, Level::Warn);
+        assert!(
+            hook.detail.contains("PostToolUseFailure"),
+            "{}",
+            hook.detail
+        );
+
         hooks(&HOOK_EVENTS);
         let v = check(&e, &s, on("work"), Some(OURS));
         assert_eq!(find(&v, "artifact-hook").level, Level::Ok);

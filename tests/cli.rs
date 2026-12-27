@@ -2390,6 +2390,20 @@ fn help_prints_the_skill_and_each_command() {
     let skill = home.ok(&["help", "skill"]);
     assert!(skill.starts_with("---\nname: remuda\n"), "{skill}");
     assert!(skill.contains("remuda hook artifact"));
+    let example = skill
+        .split_once("```json\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0;
+    let settings: Value = serde_json::from_str(example).unwrap();
+    for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
+        assert_eq!(
+            settings["hooks"][event][0]["hooks"][0]["command"],
+            "remuda hook artifact"
+        );
+    }
     assert!(
         home.ok(&["help", "use"])
             .contains("Make a stored credential")

@@ -642,6 +642,37 @@ mod tests {
     }
 
     #[test]
+    fn failed_legacy_archive_warns_before_rollback_and_can_be_retried() {
+        let e = two();
+        let pending = json!({"on":"perso","back":"work","at":1});
+        let record = path(&e.store);
+        let blocked =
+            record.with_file_name(format!("..artifacts.json.remuda-{}", std::process::id()));
+        for name in ["PostToolUse", "PostToolUseFailure"] {
+            let original = json!({"sessions":{"s":{"restore":pending}}});
+            crate::fsx::write_json(&record, &original).unwrap();
+            std::fs::create_dir(&blocked).unwrap();
+            let input = event(name, "s", json!({}), Value::Null);
+            let err = hook(&e.store, &e.claude, Seat::Live, &input).unwrap_err();
+            let warning = err.to_string();
+            assert!(
+                warning.contains("pending") && warning.contains("rollback"),
+                "{warning}"
+            );
+            assert_eq!(crate::fsx::read_json(&record).unwrap(), Some(original));
+            std::fs::remove_dir(&blocked).unwrap();
+            run(&e, &input);
+            let ledger = load(&e.store);
+            assert!(ledger.sessions["s"].restore.is_none());
+            assert_eq!(
+                ledger.sessions["s"].completed_restore.as_ref(),
+                Some(&pending)
+            );
+            assert_eq!(active(&e), "perso");
+        }
+    }
+
+    #[test]
     fn completed_legacy_restores_cannot_replay_after_rollback() {
         let e = two();
         let pending = json!({"on":"perso","back":"work","at":1});
