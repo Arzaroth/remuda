@@ -10,6 +10,10 @@
 
 - The Claude Code artifact hook shares owner records with the command and never switches logins. The former `REMUDA_ARTIFACT_SWITCH` opt-in is retired.
 
+### Compatibility
+
+- Let in-flight artifact calls finish before upgrading. Keep all three hook events. Before downgrading, unset `REMUDA_ARTIFACT_SWITCH` and check that no pending `restore` remains in `.artifacts.json`. Older hooks can replay a pending restore. Use the original URL for edits after a downgrade to avoid duplicate pages.
+
 ## [0.57.0] - 2026-12-26
 
 ### Added

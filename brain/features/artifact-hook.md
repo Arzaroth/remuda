@@ -45,9 +45,15 @@ and mine listings teach ownership. A shared editor never becomes the owner
 by editing. Native publishes also remember file paths by session. Inactive
 sessions expire after 30 days. A session with a pending legacy restore is
 retained and triggers a warning. When PostToolUse or PostToolUseFailure
-arrives for that session, the hook moves the pending record to
-`completedRestore`. An older hook ignores that field after a rollback.
-The current login stays unchanged. A failed owner save preserves completed
+arrives for that session, the hook attempts to move the pending record to
+`completedRestore` without changing the login. A failed write warns on
+stderr and leaves `restore` pending. Repair store access and retry the
+completion event with the current hook. Before rollback, verify the archive
+in `.artifacts.json` and check for other pending restores. An older hook
+ignores `completedRestore` but can replay a pending `restore` even with the
+old opt-in unset.
+
+A failed owner save preserves completed
 results. Listings and page metadata report `owner_recorded: false` and
 downloads print the saved path with a warning on stderr. Recover with an
 owned read or mine listing.
@@ -59,14 +65,18 @@ file-only republish that could create a duplicate. This includes a known file
 previously edited through an explicit link whose owner is still unknown.
 An explicit link may be shared. A permission hook cannot return a replacement tool result. It points
 the session to the command and performs no page write itself. Other events
-are ignored except for legacy failure cleanup. `remuda doctor` checks the two hooks shown by `remuda help skill`
-in `src/skill.md`.
+are ignored except for legacy failure cleanup. `remuda doctor` checks all
+three events shown by `remuda help skill` in `src/skill.md`. Keep
+PostToolUseFailure so failed calls can finish cleanup across upgrades.
+Unset `REMUDA_ARTIFACT_SWITCH` before a downgrade and edit by URL afterward.
+Older hooks allow file-only publishes for a known path with no owner.
 
 ## Checks
 
 `src/artifacts/page/tests.rs` uses synthetic accounts and a mock Frame
 service for versioned publishes, permissions, source isolation and conflicts.
-`src/artifacts.rs` tests ledger behavior. `tests/cli.rs` exercises both
+`src/artifacts.rs` tests ledger behavior, including a failed archive and
+retry for both completion events. `tests/cli.rs` exercises both
 commands together and checks that even the retired opt-in leaves the login alone.
 
 ## Sources

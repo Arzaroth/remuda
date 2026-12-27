@@ -388,11 +388,19 @@ specialized editors.
 The hook shares the account records with the command. It warns on native
 calls under another login and blocks a file-only republish that could make a
 duplicate, including when a known file has no confirmed owner. The old
-`REMUDA_ARTIFACT_SWITCH` setting has no effect. If you previously opted in,
-let those calls finish before upgrading. The new hook preserves pending
-restore records and warns about them. Check the active login if warned.
-On completion it archives the matching record so an older version cannot
-replay it after a rollback.
+`REMUDA_ARTIFACT_SWITCH` setting has no effect in this version. If you
+previously opted in, let those calls finish before upgrading. Keep all three
+hooks shown by `remuda help skill`, including `PostToolUseFailure`.
+
+If the hook warns about a pending restore, check the active login. Only a
+successful archive prevents an older hook from switching logins again.
+If the archive failed, restore write access and retry just the completion
+event with this version of the hook. Do not repeat the publish. Before
+rolling back, check `<store>/.artifacts.json` for the affected session's
+`completedRestore` and confirm no session still has a pending `restore`.
+Unset `REMUDA_ARTIFACT_SWITCH` in Claude Code's environment before reverting.
+After a downgrade, use the original URL for edits. Older hooks can allow a
+file-only publish to create a copy when the owner is unknown.
 
 If the owner record cannot be saved, listings, metadata and verified
 publishes keep their results and report `owner_recorded: false`. A successful
