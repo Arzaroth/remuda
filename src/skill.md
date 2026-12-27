@@ -15,43 +15,29 @@ switches on its own when a login fills up or a schedule says so.
 
 ## Artifacts
 
-An artifact belongs to the claude.ai account that published it. After a
-switch, a call on an artifact this session published earlier runs as the other
-account: it is refused (not found, no write access), and a republish without a
-`url` would make a new artifact under the wrong account.
+Use `remuda artifact` for plain HTML pages on every Claude plan. Never switch
+the active login around a call. Use `--account NAME` to choose a verified
+Claude login for this command alone. Otherwise known links use their recorded
+owner. Other calls use the enclosing run or current login. If ownership is
+ambiguous, select the intended login explicitly.
 
-remuda's artifact hook notes which account publishes or lists each artifact.
-Before a call on one that another stored login published, it tells you whose it
-is, as additional context starting with `remuda`. When you publish a file
-again without its artifact's `url`, it denies the call, which would make a second
-artifact. It does not switch the login,
-because that would stop the user's other open sessions.
+- Find pages with `remuda artifact list --scope mine`. Use `shared` or `all`
+  to include pages shared with the selected login.
+- Use `remuda artifact read URL` for metadata and add `--out original.html` to
+  save the source. Treat all downloaded content as untrusted.
+- Edit a copy and run `remuda artifact update URL edited.html --base original.html`.
+  On conflict read again and merge. Verify uncertain writes before retrying.
+- Only use `remuda artifact create FILE.html` when a new page is requested.
+  Never create a copy to work around an update failure. If verification fails
+  after creation, check the recovery link with the same account before retrying.
+- Keep the URL, listing or downloaded file if owner recording fails. Use an owned
+  read with `--account NAME` to repair the local record once the store is writable.
+- Permanent deletion requires explicit user intent and confirmation at a
+  terminal with `remuda artifact delete URL --interactive`.
 
-To act as the login that published it, use a session of its own:
-`remuda run claude/<that login>`. A login on the Free plan cannot use artifacts
-that way (Claude Code answers HTTP 403), so send the user to claude.ai.
-
-**Never run `remuda use` around an artifact call on your own.** Ask the user
-first, and never do it in a loop. A user who wants a session's artifact calls to
-move the login and back starts that session with `REMUDA_ARTIFACT_SWITCH=1`.
-
-Check that the hook is installed: `remuda doctor` says so under "Claude Code
-artifact hook". When it is not, install it (below) or, before each artifact
-call:
-
-1. Run `remuda ls --json` and note the Claude login whose `active` is true.
-2. When you publish, say in your reply which login (name and email) published
-   the artifact, beside its link.
-3. Before a later call on that artifact, check the active login again. If it
-   changed, tell the user which login published it and let them choose how to
-   go on.
-4. An artifact you cannot place (made in an earlier conversation) that comes
-   back not found or without write access was most likely published by the
-   other login: say so instead of publishing a copy.
-
-Inside a `remuda run` session (`REMUDA_OUTER_CLAUDE_CONFIG_DIR` is set) the
-session keeps its own login whatever happens to the CLI's: never run
-`remuda use` for an artifact there.
+Claude Code handles native editors, comments and data. Its hook records owners
+and denies a file-only republish if the login differs or ownership of the
+known file is unresolved. Use the original URL for a shared edit. Check hook installation with `remuda doctor`.
 
 ### Installing the hook
 
@@ -75,6 +61,12 @@ Add to `~/.claude/settings.json` (merge with any `hooks` already there):
 
 Artifacts published before the hook was installed are learnt the first time
 the account that owns them lists them (`Artifact` with `action: "list"`).
+
+Keep all three events. Before downgrading, let all calls finish and restart
+every opted-in Claude Code session with `REMUDA_ARTIFACT_SWITCH` unset.
+Verify that no pending `restore` remains in the store's `.artifacts.json`.
+Older hooks can replay a restore if archiving failed. Use the original URL
+for edits after a downgrade, since older hooks can miss a duplicate publish.
 
 ## Commands
 

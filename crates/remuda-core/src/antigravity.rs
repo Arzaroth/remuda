@@ -797,6 +797,9 @@ f="$d/antigravity-oauth-token-unified"
 save() {
   mkdir -p "$d"
   printf '{"token":{"access_token":"ya29.%s","token_type":"Bearer","refresh_token":"%s","expiry":"2030-01-01T01:00:00.5+01:00"},"auth_method":"consumer","unified":true,"id_token_email":"%s@example.com"%s}' "$1" "$2" "$3" "$4" > "$f.new"
+  if [ "$1" = renewed ]; then
+    sleep 60 & echo $! > "$0.child"
+  fi
   mv "$f.new" "$f"
   : > "$f-session"
 }
@@ -812,7 +815,7 @@ case "$*" in
       *1//lost*) save renewed "" lost ;;
       *) save renewed 1//kept Work ;;
     esac
-    sleep 60 & echo $! > "$0.child"; wait ;;
+    wait ;;
   "login --no-browser")
     [ -f "$0.broken" ] && { echo "Error: no network" >&2; exit 1; }
     printf 'Open this URL in a browser to sign in with Google:\n\n  https://accounts.example/auth?state=s\n\nPaste the authorization code:\n'
@@ -1235,19 +1238,18 @@ esac
         let home = desk.noted("home");
         assert!(home.contains("remuda-agy-"), "{home}");
         assert!(!Path::new(&home).exists());
-        if let Ok(pid) = std::fs::read_to_string(desk.tmp.path().join("agy.child")) {
-            let pid: i32 = pid.trim().parse().unwrap();
-            let until = Instant::now() + Duration::from_secs(5);
-            // SAFETY: signal 0 only asks whether the process exists.
-            while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < until {
-                let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
-                if stat.is_ok_and(|s| s.contains(") Z ")) {
-                    break;
-                }
-                std::thread::sleep(PAUSE);
+        let pid = std::fs::read_to_string(desk.tmp.path().join("agy.child")).unwrap();
+        let pid: i32 = pid.trim().parse().unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        // SAFETY: signal 0 only asks whether the process exists.
+        while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < until {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+            if stat.is_ok_and(|s| s.contains(") Z ")) {
+                break;
             }
-            assert!(Instant::now() < until, "agy's child {pid} is still running");
+            std::thread::sleep(PAUSE);
         }
+        assert!(Instant::now() < until, "agy's child {pid} is still running");
     }
 
     #[test]

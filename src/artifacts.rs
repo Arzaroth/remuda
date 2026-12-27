@@ -1,24 +1,19 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::fsx::{now_ms, read_record, write_record};
-use crate::logbook::By;
 use crate::ops::{self, LiveState};
 use crate::provider::Provider;
 use crate::store::Store;
 
+pub mod page;
+
 pub const TOOLS: [&str; 3] = ["Artifact", "ArtifactComments", "ArtifactData"];
 
-/// How long another session's call may hold the login before a call that
-/// needs another one switches anyway.
-const WAIT_MS: i64 = 30_000;
-/// A switch-back no hook came to make: the session crashed or its call never
-/// returned.
-const STALE_MS: i64 = 10 * 60_000;
 const FORGET_MS: i64 = 30 * 86_400_000;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -39,18 +34,11 @@ struct Session {
     #[serde(default)]
     paths: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    restore: Option<Restore>,
+    restore: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    completed_restore: Option<Value>,
     #[serde(default)]
     seen: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Restore {
-    /// The login the call was switched to, and the one to go back to.
-    on: String,
-    back: String,
-    at: i64,
 }
 
 #[derive(Deserialize)]
@@ -75,18 +63,9 @@ pub fn key(url: &str) -> Option<String> {
     segments.next().filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// Set to 1 for a session whose artifact calls may move the CLI's login.
-pub const SWITCH_VAR: &str = "REMUDA_ARTIFACT_SWITCH";
-
-/// Where the hook may act: the CLI's own login, or a `remuda run` session's,
-/// which stays on its login whatever the CLI's files hold.
 #[derive(Clone, Copy)]
 pub enum Seat<'a> {
-    /// `switch`: this session asked for the login to be moved for its calls.
-    /// Claude Code stops any other session that sends meanwhile.
-    Live {
-        switch: bool,
-    },
+    Live,
     Run(&'a str),
 }
 
@@ -152,29 +131,6 @@ fn answer(input: &Input, current: &str, why: String) -> Value {
     }})
 }
 
-/// Handles one Claude Code hook event on an artifact tool, given its JSON;
-/// what to print back, if anything. `pause` is called, the store unlocked,
-/// while another session's call holds the login this one must leave, and
-/// `nudge` once a call's login is switched back.
-pub fn hook(
-    store: &Store,
-    p: &dyn Provider,
-    seat: Seat,
-    raw: &str,
-    pause: &dyn Fn(),
-    nudge: &dyn Fn(),
-) -> Result<Option<Value>> {
-    let input: Input = serde_json::from_str(raw)?;
-    if !TOOLS.contains(&input.tool_name.as_str()) {
-        return Ok(None);
-    }
-    match input.hook_event_name.as_str() {
-        "PreToolUse" => before(store, p, &seat, &input, pause, nudge),
-        "PostToolUse" | "PostToolUseFailure" => after(store, p, &seat, &input, nudge),
-        _ => Ok(None),
-    }
-}
-
 fn target(input: &Input, session: &Session) -> Option<String> {
     if let Some(url) = input.tool_input.get("url").and_then(Value::as_str) {
         return key(url);
@@ -183,239 +139,94 @@ fn target(input: &Input, session: &Session) -> Option<String> {
     session.paths.get(path).cloned()
 }
 
-fn before(
-    store: &Store,
-    p: &dyn Provider,
-    seat: &Seat,
-    input: &Input,
-    pause: &dyn Fn(),
-    nudge: &dyn Fn(),
-) -> Result<Option<Value>> {
-    const EVENT: &str = "PreToolUse";
-    let started = now_ms();
-    loop {
-        let lock = store.lock()?;
-        let mut ledger = load(store);
-        if matches!(seat, Seat::Live { switch: true }) {
-            restore_stale(store, p, &mut ledger, &input.session_id, nudge)?;
-        }
-        let now = now_ms();
-        ledger.sessions.retain(|_, s| now - s.seen < FORGET_MS);
-        let session = ledger.sessions.entry(input.session_id.clone()).or_default();
-        session.seen = now_ms();
-        let Some(owner) = target(input, session).and_then(|k| ledger.owners.get(&k).cloned())
-        else {
-            save(store, &ledger);
-            return Ok(None);
-        };
-        let owns = |owners: &[String], l: &Login| l.account == owner || owners.contains(&l.name);
-        if let Seat::Run(name) = seat {
-            save(store, &ledger);
-            let owners = owner_logins(store, p, &owner)?;
-            if login(store, p, name)?.is_some_and(|l| owns(&owners, &l)) {
-                return Ok(None);
-            }
-            let whose = match owners.as_slice() {
-                [one] => one.clone(),
-                _ => owner.clone(),
-            };
-            return Ok(Some(answer(
-                input,
-                name,
-                format!(
-                    "remuda: this session runs on {name} through `remuda run`, but {whose} published this artifact, so the call is likely refused."
-                ),
-            )));
-        }
-        let Some(current) = live(store, p)? else {
-            save(store, &ledger);
-            return Ok(None);
-        };
-        let owners = owner_logins(store, p, &owner)?;
-        if owns(&owners, &current) {
-            save(store, &ledger);
-            return Ok(None);
-        }
-        let busy = !owners.is_empty()
-            && ledger.sessions.iter().any(|(id, s)| {
-                *id != input.session_id
-                    && s.restore
-                        .as_ref()
-                        .is_some_and(|r| r.on == current.name && now - r.at <= STALE_MS)
-            });
-        if busy && now_ms() - started < WAIT_MS {
-            drop(lock);
-            pause();
-            continue;
-        }
-        let to = match owners.as_slice() {
-            [one] => one.clone(),
-            [] => {
-                save(store, &ledger);
-                return Ok(Some(answer(
-                    input,
-                    &current.name,
-                    format!(
-                        "remuda: this artifact was published by account {owner}, which remuda does not store, and {} is signed in now: the call is likely refused.",
-                        current.name
-                    ),
-                )));
-            }
-            several => {
-                save(store, &ledger);
-                return Ok(Some(answer(
-                    input,
-                    &current.name,
-                    format!(
-                        "remuda: this artifact was published by account {owner}, which {} each hold in a different organization, and remuda cannot tell which one published it; {} is signed in now, and the call is likely refused if it is not that one.",
-                        several.join(" and "),
-                        current.name
-                    ),
-                )));
-            }
-        };
-        if !matches!(seat, Seat::Live { switch: true }) {
-            save(store, &ledger);
-            let current = &current.name;
-            return Ok(Some(answer(
-                input,
-                current,
-                format!(
-                    "remuda: {to} published this artifact and {current} is signed in, so the call is refused unless the artifact is shared with {current}. remuda keeps Claude Code on {current}, because moving it stops the other open sessions. To act as {to}, start a separate session with `remuda run claude/{to}`; ask the user before `remuda use claude/{to}`, which moves every session."
-                ),
-            )));
-        }
-        let why = "for an artifact it published";
-        if let Err(e) = ops::switch_when(store, p, &to, false, By::Hook, Some(why), &|| Ok(())) {
-            save(store, &ledger);
-            return Ok(Some(said(
-                EVENT,
-                format!(
-                    "remuda: {to} published this artifact but could not be switched to ({e:#}); the call runs on {} and is likely refused.",
-                    current.name
-                ),
-            )));
-        }
-        let session = ledger.sessions.entry(input.session_id.clone()).or_default();
-        let back = session
-            .restore
-            .take()
-            .filter(|r| r.on == current.name)
-            .map_or(current.name.clone(), |r| r.back);
-        session.restore = Some(Restore {
-            on: to.clone(),
-            back: back.clone(),
-            at: now_ms(),
-        });
-        save(store, &ledger);
-        return Ok(Some(said(
-            EVENT,
-            format!(
-                "remuda switched Claude Code from {} to {to}, which published this artifact; it switches back to {back} once the call returns.",
-                current.name
-            ),
-        )));
+pub fn hook(store: &Store, p: &dyn Provider, seat: Seat, raw: &str) -> Result<Option<Value>> {
+    let input: Input = serde_json::from_str(raw)?;
+    if !TOOLS.contains(&input.tool_name.as_str())
+        || !matches!(
+            input.hook_event_name.as_str(),
+            "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
+        )
+    {
+        return Ok(None);
     }
-}
-
-fn after(
-    store: &Store,
-    p: &dyn Provider,
-    seat: &Seat,
-    input: &Input,
-    nudge: &dyn Fn(),
-) -> Result<Option<Value>> {
-    const EVENT: &str = "PostToolUse";
     let _lock = store.lock()?;
     let mut ledger = load(store);
-    let account = match seat {
-        Seat::Run(name) => login(store, p, name)?,
-        Seat::Live { .. } => live(store, p)?,
-    };
-    let session = ledger.sessions.entry(input.session_id.clone()).or_default();
-    session.seen = now_ms();
-    if input.hook_event_name == "PostToolUse"
-        && let Some(account) = &account
-    {
-        learn(&mut ledger, input, &account.account);
+    let now = now_ms();
+    if ledger.sessions.values().any(|s| s.restore.is_some()) {
+        eprintln!(
+            "warning: an older artifact hook recorded a pending restore. Check the active Claude login. This hook leaves it unchanged."
+        );
     }
-    let Some(restore) = ledger
+    if input.hook_event_name != "PreToolUse"
+        && let Some(session) = ledger.sessions.get_mut(&input.session_id)
+        && let Some(pending) = session.restore.take()
+    {
+        session.completed_restore = Some(pending);
+        session.seen = now;
+        crate::fsx::write_json(&path(store), &serde_json::to_value(&ledger)?).context(
+            "could not archive the legacy restore. It is still pending. Repair store access and confirm the archive before rollback or an older hook may switch logins",
+        )?;
+    }
+    if input.hook_event_name == "PostToolUseFailure" {
+        return Ok(None);
+    }
+    let current = match seat {
+        Seat::Live => live(store, p)?,
+        Seat::Run(name) => login(store, p, name)?,
+    };
+    ledger
         .sessions
-        .get_mut(&input.session_id)
-        .and_then(|s| s.restore.take())
-    else {
+        .retain(|_, s| s.restore.is_some() || now.saturating_sub(s.seen) < FORGET_MS);
+    let session = ledger.sessions.entry(input.session_id.clone()).or_default();
+    session.seen = now;
+    if input.hook_event_name == "PostToolUse" {
+        if let Some(login) = current {
+            learn(&mut ledger, &input, &login.account);
+        }
         save(store, &ledger);
         return Ok(None);
-    };
-    let said_back = put_back(store, p, &restore, account.as_ref(), nudge);
+    }
+    let slug = target(&input, session);
     save(store, &ledger);
-    Ok(Some(said(
-        if input.hook_event_name == "PostToolUseFailure" {
-            "PostToolUseFailure"
-        } else {
-            EVENT
-        },
-        said_back?,
-    )))
-}
-
-/// Switches back to the login a call left, unless something else moved the
-/// CLI meanwhile.
-fn put_back(
-    store: &Store,
-    p: &dyn Provider,
-    restore: &Restore,
-    now_on: Option<&Login>,
-    nudge: &dyn Fn(),
-) -> Result<String> {
-    if now_on.is_none_or(|l| l.name != restore.on) {
-        return Ok(format!(
-            "remuda left Claude Code where it is: it was moved off {} since the artifact call began.",
-            restore.on
-        ));
+    let Some(slug) = slug else { return Ok(None) };
+    let owner = ledger.owners.get(&slug);
+    if owner.is_none() && !republishes(&input) {
+        return Ok(None);
     }
-    let why = "back after an artifact call";
-    match ops::switch_when(store, p, &restore.back, false, By::Hook, Some(why), &|| {
-        Ok(())
-    }) {
-        Ok(_) => {
-            nudge();
-            Ok(format!(
-                "remuda switched Claude Code back to {} after the artifact call.",
-                restore.back
-            ))
+    let names = match owner {
+        Some(id) => owner_logins(store, p, id)?,
+        None => Vec::new(),
+    };
+    if current
+        .as_ref()
+        .is_some_and(|l| Some(&l.account) == owner || names.contains(&l.name))
+    {
+        return Ok(None);
+    }
+    let current = current.as_ref().map_or("the current login", |l| &l.name);
+    let why = match names.as_slice() {
+        [] if owner.is_none() => {
+            "This file was edited by URL. Its owner is unknown. Use the original URL.".to_owned()
         }
-        Err(e) => Ok(format!(
-            "remuda could not switch Claude Code back to {} ({e:#}); it stays on {} until auto mode or `remuda use` moves it.",
-            restore.back, restore.on
-        )),
-    }
-}
-
-fn restore_stale(
-    store: &Store,
-    p: &dyn Provider,
-    ledger: &mut Ledger,
-    except: &str,
-    nudge: &dyn Fn(),
-) -> Result<()> {
-    let now = now_ms();
-    let stale: Vec<String> = ledger
-        .sessions
-        .iter()
-        .filter(|(id, s)| {
-            *id != except && s.restore.as_ref().is_some_and(|r| now - r.at > STALE_MS)
-        })
-        .map(|(id, _)| id.clone())
-        .collect();
-    for id in stale {
-        let Some(restore) = ledger.sessions.get_mut(&id).and_then(|s| s.restore.take()) else {
-            continue;
-        };
-        let current = live(store, p)?;
-        put_back(store, p, &restore, current.as_ref(), nudge)?;
-    }
-    Ok(())
+        [] => "The login that published this artifact is unavailable.".to_owned(),
+        [one] => format!("{one} published this artifact."),
+        _ => format!(
+            "remuda cannot tell which of {} published this artifact.",
+            names.join(" and ")
+        ),
+    };
+    let link = if page::segment(&slug) {
+        format!("https://claude.ai/artifact/{slug}")
+    } else {
+        "URL".into()
+    };
+    Ok(Some(answer(
+        &input,
+        current,
+        format!(
+            "{why} For HTML pages use remuda artifact read {link} or remuda artifact update {link} FILE. Choose --account for a shared page or an ambiguous owner. Leave the active login alone."
+        ),
+    )))
 }
 
 /// What a call's result says about which account owns which artifact.
@@ -435,20 +246,12 @@ fn learn(ledger: &mut Ledger, input: &Input, account: &str) {
                 return;
             };
             // An account the artifact is shared with can update it by its link.
-            let update = input.tool_input.get("url").is_some();
-            let mut own = |key: String| {
-                let owner = ledger
-                    .owners
-                    .entry(key)
-                    .or_insert_with(|| account.to_owned());
-                if !update {
-                    account.clone_into(owner);
+            if input.tool_input.get("url").is_none() {
+                if let Some(id) = r.get("artifact_id").and_then(Value::as_str) {
+                    ledger.owners.insert(id.to_owned(), account.to_owned());
                 }
-            };
-            if let Some(id) = r.get("artifact_id").and_then(Value::as_str) {
-                own(id.to_owned());
+                ledger.owners.insert(slug.clone(), account.to_owned());
             }
-            own(slug.clone());
             let file = r
                 .get("path")
                 .or_else(|| input.tool_input.get("file_path"))
@@ -490,8 +293,8 @@ fn save(store: &Store, ledger: &Ledger) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logbook::By;
     use crate::ops::testing::*;
-    use std::cell::Cell;
 
     fn event(name: &str, session: &str, tool_input: Value, response: Value) -> String {
         json!({
@@ -580,32 +383,7 @@ mod tests {
     }
 
     fn run(e: &Env, raw: &str) -> Option<Value> {
-        counted(e, raw, &Cell::new(0))
-    }
-
-    fn counted(e: &Env, raw: &str, nudges: &Cell<u32>) -> Option<Value> {
-        let nudge = || nudges.set(nudges.get() + 1);
-        hook(
-            &e.store,
-            &e.claude,
-            Seat::Live { switch: true },
-            raw,
-            &|| panic!("no wait"),
-            &nudge,
-        )
-        .unwrap()
-    }
-
-    fn unasked(e: &Env, raw: &str) -> Option<Value> {
-        hook(
-            &e.store,
-            &e.claude,
-            Seat::Live { switch: false },
-            raw,
-            &|| panic!("no wait"),
-            &|| panic!("no nudge"),
-        )
-        .unwrap()
+        hook(&e.store, &e.claude, Seat::Live, raw).unwrap()
     }
 
     fn context(v: &Option<Value>) -> &str {
@@ -615,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn a_session_that_did_not_ask_leaves_the_login_alone() {
+    fn a_cross_account_republish_names_the_direct_command() {
         let e = two();
         let page = json!({"file_path": "/s/page.html"});
         let post = event(
@@ -624,7 +402,7 @@ mod tests {
             page.clone(),
             published("Abc", "/s/page.html"),
         );
-        assert!(unasked(&e, &post).is_none());
+        assert!(run(&e, &post).is_none());
         ops::switch(&e.store, &e.claude, "work", false).unwrap();
 
         let link = "https://claude.ai/artifact/Abc";
@@ -632,20 +410,22 @@ mod tests {
             json!({"action": "read", "url": link}),
             json!({"file_path": "/s/page.html", "url": link}),
         ] {
-            let said = unasked(&e, &event("PreToolUse", "s1", input.clone(), Value::Null));
+            let said = run(&e, &event("PreToolUse", "s1", input.clone(), Value::Null));
             assert!(context(&said).contains("perso published"), "{said:?}");
             assert!(said.unwrap()["hookSpecificOutput"]["permissionDecision"].is_null());
-            assert!(unasked(&e, &event("PostToolUseFailure", "s1", input, Value::Null)).is_none());
+            assert!(run(&e, &event("PostToolUseFailure", "s1", input, Value::Null)).is_none());
         }
 
-        let said = unasked(&e, &event("PreToolUse", "s1", page, Value::Null)).unwrap();
+        let said = run(&e, &event("PreToolUse", "s1", page, Value::Null)).unwrap();
         let out = &said["hookSpecificOutput"];
         assert_eq!(out["permissionDecision"], "deny");
         let why = out["permissionDecisionReason"].as_str().unwrap();
-        assert!(why.contains("remuda run claude/perso"), "{why}");
+        assert!(
+            why.contains("remuda artifact update https://claude.ai/artifact/Abc FILE"),
+            "{why}"
+        );
 
         assert_eq!(active(&e), "work");
-        assert!(load(&e.store).sessions["s1"].restore.is_none());
         let by_hook = crate::logbook::read(&e.store)
             .into_iter()
             .filter(|ev| ev.by == Some(By::Hook))
@@ -654,17 +434,17 @@ mod tests {
     }
 
     #[test]
-    fn a_session_that_did_not_ask_still_uses_its_own_artifacts() {
+    fn a_session_still_uses_its_own_artifacts() {
         let e = two();
         let post = event("PostToolUse", "s1", json!({}), published("P", "/p.html"));
-        unasked(&e, &post);
+        run(&e, &post);
         let again = event(
             "PreToolUse",
             "s1",
             json!({"file_path": "/p.html"}),
             Value::Null,
         );
-        assert!(unasked(&e, &again).is_none());
+        assert!(run(&e, &again).is_none());
     }
 
     #[test]
@@ -679,66 +459,6 @@ mod tests {
         );
         assert_eq!(key("https://claude.ai/chat/abc"), None);
         assert_eq!(key("https://claude.ai/artifact/"), None);
-    }
-
-    #[test]
-    fn a_call_on_an_artifact_another_login_published_switches_to_it_and_back() {
-        let e = two();
-        let publish = json!({"file_path": "/s/page.html"});
-        assert!(run(&e, &event("PreToolUse", "s1", publish.clone(), Value::Null)).is_none());
-        assert!(
-            run(
-                &e,
-                &event(
-                    "PostToolUse",
-                    "s1",
-                    publish,
-                    published("Abc", "/s/page.html")
-                )
-            )
-            .is_none()
-        );
-
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-        let again = json!({"file_path": "/s/page.html"});
-        let nudges = Cell::new(0);
-        let said = counted(
-            &e,
-            &event("PreToolUse", "s1", again.clone(), Value::Null),
-            &nudges,
-        );
-        assert_eq!(active(&e), "perso");
-        assert!(context(&said).contains("from work to perso"), "{said:?}");
-        assert_eq!(nudges.get(), 0);
-
-        let said = counted(
-            &e,
-            &event("PostToolUse", "s1", again, published("Abc", "/s/page.html")),
-            &nudges,
-        );
-        assert_eq!(active(&e), "work");
-        assert_eq!(nudges.get(), 1);
-        assert!(context(&said).contains("back to work"), "{said:?}");
-        let switches: Vec<_> = crate::logbook::read(&e.store)
-            .into_iter()
-            .filter(|ev| ev.by == Some(By::Hook))
-            .collect();
-        assert_eq!(switches.len(), 2);
-    }
-
-    #[test]
-    fn a_link_learnt_from_a_list_is_switched_for_and_a_failed_call_still_switches_back() {
-        let e = two();
-        let list = json!({"action": "list"});
-        let rows = json!({"artifacts": [{"url": "https://claude.ai/artifact/Old"}], "total": 1});
-        run(&e, &event("PostToolUse", "s1", list, rows));
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-
-        let read = json!({"action": "read", "url": "https://claude.ai/artifact/Old"});
-        run(&e, &event("PreToolUse", "s2", read.clone(), Value::Null));
-        assert_eq!(active(&e), "perso");
-        run(&e, &event("PostToolUseFailure", "s2", read, Value::Null));
-        assert_eq!(active(&e), "work");
     }
 
     #[test]
@@ -758,142 +478,6 @@ mod tests {
     }
 
     #[test]
-    fn a_login_moved_during_the_call_is_not_moved_back() {
-        let e = two();
-        let publish = json!({"file_path": "/p.html"});
-        run(
-            &e,
-            &event("PostToolUse", "s1", publish, published("P", "/p.html")),
-        );
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-        let read = json!({"action": "read", "url": "https://claude.ai/artifact/P"});
-        run(&e, &event("PreToolUse", "s1", read.clone(), Value::Null));
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-
-        let said = run(&e, &event("PostToolUse", "s1", read, Value::Null));
-
-        assert_eq!(active(&e), "work");
-        assert!(
-            context(&said).contains("left Claude Code where it is"),
-            "{said:?}"
-        );
-    }
-
-    #[test]
-    fn consecutive_calls_go_back_to_the_login_before_the_first() {
-        let e = two();
-        run(
-            &e,
-            &event("PostToolUse", "s1", json!({}), published("P", "/p.html")),
-        );
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-        let read = json!({"action": "read", "url": "https://claude.ai/artifact/P"});
-        run(&e, &event("PreToolUse", "s1", read.clone(), Value::Null));
-        run(&e, &event("PreToolUse", "s1", read.clone(), Value::Null));
-        assert_eq!(active(&e), "perso");
-        run(&e, &event("PostToolUse", "s1", read, Value::Null));
-        assert_eq!(active(&e), "work");
-    }
-
-    #[test]
-    fn a_restore_left_behind_does_not_undo_a_switch_made_since() {
-        let e = two();
-        e.stored("third", "u-third", HOUR);
-        run(
-            &e,
-            &event("PostToolUse", "s1", json!({}), published("P", "/p.html")),
-        );
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-        let read = json!({"action": "read", "url": "https://claude.ai/artifact/P"});
-        run(&e, &event("PreToolUse", "s1", read.clone(), Value::Null));
-        ops::switch(&e.store, &e.claude, "third", false).unwrap();
-
-        let said = run(&e, &event("PreToolUse", "s1", read.clone(), Value::Null));
-        assert!(context(&said).contains("back to third"), "{said:?}");
-        run(&e, &event("PostToolUse", "s1", read, Value::Null));
-        assert_eq!(active(&e), "third");
-    }
-
-    #[test]
-    fn a_call_waits_while_another_session_holds_the_login_it_must_leave() {
-        let e = two();
-        run(
-            &e,
-            &event("PostToolUse", "a", json!({}), published("P", "/p.html")),
-        );
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-        run(
-            &e,
-            &event("PostToolUse", "b", json!({}), published("W", "/w.html")),
-        );
-        let read_p = json!({"action": "read", "url": "https://claude.ai/artifact/P"});
-        run(&e, &event("PreToolUse", "a", read_p.clone(), Value::Null));
-        assert_eq!(active(&e), "perso");
-
-        let read_w = json!({"action": "read", "url": "https://claude.ai/artifact/W"});
-        let waits = Cell::new(0);
-        let pause = || {
-            waits.set(waits.get() + 1);
-            hook(
-                &e.store,
-                &e.claude,
-                Seat::Live { switch: true },
-                &event("PostToolUse", "a", read_p.clone(), Value::Null),
-                &|| {},
-                &|| {},
-            )
-            .unwrap();
-        };
-        hook(
-            &e.store,
-            &e.claude,
-            Seat::Live { switch: true },
-            &event("PreToolUse", "b", read_w, Value::Null),
-            &pause,
-            &|| {},
-        )
-        .unwrap();
-        assert_eq!(waits.get(), 1);
-        assert_eq!(active(&e), "work");
-    }
-
-    #[test]
-    fn a_session_that_did_not_ask_waits_out_another_s_switch_before_it_is_denied() {
-        let e = two();
-        run(
-            &e,
-            &event("PostToolUse", "a", json!({}), published("P", "/p.html")),
-        );
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-        run(
-            &e,
-            &event("PostToolUse", "b", json!({}), published("W", "/w.html")),
-        );
-        let read_p = json!({"action": "read", "url": "https://claude.ai/artifact/P"});
-        run(&e, &event("PreToolUse", "a", read_p.clone(), Value::Null));
-        assert_eq!(active(&e), "perso");
-
-        let waits = Cell::new(0);
-        let pause = || {
-            waits.set(waits.get() + 1);
-            run(&e, &event("PostToolUse", "a", read_p.clone(), Value::Null));
-        };
-        let republish = json!({"file_path": "/w.html"});
-        let said = hook(
-            &e.store,
-            &e.claude,
-            Seat::Live { switch: false },
-            &event("PreToolUse", "b", republish, Value::Null),
-            &pause,
-            &|| {},
-        )
-        .unwrap();
-        assert!(said.is_none(), "{said:?}");
-        assert_eq!(waits.get(), 1);
-        assert_eq!(active(&e), "work");
-    }
-
-    #[test]
     fn a_republish_is_denied_whoever_else_the_owner_may_be() {
         let e = two();
         store_login(&e, "team", "u-work__o-team", account("u-work"));
@@ -906,18 +490,12 @@ mod tests {
         session.paths.insert("/gone.html".into(), "Gone".into());
         save(&e.store, &ledger);
 
-        let seats = [
-            Seat::Live { switch: false },
-            Seat::Live { switch: true },
-            Seat::Run("perso"),
-        ];
+        let seats = [Seat::Live, Seat::Run("perso")];
         for seat in seats {
             for (file, slug) in [("/many.html", "Many"), ("/gone.html", "Gone")] {
                 let call = |input| {
                     let raw = event("PreToolUse", "s1", input, Value::Null);
-                    hook(&e.store, &e.claude, seat, &raw, &|| panic!(), &|| panic!())
-                        .unwrap()
-                        .unwrap()["hookSpecificOutput"]
+                    hook(&e.store, &e.claude, seat, &raw).unwrap().unwrap()["hookSpecificOutput"]
                         .clone()
                 };
                 assert_eq!(
@@ -933,55 +511,44 @@ mod tests {
     }
 
     #[test]
+    fn editing_an_unknown_shared_link_does_not_make_the_editor_its_owner() {
+        let e = two();
+        let update = json!({"file_path": "/copy.html", "url": "https://claude.ai/artifact/P"});
+        run(
+            &e,
+            &event("PostToolUse", "s1", update, published("P", "/copy.html")),
+        );
+        assert!(load(&e.store).owners.is_empty());
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        let pre = |input| run(&e, &event("PreToolUse", "s1", input, Value::Null));
+        let denied = pre(json!({"file_path":"/copy.html"})).unwrap();
+        let decision = &denied["hookSpecificOutput"];
+        assert_eq!(decision["permissionDecision"], "deny");
+        assert!(
+            decision["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .contains("https://claude.ai/artifact/P")
+        );
+        assert!(
+            pre(json!({"file_path":"/copy.html","url":"https://claude.ai/artifact/P"})).is_none()
+        );
+        assert!(pre(json!({"file_path":"/unrelated.html"})).is_none());
+        assert_eq!(active(&e), "work");
+    }
+
+    #[test]
     fn an_update_through_a_shared_link_keeps_the_owner() {
         let e = two();
         let first = event("PostToolUse", "s1", json!({}), published("P", "/p.html"));
-        unasked(&e, &first);
+        run(&e, &first);
         let owner = load(&e.store).owners["P"].clone();
         ops::switch(&e.store, &e.claude, "work", false).unwrap();
         let update = json!({"file_path": "/copy.html", "url": "https://claude.ai/artifact/P"});
         let done = event("PostToolUse", "s2", update, published("P", "/copy.html"));
-        unasked(&e, &done);
+        run(&e, &done);
         let owners = load(&e.store).owners;
         assert_eq!((&owners["P"], &owners["id-P"]), (&owner, &owner));
-    }
-
-    #[test]
-    fn a_switch_back_left_behind_waits_for_a_session_that_asked() {
-        let e = two();
-        run(
-            &e,
-            &event("PostToolUse", "a", json!({}), published("P", "/p.html")),
-        );
-        ops::switch(&e.store, &e.claude, "work", false).unwrap();
-        run(
-            &e,
-            &event("PostToolUse", "b", json!({}), published("W", "/w.html")),
-        );
-        let read = |slug: &str| json!({"action": "read", "url": format!("https://claude.ai/artifact/{slug}")});
-        run(&e, &event("PreToolUse", "a", read("P"), Value::Null));
-        let mut ledger = load(&e.store);
-        let left = ledger.sessions.get_mut("a").unwrap();
-        left.restore.as_mut().unwrap().at -= STALE_MS + 1;
-        save(&e.store, &ledger);
-
-        let said = unasked(&e, &event("PreToolUse", "b", read("W"), Value::Null));
-        assert!(context(&said).contains("work published"), "{said:?}");
-        let pinned = event("PreToolUse", "c", read("W"), Value::Null);
-        let seat = Seat::Run("perso");
-        hook(
-            &e.store,
-            &e.claude,
-            seat,
-            &pinned,
-            &|| panic!(),
-            &|| panic!(),
-        )
-        .unwrap();
-        assert_eq!(active(&e), "perso");
-
-        assert!(run(&e, &event("PreToolUse", "b", read("W"), Value::Null)).is_none());
-        assert_eq!(active(&e), "work");
     }
 
     #[test]
@@ -997,8 +564,6 @@ mod tests {
             &e.claude,
             Seat::Run("work"),
             &event("PreToolUse", "s2", read, Value::Null),
-            &|| panic!(),
-            &|| panic!(),
         )
         .unwrap();
         assert_eq!(active(&e), "perso");
@@ -1018,15 +583,12 @@ mod tests {
             &e.claude,
             Seat::Run("work"),
             &event("PreToolUse", "s1", call.clone(), Value::Null),
-            &|| panic!(),
-            &|| panic!(),
         )
         .unwrap();
         assert!(said.is_none(), "{said:?}");
 
         ops::switch(&e.store, &e.claude, "work", false).unwrap();
         assert!(run(&e, &event("PreToolUse", "s2", call, Value::Null)).is_none());
-        assert!(load(&e.store).sessions["s2"].restore.is_none());
         let by_hook = crate::logbook::read(&e.store)
             .into_iter()
             .filter(|ev| ev.by == Some(By::Hook))
@@ -1058,6 +620,81 @@ mod tests {
         let call = json!({"url": "https://claude.ai/artifact/Abc"});
         assert!(run(&e, &event("PreToolUse", "s1", call, Value::Null)).is_none());
         assert_eq!(active(&e), "work");
+    }
+
+    #[test]
+    fn pending_legacy_restores_survive_hook_writes_without_switching() {
+        let e = two();
+        let pending = json!({"on":"perso","back":"work","at":1});
+        crate::fsx::write_json(
+            &path(&e.store),
+            &json!({"sessions":{"old":{"seen":1,"restore":pending}}}),
+        )
+        .unwrap();
+        run(
+            &e,
+            &event("PostToolUse", "new", json!({}), published("P", "/p.html")),
+        );
+        let raw = crate::fsx::read_json(&path(&e.store)).unwrap().unwrap();
+        assert_eq!(raw["sessions"]["old"]["restore"], pending);
+        assert_eq!(raw["owners"]["P"], id("u-perso"));
+        assert_eq!(active(&e), "perso");
+    }
+
+    #[test]
+    fn failed_legacy_archive_warns_before_rollback_and_can_be_retried() {
+        let e = two();
+        let pending = json!({"on":"perso","back":"work","at":1});
+        let record = path(&e.store);
+        let blocked =
+            record.with_file_name(format!("..artifacts.json.remuda-{}", std::process::id()));
+        for name in ["PostToolUse", "PostToolUseFailure"] {
+            let original = json!({"sessions":{"s":{"restore":pending}}});
+            crate::fsx::write_json(&record, &original).unwrap();
+            std::fs::create_dir(&blocked).unwrap();
+            let input = event(name, "s", json!({}), Value::Null);
+            let err = hook(&e.store, &e.claude, Seat::Live, &input).unwrap_err();
+            let warning = err.to_string();
+            assert!(
+                warning.contains("pending") && warning.contains("rollback"),
+                "{warning}"
+            );
+            assert_eq!(crate::fsx::read_json(&record).unwrap(), Some(original));
+            std::fs::remove_dir(&blocked).unwrap();
+            run(&e, &input);
+            let ledger = load(&e.store);
+            assert!(ledger.sessions["s"].restore.is_none());
+            assert_eq!(
+                ledger.sessions["s"].completed_restore.as_ref(),
+                Some(&pending)
+            );
+            assert_eq!(active(&e), "perso");
+        }
+    }
+
+    #[test]
+    fn completed_legacy_restores_cannot_replay_after_rollback() {
+        let e = two();
+        let pending = json!({"on":"perso","back":"work","at":1});
+        crate::fsx::write_json(&path(&e.store), &json!({"sessions":{
+            "done":{"restore":pending},"failed":{"restore":pending},"inflight":{"restore":pending}
+        }})).unwrap();
+        run(
+            &e,
+            &event("PostToolUse", "done", json!({}), published("P", "/p.html")),
+        );
+        run(
+            &e,
+            &event("PostToolUseFailure", "failed", json!({}), Value::Null),
+        );
+        let raw = crate::fsx::read_json(&path(&e.store)).unwrap().unwrap();
+        for session in ["done", "failed"] {
+            assert!(raw["sessions"][session].get("restore").is_none());
+            assert_eq!(raw["sessions"][session]["completedRestore"], pending);
+        }
+        assert_eq!(raw["sessions"]["inflight"]["restore"], pending);
+        assert_eq!(raw["owners"]["P"], id("u-perso"));
+        assert_eq!(active(&e), "perso");
     }
 
     #[test]

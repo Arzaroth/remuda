@@ -264,7 +264,7 @@ fn artifact_hook(c: &Checkup) -> Option<Vital> {
             "artifact-hook",
             Level::Ok,
             TITLE,
-            "an artifact call names the login that published it, and leaves the login alone by default",
+            "an artifact call names the login that published it, and leaves the login alone",
         ));
     }
     let missing: Vec<&str> = HOOK_EVENTS
@@ -277,7 +277,7 @@ fn artifact_hook(c: &Checkup) -> Option<Vital> {
             Level::Warn,
             TITLE,
             format!(
-                "not run on {}: after a switch, a session can publish its artifacts again under the other account, and one that asked to switch may not switch back",
+                "not run on {}. All three events cover duplicate publishes and cleanup of pending restores from older hooks",
                 and_list(&missing)
             ),
         )
@@ -1399,8 +1399,14 @@ mod tests {
         let v = check(&e, &s, on("work"), Some(OURS));
         let hook = find(&v, "artifact-hook");
         assert_eq!(hook.level, Level::Warn);
+        assert!(hook.detail.contains("PostToolUse"), "{}", hook.detail);
+
+        hooks(&["PreToolUse", "PostToolUse"]);
+        let v = check(&e, &s, on("work"), Some(OURS));
+        let hook = find(&v, "artifact-hook");
+        assert_eq!(hook.level, Level::Warn);
         assert!(
-            hook.detail.contains("PostToolUse and PostToolUseFailure"),
+            hook.detail.contains("PostToolUseFailure"),
             "{}",
             hook.detail
         );

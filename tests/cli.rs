@@ -2240,7 +2240,7 @@ impl Home {
 }
 
 #[test]
-fn the_artifact_hook_moves_the_login_only_for_a_session_that_asked() {
+fn the_artifact_hook_never_moves_the_login_even_with_the_old_opt_in() {
     let home = Home::new();
     assert_eq!(home.hook("PreToolUse", json!({}), Value::Null), "");
 
@@ -2256,7 +2256,7 @@ fn the_artifact_hook_moves_the_login_only_for_a_session_that_asked() {
     );
     home.ok(&["use", "work"]);
 
-    for switch in [None, Some("0")] {
+    for switch in [None, Some("0"), Some("1")] {
         let said = home.hook_as("PreToolUse", page.clone(), Value::Null, switch);
         assert!(said.contains(r#""permissionDecision":"deny""#), "{said}");
         assert_eq!(
@@ -2265,24 +2265,123 @@ fn the_artifact_hook_moves_the_login_only_for_a_session_that_asked() {
         );
     }
 
-    let said = home.hook_as("PreToolUse", page.clone(), Value::Null, Some("1"));
-    let said: Value = serde_json::from_str(&said).unwrap();
-    let text = said["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap();
-    assert!(text.contains("from work to perso"), "{text}");
-    assert_eq!(
-        read(&home.creds())["claudeAiOauth"]["refreshToken"],
-        "r-perso"
-    );
-
     home.hook_as("PostToolUse", page, published, Some("1"));
     assert_eq!(
         read(&home.creds())["claudeAiOauth"]["refreshToken"],
         "r-work"
     );
     let log = home.ok(&["log", "-n", "2"]);
-    assert_eq!(log.matches("[artifact hook]").count(), 2, "{log}");
+    assert_eq!(log.matches("[artifact hook]").count(), 0, "{log}");
+}
+
+#[test]
+fn artifact_commands_share_the_hook_ledger_and_leave_the_login_alone() {
+    let home = Home::new();
+    home.sign_in("a-home", "r-home", "u-home");
+    let mut free = read(&home.creds());
+    free["claudeAiOauth"]["subscriptionType"] = json!("free");
+    write(&home.creds(), &free);
+    home.ok(&["import", "home"]);
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let before = read(&home.creds());
+    let owner=home.api.borrow_mut().mock("GET","/api/frame/artifacts?rel=mine&kind=page&sort=last_viewed&limit=25")
+        .match_header("authorization","Bearer a-home")
+        .with_body(json!({"artifacts":[{"id":"12345678-9abc-4def-8123-456789abcdef","rel":"mine","kind":"page","open_url":"https://claude.ai/artifact/P"}]}).to_string()).create();
+    let result = home.ok(&["artifact", "list", "--account", "home"]);
+    assert!(result.contains("https://claude.ai/artifact/P"));
+    owner.assert();
+    let said = home.hook(
+        "PreToolUse",
+        json!({"action":"read","url":"https://claude.ai/artifact/P"}),
+        Value::Null,
+    );
+    assert!(
+        said.contains("home published") && said.contains("remuda artifact read"),
+        "{said}"
+    );
+    assert!(
+        home.ok(&["artifact", "--account", "work", "check"])
+            .contains("work")
+    );
+    assert!(
+        home.fails(&[
+            "artifact",
+            "delete",
+            "https://claude.ai/artifact/P",
+            "--interactive"
+        ])
+        .contains("terminal")
+    );
+    assert!(
+        home.fails(&["artifact", "delete", "https://claude.ai/artifact/P"])
+            .contains("--interactive")
+    );
+    assert_eq!(read(&home.creds()), before);
+}
+
+#[test]
+fn artifacts_use_the_enclosing_runs_rotated_login_only_for_that_account() {
+    let home = Home::new();
+    home.sign_in("a-home", "r-home", "u-home");
+    home.ok(&["import", "home"]);
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let store = home.path(".local/share/remuda/credentials");
+    let run = store.join(".runs/claude/home/home");
+    let session = run.join(".credentials.json");
+    let original = read(&store.join("claude/home.json"));
+    let live = read(&home.creds());
+    let mut rotated = original.clone();
+    rotated["claudeAiOauth"]["accessToken"] = json!("a-rotated");
+    rotated["claudeAiOauth"]["refreshToken"] = json!("r-rotated");
+    write(&session, &rotated);
+    let lease = std::fs::File::create(run.parent().unwrap().join("lock")).unwrap();
+    lease.lock().unwrap();
+    home.api.borrow_mut().mock("GET","/api/oauth/profile")
+        .match_header("authorization","Bearer a-rotated")
+        .with_body(json!({"account":{"uuid":"u-home","email":"u-home@example.com"},"organization":{"uuid":"o-1","organization_type":"claude_max"}}).to_string()).create();
+    let list = |auth: &str| {
+        home.api
+            .borrow_mut()
+            .mock(
+                "GET",
+                "/api/frame/artifacts?rel=mine&kind=page&sort=last_viewed&limit=25",
+            )
+            .match_header("authorization", auth)
+            .with_body(r#"{"artifacts":[]}"#)
+            .expect(1)
+            .create()
+    };
+    let selected = list("Bearer a-rotated");
+    let other = list("Bearer a-work");
+    let invoke = |args: &[&str]| {
+        home.command(args)
+            .env("REMUDA_OUTER_CLAUDE_CONFIG_DIR", "")
+            .env("CLAUDE_CONFIG_DIR", &run)
+            .output()
+            .unwrap()
+    };
+    let result = invoke(&["artifact", "list"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    selected.assert();
+    assert!(
+        invoke(&["artifact", "list", "--account", "work"])
+            .status
+            .success()
+    );
+    other.assert();
+    assert_eq!(read(&session), rotated);
+    write(&session, &live);
+    let mismatch = invoke(&["artifact", "list"]);
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("changed identity"));
+    assert_eq!(read(&home.creds()), live);
+    assert_eq!(read(&store.join("claude/home.json")), original);
 }
 
 #[test]
@@ -2291,6 +2390,20 @@ fn help_prints_the_skill_and_each_command() {
     let skill = home.ok(&["help", "skill"]);
     assert!(skill.starts_with("---\nname: remuda\n"), "{skill}");
     assert!(skill.contains("remuda hook artifact"));
+    let example = skill
+        .split_once("```json\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0;
+    let settings: Value = serde_json::from_str(example).unwrap();
+    for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
+        assert_eq!(
+            settings["hooks"][event][0]["hooks"][0]["command"],
+            "remuda hook artifact"
+        );
+    }
     assert!(
         home.ok(&["help", "use"])
             .contains("Make a stored credential")

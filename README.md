@@ -157,6 +157,7 @@ take `-p <cli>`: `claude` (the default), `antigravity`, `codex`, `copilot`,
 | `remuda serve [--port N] [--no-browser]` | Do all of the above from a page in the browser, and run auto mode |
 | `remuda open [--no-browser] [--add]` | Open the page a running `serve` shows; `--add` opens it on the add-account sheet |
 | `remuda remote [password\|on\|off]` | Show or change whether the page answers other machines, [with a password](#from-another-machine) |
+| `remuda artifact` | [Manage Claude HTML pages](#claude-code-artifacts) without changing the active login |
 | `remuda help skill` | Print a SKILL.md that tells Claude Code sessions how to live with remuda, with the artifact hook's settings |
 | `remuda completions <shell>` | Print a completion script |
 | `remuda --update` | Replace the binary with the latest release |
@@ -354,19 +355,62 @@ did not write, one that came with a clone say, is ignored until `remuda pin
 
 ## Claude Code artifacts
 
-A switch moves every open Claude Code session to the other account, and an
-artifact belongs to the account that published it: after a switch, a session
-can no longer update its own page. remuda's artifact hook notes which login
-publishes or lists each artifact. On a call for one that another login
-published, it tells the session whose it is. When the session publishes the
-same file again without the link, it blocks the call, which would make a second
-artifact under the wrong account. It leaves the login alone:
-Claude Code ties a session to its account and stops any session that sends while
-another account is signed in.
+Use `remuda artifact` for plain HTML pages on any Claude plan. Each command
+uses one verified Claude login. The login in other Claude Code sessions stays
+in place.
 
-To let one session's artifact calls move the login and back, start it with
-`REMUDA_ARTIFACT_SWITCH=1 claude`. Leave the other Claude Code sessions idle
-meanwhile.
+```bash
+remuda artifact list --account home --scope mine
+printf 'Paste the page URL from the list and press Enter. '
+read -r url
+remuda artifact read "$url" --out original.html
+cp original.html edited.html
+# Edit the copy before publishing.
+remuda artifact update "$url" edited.html --base original.html
+```
+
+Choose `--account NAME` for a shared page or to override a recorded owner.
+Otherwise a known link uses its owner. An unavailable or ambiguous owner
+requires an explicit choice. Other calls use the enclosing `remuda run` login
+or the active login. Managed routing still applies.
+
+A read without `--out` shows metadata. Use `list --scope shared` or
+`list --scope all` for shared pages and `--page-token` for another page.
+Only `create FILE.html` starts a new page. An update checks the saved copy
+when given, patches index.html against the current version and verifies the
+result. Check the live page before retrying an interrupted publish. If Frame
+acknowledges a create and verification fails, use the recovery link in the
+error with the same account to check the page before creating another one.
+Permanent deletion requires `delete URL --interactive` and typing the ID in a terminal.
+Claude's private Frame API can change. Use Claude Code for comments, data and
+specialized editors.
+
+The hook shares the account records with the command. It warns on native
+calls under another login and blocks a file-only republish that could make a
+duplicate, including when a known file has no confirmed owner. The old
+`REMUDA_ARTIFACT_SWITCH` setting has no effect in this version. If you
+previously opted in, let those calls finish before upgrading. Keep all three
+hooks shown by `remuda help skill`, including `PostToolUseFailure`.
+
+If the hook warns about a pending restore, check the active login. Only a
+successful archive prevents an older hook from switching logins again.
+If the archive failed, restore write access and
+[retry cleanup with the original session ID](brain/features/artifact-hook.md#retrying-a-failed-archive)
+using this version of the hook. Do not repeat the publish.
+
+Before rolling back, let all calls finish. Remove `REMUDA_ARTIFACT_SWITCH`
+from the shell and any launch settings, then restart every opted-in Claude
+Code session. Changing a shell variable leaves running sessions unchanged.
+Check `.artifacts.json` in [the store](#the-store) for the affected session's
+`completedRestore` and confirm no session still has a pending `restore`.
+After a downgrade, use the original URL for edits. Older hooks can allow a
+file-only publish to create a copy when the owner is unknown.
+
+If the owner record cannot be saved, listings, metadata and verified
+publishes keep their results and report `owner_recorded: false`. A successful
+download still prints the file path and warns on stderr. Once the store is
+writable, read the page with `--account NAME` to record the owner again.
+Do not republish to repair the local record.
 
 ```bash
 mkdir -p ~/.claude/skills/remuda   # or wherever your skills live

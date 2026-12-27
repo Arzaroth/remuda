@@ -1,125 +1,129 @@
-# The artifact hook and the skill
+# Claude HTML pages and the native hook
 
-A switch reaches every open Claude Code session, the Artifact tools included
-([decision](../decisions/DEC-20261223-f84d6b-artifact-calls-keep-the-login.md)).
-An artifact belongs to the claude.ai account that published it, so after a
-switch a session's own artifacts are refused, or republished under the other
-account. `remuda hook artifact`, run by Claude Code's hooks on its artifact
-tools, tells the session which login published the artifact and blocks a
-republish that would duplicate it. It moves the login for the call only in a
-session started with `REMUDA_ARTIFACT_SWITCH=1`.
+[Decision DEC-20261227-11b3c0](../decisions/DEC-20261227-11b3c0-artifact-api.md)
+retires the global switch. Neither command installs a login, including when
+`REMUDA_ARTIFACT_SWITCH=1` is still in the environment.
 
-## What it reads
+## Direct operations
 
-Claude Code sends each hook event as JSON on stdin: `hook_event_name`,
-`session_id`, `tool_name`, `tool_input`, and on `PostToolUse` the
-`tool_response`. Only `Artifact`, `ArtifactComments` and `ArtifactData` are
-acted on (`artifacts::TOOLS`); anything else, and any other event, is ignored.
-The hook never fails the call: an error goes to stderr and it exits 0. With no
-store, it does nothing.
+`src/artifacts/page.rs` selects an explicit Claude login, a unique recorded
+owner, the enclosing run or the live login, in that order. A known owner
+with zero or several matching logins needs an explicit choice. A legacy bare
+account may match several organizations. Selection syncs live credentials
+under the store lock and checks routing. When the selected account matches
+the enclosing run, the command reads the session's current credentials.
+Another account keeps its own stored credentials. The command leaves token
+rotation and copy-back to the session. It checks expiry on the selected copy
+and confirms the account and organization against the profile before contacting Frame. The local `check` skips this request.
 
-An artifact is named by the last segment of its link
-(`claude.ai/artifact/<slug>`, `claude.ai/code/artifact/<id>`), the query and
-fragment aside (`artifacts::key`). A republish names no link: it passes the
-same `file_path`, so the session's file paths are kept too.
+`src/artifacts/page/api.rs` lists pages and resolves the exact Claude link
+or UUID through the selected account's accessible pages. Only plain pages
+can be edited. A shared writer may patch a page. An external reader cannot
+download the HTML. Source requests use the UUID-specific host and a separate
+asset token. Redirects are disabled. HTTP errors omit response bodies and request URLs.
+The Frame endpoints are private and may change.
 
-## The ledger
+An update uses the current version, optionally compares the saved HTML
+and patches only index.html. An omitted title or description is preserved.
+The description comes from the versioned state when available. Otherwise
+the client reads the listing again after capturing the base version. An edit
+after that version was read causes a version conflict on publish.
+After a publish the command checks identity, version and downloaded bytes.
+An update also checks the previous audience, visibility and role. A failed
+verification can follow a successful write. A create that returns a valid
+UUID includes a recovery link in any subsequent verification error. Read it
+with the selected account before retrying. Unverified creates teach no owner.
+Only an explicit create starts a page. Delete requires the owner and terminal
+confirmation of the resolved ID.
 
-`<store>/.artifacts.json`, outside any provider's directory:
+## Shared owner records
 
-| Key | Holds |
-| --- | --- |
-| `owners` | An artifact's slug, and its `artifact_id` when a publish gave one, mapped to the `accountId` it was published or listed under |
-| `sessions.<id>.paths` | The file each artifact was published from in that session |
-| `sessions.<id>.restore` | The login a call was switched to (`on`) and the one to go back to (`back`), while the call runs |
-| `sessions.<id>.seen` | Last event; a session unseen for 30 days is dropped |
+`src/artifacts.rs` keeps owner account IDs by slug and UUID in
+`<store>/.artifacts.json`. Direct operations merge owner records under the
+store lock after the requests finish. Owned reads, verified owned publishes
+and mine listings teach ownership. A shared editor never becomes the owner
+by editing. Native publishes also remember file paths by session. Inactive
+sessions expire after 30 days. A session with a pending legacy restore is
+retained and triggers a warning. When PostToolUse or PostToolUseFailure
+arrives for that session, the hook attempts to move the pending record to
+`completedRestore` without changing the login. A failed write warns on
+stderr and leaves `restore` pending. Repair store access and retry the
+completion event with the current hook. Before rollback, verify the archive
+in `.artifacts.json` and check for other pending restores. An older hook
+ignores `completedRestore` but can replay a pending `restore` even with the
+old opt-in unset.
 
-Owners are learnt after a successful call (`PostToolUse`), under the account
-the call ran on: a publish's `url`, `artifact_id` and `path`, and every row of a
-`list` of the account's own artifacts (no `scope`, or `mine`, and no `type`).
-A publish by `url` never replaces a recorded owner, since an account the
-artifact is shared with can make one.
-A `shared` or `all` listing and a `read` teach nothing, since those can be
-another account's. An artifact published before the hook was installed is
-learnt the first time its account lists it.
+A failed owner save preserves completed
+results. Listings and page metadata report `owner_recorded: false` and
+downloads print the saved path with a warning on stderr. Recover with an
+owned read or mine listing.
 
-## A call
+Claude Code runs `remuda hook artifact` for Artifact, ArtifactComments and
+ArtifactData. PostToolUse learns from successful native publishes and mine
+listings. PreToolUse advises on known cross-account links and denies a
+file-only republish that could create a duplicate. This includes a known file
+previously edited through an explicit link whose owner is still unknown.
+An explicit link may be shared. A permission hook cannot return a replacement tool result. It points
+the session to the command and performs no page write itself. Other events
+are ignored except for legacy failure cleanup. `remuda doctor` checks all
+three events shown by `remuda help skill` in `src/skill.md`. Keep
+PostToolUseFailure so failed calls can finish cleanup across upgrades.
+Before a downgrade, restart every opted-in Claude Code session with
+`REMUDA_ARTIFACT_SWITCH` unset. Edit by URL afterward. Older hooks allow
+file-only publishes for a known path with no owner.
 
-**PreToolUse.** The call's artifact is its `url`, else the session's file for
-its `file_path`. With no owner on record, or a login the owner may be live
-(`owner_logins`), nothing happens; a `remuda run` session on such a login hears
-nothing either. Otherwise the stored login of that account (verified, matched by
-`accountId`; an owner recorded under a bare `accountUuid`, before logins
-were keyed on their organization, matches each login of that account,
-`owner_logins`) is the one the call needs.
+## Retrying a failed archive
 
-By default the login stays where it is (`answer`). Claude Code 2.1.356 ties
-a session to its account, and one that sends while another account is signed in
-stops with "This session belongs to another account, so nothing was sent". The
-hook names the publishing login as `additionalContext` and lets the call go on,
-since the artifact may be shared with the current one. A publish that names its
-file but no `url` (`republishes`) is denied, because it could make a second
-artifact under the current login. That also holds in a `remuda run` session,
-and when the owner is not stored or matches several logins. It covers files this
-session published (`sessions.<id>.paths`): in a new session, publishing the same
-file is how Claude Code makes a new artifact.
+Run cleanup **before** downgrading. Wait for the original call to finish,
+check the active login and restore write access to the same
+[store](../../README.md#the-store). In `.artifacts.json`, find the key under
+`sessions` whose `restore` belongs to the finished call. A new Claude session
+has a different ID.
 
-With `REMUDA_ARTIFACT_SWITCH=1` in the session's environment
-(`artifacts::SWITCH_VAR`), a republish included, that login is switched to through `ops::switch_when`, by `By::Hook`, which the
-log shows as `[artifact hook]`, and the restore is noted. Consecutive calls
-keep the first `back`, so a run of calls returns to the login before the
-first; a restore whose `on` is no longer live was left by a call that never
-returned, and the live login becomes `back` instead. An owner several logins
-may be is never switched to: the hook names them. The hook says what it did as `additionalContext`, so the session knows.
+For this example, verify the signature on the official v0.58.0
+`SHA256SUMS` with the [release key](../architecture/distribution.md#signing).
+Check your platform archive against its digest in that signed file before
+extracting it into a fresh private directory. Use the absolute path to the
+extracted `remuda` throughout cleanup. Stop if either check fails. Some
+development builds support `artifact --help` but can still switch logins.
 
-When another session's call moved the login off the one this call needs (its
-restore has `on` equal to the live login), the hook waits, unlocked, for up to
-30 seconds for it to come back. Then it switches if this session asked for
-that, and otherwise names the owner or denies the republish as above.
+Even if the original session has exited, you can send just its cleanup
+event. This Bash example uses `jq` to quote the original session ID.
+`PostToolUseFailure` runs the archive step for either outcome without
+repeating the publish or recording an owner.
 
-An owner remuda does not store, or a switch that is refused (the login is in a
-run session, say), is said to the session as context; the call goes ahead and
-is likely refused.
+```bash
+read -r -p 'Absolute path to verified remuda: ' cleanup_bin &&
+  [[ "$cleanup_bin" == /* && -x "$cleanup_bin" ]] &&
+  [[ "$("$cleanup_bin" --version)" == 'remuda 0.58.0' ]] &&
+  read -r -p 'Original session ID: ' session_id &&
+  [[ -n "$session_id" ]] &&
+  jq -cn --arg id "$session_id" \
+    '{hook_event_name:"PostToolUseFailure",tool_name:"Artifact",session_id:$id}' |
+  "$cleanup_bin" hook artifact
+```
 
-**PostToolUse and PostToolUseFailure.** After learning from the result, the
-restore is taken and the CLI switched back to `back`, unless it is no longer
-on `on`: something else moved it meanwhile, and the hook leaves it there.
+If the session ID prompt never appears, check the executable path and version.
+The hook can exit successfully even if the write failed. Check that
+`sessions[ID].completedRestore` contains the previous record and
+`sessions[ID].restore` is gone. Resolve any other pending restores before
+rolling back.
 
-A restore no event came for (the session died mid-call) is made once it is 10
-minutes old, by the next hook of another session that asked for switches. Other
-sessions leave it, and no longer wait for it. Until then the login stays where
-the call left it, unless `remuda use` or auto mode moves it.
+## Checks
 
-Each switch is an ordinary one and starts auto mode's dwell. The switch to the
-publishing login also waits for TokenGauge's next fetch, which keeps auto mode
-from moving the CLI under the call; the switch back nudges TokenGauge to fetch
-(`gauge::nudge`), as `remuda use` does, since the call is over. Any other open
-session that sends during the call can be stopped by Claude Code.
-
-## Run sessions
-
-Inside `remuda run` (`REMUDA_OUTER_CLAUDE_CONFIG_DIR` set and
-`CLAUDE_CONFIG_DIR` at `<store>/.runs/claude/<name>/home`, `main::run_login`)
-the session keeps its login whatever the CLI's files hold, so the hook never
-switches. It learns owners under the run's login, and says so when a call
-names an artifact another login published.
-
-## Installing it, and the skill
-
-`remuda help skill` prints a SKILL.md (`src/skill.md`, compiled in) for Claude
-Code sessions: what a switch does to them, what the hook does, the hook lines
-for `~/.claude/settings.json` (`PreToolUse`, `PostToolUse` and
-`PostToolUseFailure`, matcher `^Artifact`), what to do by hand without it, and
-the commands. Its description asks to be loaded before any artifact call. A
-skill is loaded at the model's discretion, so the hook is what names the owner
-every time; the skill is how a session knows what to do about it.
-
-`remuda doctor` checks the hook once two Claude logins are stored
-([doctor.md](doctor.md)).
+`src/artifacts/page/tests.rs` uses synthetic accounts and a mock Frame
+service for versioned publishes, permissions, source isolation and conflicts.
+`src/artifacts.rs` tests ledger behavior, including a failed archive and
+retry for both completion events. `tests/cli.rs` exercises both
+commands together and checks that even the retired opt-in leaves the login alone.
 
 ## Sources
 
 - [src/artifacts.rs](../../src/artifacts.rs)
-- [src/main.rs](../../src/main.rs) `hook`, `run_login`, `help`
+- [src/artifacts/page.rs](../../src/artifacts/page.rs)
+- [src/artifacts/page/api.rs](../../src/artifacts/page/api.rs)
+- [src/artifacts/page/tests.rs](../../src/artifacts/page/tests.rs)
+- [tests/cli.rs](../../tests/cli.rs)
+- [src/main.rs](../../src/main.rs)
 - [src/skill.md](../../src/skill.md)
-- [src/doctor.rs](../../src/doctor.rs) `artifact_hook`, `hooked`
+- [src/doctor.rs](../../src/doctor.rs)

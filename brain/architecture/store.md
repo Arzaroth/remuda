@@ -146,7 +146,7 @@ so it is 0700 and goes with the login on `rename` and `rm`; see
 lock while it runs, and `<store>/.pins.json` the `.remuda.toml` files allowed;
 see [../features/run.md](../features/run.md).
 `<store>/.artifacts.json` records which account published each Claude Code
-artifact and the switches back the artifact hook owes; see
+artifact and which files a session published. See
 [../features/artifact-hook.md](../features/artifact-hook.md).
 `<store>/.log.jsonl` (and `.log.1.jsonl` once it rotates) is the log, appended
 to under `<store>/.log.lock`. The same lock guards `<store>/.usage-resets.json`,
