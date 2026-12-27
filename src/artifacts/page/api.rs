@@ -288,6 +288,16 @@ impl<'a> Client<'a> {
             prior.is_none_or(|p| p.id == id),
             "unexpected publish target"
         );
+        self.verify(id, &result["version"], prior, content)
+    }
+
+    fn verify(
+        &self,
+        id: &str,
+        version: &Value,
+        prior: Option<&Page>,
+        content: &[u8],
+    ) -> Result<Page> {
         let page = self.read(id)?;
         let matches = match prior {
             Some(p) => {
@@ -301,7 +311,7 @@ impl<'a> Client<'a> {
             None => page.owned,
         };
         ensure!(
-            matches && page.version == result["version"] && self.source(&page)? == content,
+            matches && page.version == *version && self.source(&page)? == content,
             "published version, permissions or source changed"
         );
         Ok(page)
