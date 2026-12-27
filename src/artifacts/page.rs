@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use super::{load, owner_logins, save};
+use super::{load, owner_logins};
 use crate::claude::Claude;
 use crate::fsx::now_ms;
 use crate::provider::Provider;
@@ -163,7 +163,7 @@ fn remember(store: &Store, account: &str, keys: Vec<String>) -> Result<()> {
         for key in keys {
             ledger.owners.insert(key, account.to_owned());
         }
-        save(store, &ledger);
+        crate::fsx::write_json(&super::path(store), &serde_json::to_value(ledger)?)?;
     }
     Ok(())
 }
@@ -262,8 +262,18 @@ fn execute(store: &Store, claude: &Claude, args: &Args) -> Result<Value> {
             return Ok(json!({"deleted":page.url}));
         }
     };
-    remember(store, account, page.keys())?;
-    Ok(page.metadata())
+    let mut result = page.metadata();
+    if page.owned {
+        let saved = remember(store, account, page.keys());
+        result["owner_recorded"] = json!(saved.is_ok());
+        if let Err(error) = saved {
+            eprintln!(
+                "warning: could not record the owner ({error:#}). Read the returned URL with --account {} after restoring store access. Do not republish.",
+                entry.name
+            );
+        }
+    }
+    Ok(result)
 }
 
 fn publish(client: &Client, html: &Html, prior: Option<&Page>, icon: Option<&str>) -> Result<Page> {
