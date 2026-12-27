@@ -369,6 +369,8 @@ cp original.html edited.html
 remuda artifact update "$url" edited.html --base original.html
 ```
 
+Use `remuda artifact check --account NAME` to check a local login without
+listing pages. Page requests also verify the account with Claude.
 Choose `--account NAME` for a shared page or to override a recorded owner.
 Otherwise a known link uses its owner. An unavailable or ambiguous owner
 requires an explicit choice. Other calls use the enclosing `remuda run` login
@@ -905,6 +907,8 @@ copilot/<name>.json       {"key": ...}, a GitHub token
                           organization: <accountUuid>__<organizationUuid>),
                           email, capturedAt, label, the credential's
                           credsDigest, and Claude's oauthAccount block
+.artifacts.json           Claude page owners, session file paths and
+                          restore records from older artifact hooks
 .proxy.json               proxy keys, port and HTTP listener settings
 .proxy.local.json         certificate paths, HTTPS listener settings, public URL and renewal grants
 .proxy-tls/               generated certificates and private keys, one directory per generation
