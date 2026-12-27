@@ -205,6 +205,21 @@ fn execute(store: &Store, claude: &Claude, args: &Args) -> Result<Value> {
         token,
         inferfolio::accounts::claude_account(account),
     )?;
+    let record = |mut result: Value, keys: Vec<String>| {
+        if !keys.is_empty() {
+            let saved = remember(store, account, keys);
+            if result.is_object() {
+                result["owner_recorded"] = json!(saved.is_ok());
+            }
+            if let Err(error) = saved {
+                eprintln!(
+                    "warning: owner recording failed ({error:#}). Once the store is writable, read the page or list owned pages with --account {}. Do not republish.",
+                    entry.name
+                );
+            }
+        }
+        result
+    };
     let resolve = || client.resolve(target.context("missing link")?);
     let page = match &args.action {
         Action::Check => {
@@ -218,8 +233,7 @@ fn execute(store: &Store, claude: &Claude, args: &Args) -> Result<Value> {
             page_token,
         } => {
             let (listing, keys) = client.list(scope, *limit, page_token.as_deref())?;
-            remember(store, account, keys)?;
-            return Ok(listing);
+            return Ok(record(listing, keys));
         }
         Action::Read { out, .. } => {
             let page = resolve()?;
@@ -231,8 +245,7 @@ fn execute(store: &Store, claude: &Claude, args: &Args) -> Result<Value> {
                     .mode(0o600)
                     .open(path)?
                     .write_all(&content)?;
-                remember(store, account, page.keys())?;
-                return Ok(json!(path.display().to_string()));
+                return Ok(record(json!(path.display().to_string()), page.keys()));
             }
             page
         }
@@ -262,18 +275,7 @@ fn execute(store: &Store, claude: &Claude, args: &Args) -> Result<Value> {
             return Ok(json!({"deleted":page.url}));
         }
     };
-    let mut result = page.metadata();
-    if page.owned {
-        let saved = remember(store, account, page.keys());
-        result["owner_recorded"] = json!(saved.is_ok());
-        if let Err(error) = saved {
-            eprintln!(
-                "warning: could not record the owner ({error:#}). Read the returned URL with --account {} after restoring store access. Do not republish.",
-                entry.name
-            );
-        }
-    }
-    Ok(result)
+    Ok(record(page.metadata(), page.keys()))
 }
 
 fn publish(client: &Client, html: &Html, prior: Option<&Page>, icon: Option<&str>) -> Result<Page> {
