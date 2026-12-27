@@ -494,6 +494,22 @@ mod tests {
             &event("PostToolUse", "s1", update, published("P", "/copy.html")),
         );
         assert!(load(&e.store).owners.is_empty());
+        ops::switch(&e.store, &e.claude, "work", false).unwrap();
+        let pre = |input| run(&e, &event("PreToolUse", "s1", input, Value::Null));
+        let denied = pre(json!({"file_path":"/copy.html"})).unwrap();
+        let decision = &denied["hookSpecificOutput"];
+        assert_eq!(decision["permissionDecision"], "deny");
+        assert!(
+            decision["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .contains("https://claude.ai/artifact/P")
+        );
+        assert!(
+            pre(json!({"file_path":"/copy.html","url":"https://claude.ai/artifact/P"})).is_none()
+        );
+        assert!(pre(json!({"file_path":"/unrelated.html"})).is_none());
+        assert_eq!(active(&e), "work");
     }
 
     #[test]

@@ -409,3 +409,29 @@ fn missing_and_typed_pages_never_become_creates() {
     }
     create.assert();
 }
+
+#[test]
+fn patch_does_not_restore_a_description_from_before_the_base_version() {
+    let mut server = Server::new();
+    let e = setup(&mut server);
+    listing(&mut server, "mine");
+    let mut current = row("mine");
+    current["description"] = json!("concurrent edit");
+    server
+        .mock("GET", LIST)
+        .with_body(json!({"artifacts":[current]}).to_string())
+        .create();
+    state(&mut server, "owner", "v1");
+    state(&mut server, "owner", "v2");
+    let patch = post(&mut server)
+        .match_body(Matcher::PartialJson(
+            json!({"description":"concurrent edit","baseVersion":"v1"}),
+        ))
+        .create();
+    server
+        .mock("GET", "/_f/v2/_src/index.html?__frame_t=asset%2Bsecret")
+        .with_body("new")
+        .create();
+    call(&e, Some("home"), update(&e)).unwrap();
+    patch.assert();
+}
