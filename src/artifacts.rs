@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -163,7 +163,9 @@ pub fn hook(store: &Store, p: &dyn Provider, seat: Seat, raw: &str) -> Result<Op
     {
         session.completed_restore = Some(pending);
         session.seen = now;
-        save(store, &ledger);
+        crate::fsx::write_json(&path(store), &serde_json::to_value(&ledger)?).context(
+            "could not archive the legacy restore. It is still pending. Repair store access and confirm the archive before rollback or an older hook may switch logins",
+        )?;
     }
     if input.hook_event_name == "PostToolUseFailure" {
         return Ok(None);
