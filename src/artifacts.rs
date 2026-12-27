@@ -164,18 +164,25 @@ pub fn hook(store: &Store, p: &dyn Provider, seat: Seat, raw: &str) -> Result<Op
     let slug = target(&input, session);
     save(store, &ledger);
     let Some(slug) = slug else { return Ok(None) };
-    let Some(owner) = ledger.owners.get(&slug) else {
+    let owner = ledger.owners.get(&slug);
+    if owner.is_none() && !republishes(&input) {
         return Ok(None);
+    }
+    let names = match owner {
+        Some(id) => owner_logins(store, p, id)?,
+        None => Vec::new(),
     };
-    let names = owner_logins(store, p, owner)?;
     if current
         .as_ref()
-        .is_some_and(|l| l.account == *owner || names.contains(&l.name))
+        .is_some_and(|l| Some(&l.account) == owner || names.contains(&l.name))
     {
         return Ok(None);
     }
     let current = current.as_ref().map_or("the current login", |l| &l.name);
     let why = match names.as_slice() {
+        [] if owner.is_none() => {
+            "This file was edited by URL. Its owner is unknown. Use the original URL.".to_owned()
+        }
         [] => "The login that published this artifact is unavailable.".to_owned(),
         [one] => format!("{one} published this artifact."),
         _ => format!(
