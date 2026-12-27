@@ -11,6 +11,8 @@ use crate::ops::{self, LiveState};
 use crate::provider::Provider;
 use crate::store::Store;
 
+pub mod page;
+
 pub const TOOLS: [&str; 3] = ["Artifact", "ArtifactComments", "ArtifactData"];
 
 /// How long another session's call may hold the login before a call that

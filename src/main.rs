@@ -95,6 +95,8 @@ fn browser_ids() -> clap::builder::PossibleValuesParser {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Manage Claude HTML artifacts without switching the active login.
+    Artifact(artifacts::page::Args),
     /// List stored credentials and which one each CLI is using.
     #[command(alias = "ls")]
     List {
@@ -389,6 +391,7 @@ impl Cmd {
     /// What the command was doing, for one that will not start a store.
     fn needs_store(&self) -> Option<&'static str> {
         match self {
+            Cmd::Artifact(_) => Some("accessing artifacts"),
             Cmd::Use { .. } => Some("switching"),
             Cmd::Signout { .. } => Some("signing out"),
             Cmd::List { .. } => Some("listing"),
@@ -1278,6 +1281,9 @@ fn main() -> Result<()> {
             units::env_hint()
         );
     }
+    if let Cmd::Artifact(args) = &command {
+        return artifacts::page::run(&store, &claude, args);
+    }
     let service = dirs::is_service(matches!(
         command,
         Cmd::Refresh {
@@ -1693,6 +1699,7 @@ fn main() -> Result<()> {
         | Cmd::Open { .. }
         | Cmd::Completions { .. }
         | Cmd::Help { .. }
+        | Cmd::Artifact(_)
         | Cmd::Hook { .. }
         | Cmd::SyncUnits { .. } => {
             unreachable!()
