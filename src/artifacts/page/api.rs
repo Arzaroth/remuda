@@ -25,7 +25,7 @@ pub(super) struct Page {
     pub id: String,
     pub url: String,
     pub title: String,
-    pub description: Option<String>,
+    description: Option<String>,
     pub owned: bool,
     pub version: String,
     public: bool,
@@ -134,7 +134,7 @@ impl<'a> Client<'a> {
         if let Some(cursor) = cursor {
             req = req.query(&[("page_token", cursor)]);
         }
-        data(req)
+        data(req.header("Cache-Control", "no-cache"))
     }
 
     pub fn list(
@@ -196,14 +196,25 @@ impl<'a> Client<'a> {
 
     pub fn resolve(&self, target: &str) -> Result<Page> {
         let row = self.lookup(target)?;
-        let mut page = self.read(field(&row, "id")?)?;
+        let page = self.read(field(&row, "id")?)?;
         ensure!(
             slug(field(&row, "open_url")?)? == slug(&page.url)?
                 && page.owned == (row["rel"] == "mine"),
             "page identity or owner changed"
         );
-        page.description = row["description"].as_str().map(str::to_owned);
         Ok(page)
+    }
+
+    pub fn description(&self, page: &Page) -> Result<Option<String>> {
+        if let Some(desc) = &page.description {
+            return Ok(Some(desc.clone()));
+        }
+        let row = self.lookup(&page.id)?;
+        ensure!(
+            row["id"] == page.id && slug(field(&row, "open_url")?)? == slug(&page.url)?,
+            "page identity changed"
+        );
+        Ok(row["description"].as_str().map(str::to_owned))
     }
 
     fn read(&self, id: &str) -> Result<Page> {
@@ -236,7 +247,7 @@ impl<'a> Client<'a> {
             owner: owner.into(),
             public: access["public"].as_bool().context("missing visibility")?,
             title: field(&state, "title")?.into(),
-            description: None,
+            description: state["description"].as_str().map(str::to_owned),
             role: field(perm, "role")?.into(),
             audience: field(perm, "level")?.into(),
             external: state["mode"] == "external",

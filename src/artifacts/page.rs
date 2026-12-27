@@ -272,11 +272,11 @@ fn publish(client: &Client, html: &Html, prior: Option<&Page>, icon: Option<&str
         .or_else(|| file.file_stem()?.to_str())
         .context("missing title")?;
     let mut body = json!({"title":title,"manifest":{"index.html":{"contentType":"text/html","content":content}}});
-    if let Some(desc) = html
-        .description
-        .as_ref()
-        .or_else(|| prior?.description.as_ref())
-    {
+    let description = match (&html.description, prior) {
+        (None, Some(page)) => client.description(page)?,
+        (given, _) => given.clone(),
+    };
+    if let Some(desc) = description {
         body["description"] = json!(desc);
     }
     if let Some(page) = prior {
