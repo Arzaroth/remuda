@@ -185,6 +185,7 @@ fn create_requires_verified_identity_and_reads_back() {
     )
     .unwrap();
     assert_eq!(result["url"], LINK);
+    assert_eq!(result["owner_recorded"], true);
     create.assert();
     assert_eq!(load(&e.store).owners["P"], id("u-home"));
     assert_eq!(call(&e, None, Action::Check).unwrap()["account"], "work");
@@ -434,4 +435,30 @@ fn patch_does_not_restore_a_description_from_before_the_base_version() {
         .create();
     call(&e, Some("home"), update(&e)).unwrap();
     patch.assert();
+}
+
+#[test]
+fn verified_publish_reports_a_failed_owner_save_without_losing_the_url() {
+    let mut server = Server::new();
+    let e = setup(&mut server);
+    state(&mut server, "owner", "v2");
+    let create = post(&mut server).expect(1).create();
+    server
+        .mock("GET", "/_f/v2/_src/index.html?__frame_t=asset%2Bsecret")
+        .with_body("new")
+        .create();
+    fs::create_dir(e.store.root().join(".artifacts.json")).unwrap();
+    let result = call(
+        &e,
+        Some("home"),
+        Action::Create {
+            html: html(&e),
+            icon: "code".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(result["url"], LINK);
+    assert_eq!(result["version"], "v2");
+    assert_eq!(result["owner_recorded"], false);
+    create.assert();
 }

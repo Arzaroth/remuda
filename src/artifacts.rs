@@ -605,6 +605,25 @@ mod tests {
     }
 
     #[test]
+    fn pending_legacy_restores_survive_hook_writes_without_switching() {
+        let e = two();
+        let pending = json!({"on":"perso","back":"work","at":1});
+        crate::fsx::write_json(
+            &path(&e.store),
+            &json!({"sessions":{"old":{"seen":1,"restore":pending}}}),
+        )
+        .unwrap();
+        run(
+            &e,
+            &event("PostToolUse", "new", json!({}), published("P", "/p.html")),
+        );
+        let raw = crate::fsx::read_json(&path(&e.store)).unwrap().unwrap();
+        assert_eq!(raw["sessions"]["old"]["restore"], pending);
+        assert_eq!(raw["owners"]["P"], id("u-perso"));
+        assert_eq!(active(&e), "perso");
+    }
+
+    #[test]
     fn other_tools_and_events_are_ignored() {
         let e = two();
         let raw = json!({"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash", "tool_input": {}}).to_string();
