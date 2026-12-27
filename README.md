@@ -354,19 +354,35 @@ did not write, one that came with a clone say, is ignored until `remuda pin
 
 ## Claude Code artifacts
 
-A switch moves every open Claude Code session to the other account, and an
-artifact belongs to the account that published it: after a switch, a session
-can no longer update its own page. remuda's artifact hook notes which login
-publishes or lists each artifact. On a call for one that another login
-published, it tells the session whose it is. When the session publishes the
-same file again without the link, it blocks the call, which would make a second
-artifact under the wrong account. It leaves the login alone:
-Claude Code ties a session to its account and stops any session that sends while
-another account is signed in.
+Use `remuda artifact` for plain HTML pages on any Claude plan. Each command
+uses one verified Claude login. The login in other Claude Code sessions stays
+in place.
 
-To let one session's artifact calls move the login and back, start it with
-`REMUDA_ARTIFACT_SWITCH=1 claude`. Leave the other Claude Code sessions idle
-meanwhile.
+```bash
+remuda artifact list --account home --scope mine
+remuda artifact read "$url" --out original.html
+cp original.html edited.html
+# Edit the copy before publishing.
+remuda artifact update "$url" edited.html --base original.html
+```
+
+Choose `--account NAME` for a shared page or to override a recorded owner.
+Otherwise a known link uses its owner. An unavailable or ambiguous owner
+requires an explicit choice. Other calls use the enclosing `remuda run` login
+or the active login. Managed routing still applies.
+
+A read without `--out` shows metadata. Use `list --scope shared` or
+`list --scope all` for shared pages and `--page-token` for another page.
+Only `create FILE.html` starts a new page. An update checks the saved copy
+when given, patches index.html against the current version and verifies the
+result. Check the live page before retrying an interrupted publish. Permanent
+deletion requires `delete URL --interactive` and typing the ID in a terminal.
+Claude's private Frame API can change. Use Claude Code for comments, data and
+specialized editors.
+
+The hook shares the account records with the command. It warns on native
+calls under another login and blocks a file-only republish that could make a
+duplicate. The old `REMUDA_ARTIFACT_SWITCH` setting has no effect.
 
 ```bash
 mkdir -p ~/.claude/skills/remuda   # or wherever your skills live

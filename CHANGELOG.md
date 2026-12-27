@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `remuda artifact` lists, reads, creates, updates and interactively deletes Claude HTML pages with the selected stored login. Updates check the live version and verify the published HTML.
+
+### Changed
+
+- The Claude Code artifact hook shares owner records with the command and never switches logins. The former `REMUDA_ARTIFACT_SWITCH` opt-in is retired.
+
 ## [0.57.0] - 2026-12-26
 
 ### Added

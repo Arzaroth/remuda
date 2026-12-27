@@ -2,7 +2,7 @@
 
 **Kind** ADR
 
-**Status** active
+**Status** superseded
 
 **Who** The maintainer reported Claude sessions stopping while another session used `claude-artifact`, and asked for a fix. The opt-in variable and the denied republish are Claude's defaults.
 

@@ -45,7 +45,7 @@ running.
 | `dirs.rs` | The directories interactive commands used, for the scheduled refresh to check |
 | `runs.rs` | The last scheduled refresh's record, for the page |
 | `attribution.rs` | The ledger lines that say which login each CLI spent, for TokenGauge |
-| `artifacts.rs` | Claude Code's artifact hook: which account owns which artifact, and the switch there and back for a session that asked for it |
+| `artifacts.rs` | Owner ledger and Claude Code hook. The [artifact command](../features/artifact-hook.md) uses the selected login directly |
 | `gauge.rs` | Reads TokenGauge's usage snapshot and checks for fresh named Codex quota |
 | `recovery.rs` | Validates local Codex rejection evidence and records early renewal attempts |
 | `usage.rs` | The Usage tab's data: TokenGauge's spend export, and the proxy's requests summed |

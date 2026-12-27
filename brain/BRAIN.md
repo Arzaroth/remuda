@@ -23,6 +23,7 @@ shared.
 
 | Question | Go to |
 | --- | --- |
+| How do Claude pages keep their owner across logins? | [features/artifact-hook.md](features/artifact-hook.md) |
 | What happens on `remuda use`? | [features/switching.md](features/switching.md) |
 | How do I leave a CLI with no login, so remuda keeps them all? | [features/switching.md](features/switching.md#signing-out) |
 | How does a new account get in? | [features/sign-in.md](features/sign-in.md) |

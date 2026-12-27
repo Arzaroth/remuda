@@ -1,4 +1,10 @@
 {
+  "brain/features/artifact-hook.md": [
+    "src/artifacts.rs",
+    "src/artifacts/page.rs",
+    "src/artifacts/page/*.rs",
+    "src/skill.md"
+  ],
   "brain/features/auto-mode.md": ["src/planned.rs", "src/auto.rs"],
   "brain/architecture/store.md": [
     "src/watch.rs",
