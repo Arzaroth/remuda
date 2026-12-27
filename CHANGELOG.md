@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-27
+
 ### Added
 
 - Manage Claude HTML pages with `remuda artifact` without changing the
