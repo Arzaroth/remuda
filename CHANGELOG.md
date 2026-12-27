@@ -12,7 +12,12 @@
 
 ### Compatibility
 
-- Let in-flight artifact calls finish before upgrading. Keep all three hook events. Before downgrading, unset `REMUDA_ARTIFACT_SWITCH` and check that no pending `restore` remains in `.artifacts.json`. Older hooks can replay a pending restore. Use the original URL for edits after a downgrade to avoid duplicate pages.
+- Let in-flight artifact calls finish before upgrading. Keep all three hook events.
+- Before downgrading, restart every opted-in Claude Code session with
+  `REMUDA_ARTIFACT_SWITCH` unset. An already-running session keeps its old
+  environment. Check that no pending `restore` remains in `.artifacts.json`.
+  Older hooks can replay a pending restore. Use the original URL for edits
+  after a downgrade to avoid duplicate pages.
 
 ## [0.57.0] - 2026-12-26
 

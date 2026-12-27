@@ -394,11 +394,15 @@ hooks shown by `remuda help skill`, including `PostToolUseFailure`.
 
 If the hook warns about a pending restore, check the active login. Only a
 successful archive prevents an older hook from switching logins again.
-If the archive failed, restore write access and retry just the completion
-event with this version of the hook. Do not repeat the publish. Before
-rolling back, check `<store>/.artifacts.json` for the affected session's
+If the archive failed, restore write access and
+[retry cleanup with the original session ID](brain/features/artifact-hook.md#retrying-a-failed-archive)
+using this version of the hook. Do not repeat the publish.
+
+Before rolling back, let all calls finish. Remove `REMUDA_ARTIFACT_SWITCH`
+from the shell and any launch settings, then restart every opted-in Claude
+Code session. Changing a shell variable leaves running sessions unchanged.
+Check `.artifacts.json` in [the store](#the-store) for the affected session's
 `completedRestore` and confirm no session still has a pending `restore`.
-Unset `REMUDA_ARTIFACT_SWITCH` in Claude Code's environment before reverting.
 After a downgrade, use the original URL for edits. Older hooks can allow a
 file-only publish to create a copy when the owner is unknown.
 

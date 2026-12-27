@@ -68,8 +68,37 @@ the session to the command and performs no page write itself. Other events
 are ignored except for legacy failure cleanup. `remuda doctor` checks all
 three events shown by `remuda help skill` in `src/skill.md`. Keep
 PostToolUseFailure so failed calls can finish cleanup across upgrades.
-Unset `REMUDA_ARTIFACT_SWITCH` before a downgrade and edit by URL afterward.
-Older hooks allow file-only publishes for a known path with no owner.
+Before a downgrade, restart every opted-in Claude Code session with
+`REMUDA_ARTIFACT_SWITCH` unset. Edit by URL afterward. Older hooks allow
+file-only publishes for a known path with no owner.
+
+## Retrying a failed archive
+
+Use the current hook **before** downgrading. Wait for the original call to
+finish, check the active login and restore write access to the same
+[store](../../README.md#the-store). In `.artifacts.json`, find the key under
+`sessions` whose `restore` belongs to the finished call. A new Claude session
+has a different ID.
+
+Even if the original session has exited, you can send just its cleanup
+event. This Bash example uses `jq` to quote the original session ID.
+`PostToolUseFailure` runs the archive step for either outcome without
+repeating the publish or recording an owner.
+
+```bash
+read -r -p 'Original session ID: ' session_id &&
+  [[ -n "$session_id" ]] &&
+  remuda artifact --help >/dev/null &&
+  jq -cn --arg id "$session_id" \
+    '{hook_event_name:"PostToolUseFailure",tool_name:"Artifact",session_id:$id}' |
+  remuda hook artifact
+```
+
+The help check prevents invoking a legacy hook that could switch logins.
+The hook can exit successfully even if the write failed. Check that
+`sessions[ID].completedRestore` contains the previous record and
+`sessions[ID].restore` is gone. Resolve any other pending restores before
+rolling back.
 
 ## Checks
 

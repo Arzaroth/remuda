@@ -62,8 +62,9 @@ Add to `~/.claude/settings.json` (merge with any `hooks` already there):
 Artifacts published before the hook was installed are learnt the first time
 the account that owns them lists them (`Artifact` with `action: "list"`).
 
-Keep all three events. Before downgrading, unset `REMUDA_ARTIFACT_SWITCH`
-and verify that no pending `restore` remains in the store's `.artifacts.json`.
+Keep all three events. Before downgrading, let all calls finish and restart
+every opted-in Claude Code session with `REMUDA_ARTIFACT_SWITCH` unset.
+Verify that no pending `restore` remains in the store's `.artifacts.json`.
 Older hooks can replay a restore if archiving failed. Use the original URL
 for edits after a downgrade, since older hooks can miss a duplicate publish.
 
