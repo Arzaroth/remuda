@@ -214,7 +214,7 @@ pub fn vitals(c: &Checkup) -> Vec<Vital> {
     out
 }
 
-const HOOK_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
+const HOOK_EVENTS: [&str; 3] = ["PreToolUse", "PostToolUse", "PostToolUseFailure"];
 
 /// The hook events of Claude Code's settings that run `remuda hook artifact`
 /// on its artifact tools.
@@ -277,7 +277,7 @@ fn artifact_hook(c: &Checkup) -> Option<Vital> {
             Level::Warn,
             TITLE,
             format!(
-                "not run on {}: after a switch, a session can publish its artifacts again under the other account",
+                "not run on {}. All three events cover duplicate publishes and cleanup of pending restores from older hooks",
                 and_list(&missing)
             ),
         )
