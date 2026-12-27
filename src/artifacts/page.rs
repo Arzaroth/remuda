@@ -100,6 +100,7 @@ fn select(
 ) -> Result<crate::store::Entry> {
     let _lock = store.lock()?;
     let live = ops::sync_live(store, claude)?;
+    let enclosing = crate::run_login(store);
     let name = if let Some(name) = account {
         name.to_owned()
     } else if let Some(owner) = target.and_then(|k| load(store).owners.remove(k)) {
@@ -111,9 +112,11 @@ fn select(
         };
         name.clone()
     } else {
-        crate::run_login(store)
-            .or_else(|| live.active_name().map(str::to_owned))
+        enclosing
+            .as_deref()
+            .or_else(|| live.active_name())
             .context("no stored Claude login in use. Choose --account")?
+            .to_owned()
     };
     if routing::configured(store)? {
         let (rules, _) = routing::load(store)?;
@@ -132,10 +135,18 @@ fn select(
             ensure!(decision.selection()? == name, "login disallowed by routing");
         }
     }
-    let entry = store
+    let mut entry = store
         .get(claude.id(), &name)?
         .context("unknown Claude login")?;
     ensure!(entry.has_verified_identity(), "unverified Claude login");
+    if enclosing.as_deref() == Some(&name) {
+        let home = crate::session::home(store, claude.id(), &name);
+        entry.creds = claude
+            .relocated(&home)
+            .context("cannot read Claude session")?
+            .live()?
+            .context("Claude session is signed out")?;
+    }
     ensure!(
         !claude
             .expires_at(&entry.creds)
