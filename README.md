@@ -378,8 +378,10 @@ A read without `--out` shows metadata. Use `list --scope shared` or
 `list --scope all` for shared pages and `--page-token` for another page.
 Only `create FILE.html` starts a new page. An update checks the saved copy
 when given, patches index.html against the current version and verifies the
-result. Check the live page before retrying an interrupted publish. Permanent
-deletion requires `delete URL --interactive` and typing the ID in a terminal.
+result. Check the live page before retrying an interrupted publish. If Frame
+acknowledges a create and verification fails, use the recovery link in the
+error with the same account to check the page before creating another one.
+Permanent deletion requires `delete URL --interactive` and typing the ID in a terminal.
 Claude's private Frame API can change. Use Claude Code for comments, data and
 specialized editors.
 
@@ -389,10 +391,14 @@ duplicate, including when a known file has no confirmed owner. The old
 `REMUDA_ARTIFACT_SWITCH` setting has no effect. If you previously opted in,
 let those calls finish before upgrading. The new hook preserves pending
 restore records and warns about them. Check the active login if warned.
+On completion it archives the matching record so an older version cannot
+replay it after a rollback.
 
-If a verified publish returns `owner_recorded: false`, keep its URL. Once the
-store is writable, read the page with `--account NAME` to record the owner
-again. Do not republish to repair the local record.
+If the owner record cannot be saved, listings, metadata and verified
+publishes keep their results and report `owner_recorded: false`. A successful
+download still prints the file path and warns on stderr. Once the store is
+writable, read the page with `--account NAME` to record the owner again.
+Do not republish to repair the local record.
 
 ```bash
 mkdir -p ~/.claude/skills/remuda   # or wherever your skills live

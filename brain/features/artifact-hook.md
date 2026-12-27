@@ -20,7 +20,7 @@ and confirms the account and organization against the profile before contacting 
 or UUID through the selected account's accessible pages. Only plain pages
 can be edited. A shared writer may patch a page. An external reader cannot
 download the HTML. Source requests use the UUID-specific host and a separate
-asset token. Redirects are disabled. HTTP errors omit response bodies and URLs.
+asset token. Redirects are disabled. HTTP errors omit response bodies and request URLs.
 The Frame endpoints are private and may change.
 
 An update uses the current version, optionally compares the saved HTML
@@ -30,7 +30,9 @@ the client reads the listing again after capturing the base version. An edit
 after that version was read causes a version conflict on publish.
 After a publish the command checks identity, version and downloaded bytes.
 An update also checks the previous audience, visibility and role. A failed
-verification can follow a successful write. Read back before retrying.
+verification can follow a successful write. A create that returns a valid
+UUID includes a recovery link in any subsequent verification error. Read it
+with the selected account before retrying. Unverified creates teach no owner.
 Only an explicit create starts a page. Delete requires the owner and terminal
 confirmation of the resolved ID.
 
@@ -42,9 +44,13 @@ store lock after the requests finish. Owned reads, verified owned publishes
 and mine listings teach ownership. A shared editor never becomes the owner
 by editing. Native publishes also remember file paths by session. Inactive
 sessions expire after 30 days. A session with a pending legacy restore is
-retained and triggers a warning. Only the old opt-in hook can complete that
-restore. A verified publish returns its URL even when recording ownership
-fails. For `owner_recorded: false`, recover with an owned read or mine listing.
+retained and triggers a warning. When PostToolUse or PostToolUseFailure
+arrives for that session, the hook moves the pending record to
+`completedRestore`. An older hook ignores that field after a rollback.
+The current login stays unchanged. A failed owner save preserves completed
+results. Listings and page metadata report `owner_recorded: false` and
+downloads print the saved path with a warning on stderr. Recover with an
+owned read or mine listing.
 
 Claude Code runs `remuda hook artifact` for Artifact, ArtifactComments and
 ArtifactData. PostToolUse learns from successful native publishes and mine
@@ -53,7 +59,7 @@ file-only republish that could create a duplicate. This includes a known file
 previously edited through an explicit link whose owner is still unknown.
 An explicit link may be shared. A permission hook cannot return a replacement tool result. It points
 the session to the command and performs no page write itself. Other events
-are ignored. `remuda doctor` checks the two hooks shown by `remuda help skill`
+are ignored except for legacy failure cleanup. `remuda doctor` checks the two hooks shown by `remuda help skill`
 in `src/skill.md`.
 
 ## Checks
