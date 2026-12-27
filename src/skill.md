@@ -33,8 +33,8 @@ ambiguous, select the intended login explicitly.
   terminal with `remuda artifact delete URL --interactive`.
 
 Claude Code handles native editors, comments and data. Its hook records owners
-and denies a file-only republish under the wrong login. An explicit URL may
-still work for a shared editor. Check hook installation with `remuda doctor`.
+and denies a file-only republish if the login differs or ownership of the
+known file is unresolved. Use the original URL for a shared edit. Check hook installation with `remuda doctor`.
 
 ### Installing the hook
 

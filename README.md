@@ -382,7 +382,7 @@ specialized editors.
 
 The hook shares the account records with the command. It warns on native
 calls under another login and blocks a file-only republish that could make a
-duplicate. The old `REMUDA_ARTIFACT_SWITCH` setting has no effect.
+duplicate, including when a known file has no confirmed owner. The old `REMUDA_ARTIFACT_SWITCH` setting has no effect.
 
 ```bash
 mkdir -p ~/.claude/skills/remuda   # or wherever your skills live

@@ -23,6 +23,9 @@ The Frame endpoints are private and may change.
 
 An update uses the current version, optionally compares the saved HTML
 and patches only index.html. An omitted title or description is preserved.
+The description comes from the versioned state when available. Otherwise
+the client reads the listing again after capturing the base version. An edit
+after that version was read causes a version conflict on publish.
 After a publish the command checks identity, version and downloaded bytes.
 An update also checks the previous audience, visibility and role. A failed
 verification can follow a successful write. Read back before retrying.
@@ -41,8 +44,9 @@ sessions expire after 30 days.
 Claude Code runs `remuda hook artifact` for Artifact, ArtifactComments and
 ArtifactData. PostToolUse learns from successful native publishes and mine
 listings. PreToolUse advises on known cross-account links and denies a
-file-only republish that could create a duplicate. An explicit link may be
-shared. A permission hook cannot return a replacement tool result. It points
+file-only republish that could create a duplicate. This includes a known file
+previously edited through an explicit link whose owner is still unknown.
+An explicit link may be shared. A permission hook cannot return a replacement tool result. It points
 the session to the command and performs no page write itself. Other events
 are ignored. `remuda doctor` checks the two hooks shown by `remuda help skill`
 in `src/skill.md`.

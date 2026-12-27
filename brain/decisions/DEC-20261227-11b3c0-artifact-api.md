@@ -16,7 +16,7 @@
 
 **Where** `Cargo.toml` (reqwest query encoding) `src/artifacts.rs#hook` `src/artifacts.rs#owner_logins` `src/artifacts/page.rs#select` `src/artifacts/page/api.rs#deploy` `src/main.rs#hook` `src/doctor.rs#artifact_hook` `src/skill.md`
 
-**Tests** `src/artifacts/page/tests.rs#update_uses_owner_and_verifies_source` `tests/cli.rs#the_artifact_hook_never_moves_the_login_even_with_the_old_opt_in`
+**Tests** `src/artifacts/page/tests.rs#patch_does_not_restore_a_description_from_before_the_base_version` `src/artifacts.rs#editing_an_unknown_shared_link_does_not_make_the_editor_its_owner` `src/artifacts/page/tests.rs#update_uses_owner_and_verifies_source` `tests/cli.rs#the_artifact_hook_never_moves_the_login_even_with_the_old_opt_in`
 
 **Evidence** The maintainer reported the isolated HTTP 403 and rejected a temporary global switch. The previous wrapper successfully read and patched the owned HTML via Frame. Mock requests cover the shared and owned paths.
 
