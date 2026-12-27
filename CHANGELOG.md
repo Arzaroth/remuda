@@ -4,7 +4,12 @@
 
 ### Added
 
-- `remuda artifact` lists, reads, creates, updates and interactively deletes Claude HTML pages with the selected stored login. Updates check the live version and verify the published HTML.
+- Manage Claude HTML pages with `remuda artifact` without changing the
+  active login. Use `--account NAME` to choose a stored login, then list,
+  read, create or update pages. Deleting a page requires terminal confirmation.
+- Pass `--base original.html` to `remuda artifact update` to reject edits
+  if the live HTML has changed since download. Updates check the live
+  version and verify the published HTML.
 
 ### Changed
 
