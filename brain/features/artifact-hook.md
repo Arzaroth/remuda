@@ -74,11 +74,18 @@ file-only publishes for a known path with no owner.
 
 ## Retrying a failed archive
 
-Use the current hook **before** downgrading. Wait for the original call to
-finish, check the active login and restore write access to the same
+Run cleanup **before** downgrading. Wait for the original call to finish,
+check the active login and restore write access to the same
 [store](../../README.md#the-store). In `.artifacts.json`, find the key under
 `sessions` whose `restore` belongs to the finished call. A new Claude session
 has a different ID.
+
+For this example, verify the signature on the official v0.58.0
+`SHA256SUMS` with the [release key](../architecture/distribution.md#signing).
+Check your platform archive against its digest in that signed file before
+extracting it into a fresh private directory. Use the absolute path to the
+extracted `remuda` throughout cleanup. Stop if either check fails. Some
+development builds support `artifact --help` but can still switch logins.
 
 Even if the original session has exited, you can send just its cleanup
 event. This Bash example uses `jq` to quote the original session ID.
@@ -86,15 +93,17 @@ event. This Bash example uses `jq` to quote the original session ID.
 repeating the publish or recording an owner.
 
 ```bash
-read -r -p 'Original session ID: ' session_id &&
+read -r -p 'Absolute path to verified remuda: ' cleanup_bin &&
+  [[ "$cleanup_bin" == /* && -x "$cleanup_bin" ]] &&
+  [[ "$("$cleanup_bin" --version)" == 'remuda 0.58.0' ]] &&
+  read -r -p 'Original session ID: ' session_id &&
   [[ -n "$session_id" ]] &&
-  remuda artifact --help >/dev/null &&
   jq -cn --arg id "$session_id" \
     '{hook_event_name:"PostToolUseFailure",tool_name:"Artifact",session_id:$id}' |
-  remuda hook artifact
+  "$cleanup_bin" hook artifact
 ```
 
-The help check prevents invoking a legacy hook that could switch logins.
+If the session ID prompt never appears, check the executable path and version.
 The hook can exit successfully even if the write failed. Check that
 `sessions[ID].completedRestore` contains the previous record and
 `sessions[ID].restore` is gone. Resolve any other pending restores before
