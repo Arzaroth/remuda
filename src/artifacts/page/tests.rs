@@ -462,3 +462,104 @@ fn verified_publish_reports_a_failed_owner_save_without_losing_the_url() {
     assert_eq!(result["owner_recorded"], false);
     create.assert();
 }
+
+#[test]
+fn failed_owner_save_keeps_the_listing_and_download() {
+    let mut server = Server::new();
+    let e = setup(&mut server);
+    fs::create_dir(e.store.root().join(".artifacts.json")).unwrap();
+    server
+        .mock(
+            "GET",
+            "/api/frame/artifacts?rel=mine&kind=page&sort=last_viewed&limit=25",
+        )
+        .with_body(json!({"artifacts":[row("mine")],"next_page_token":"next"}).to_string())
+        .create();
+    let list = call(
+        &e,
+        Some("home"),
+        Action::List {
+            scope: "mine".into(),
+            limit: 25,
+            page_token: None,
+        },
+    );
+    listing(&mut server, "mine");
+    state(&mut server, "owner", "v1");
+    server.mock("GET", SOURCE).with_body("original").create();
+    let out = e.tmp.path().join("download.html");
+    let file = call(
+        &e,
+        Some("home"),
+        Action::Read {
+            url: LINK.into(),
+            out: Some(out.clone()),
+        },
+    );
+    assert_eq!(fs::read(&out).unwrap(), b"original");
+    assert!(list.is_ok() && file.is_ok(), "{list:?} {file:?}");
+    let list = list.unwrap();
+    assert_eq!(list["artifacts"][0]["url"], LINK);
+    assert_eq!(list["next_page_token"], "next");
+    assert_eq!(list["owner_recorded"], false);
+    assert_eq!(file.unwrap(), json!(out));
+}
+
+#[test]
+fn unverified_create_returns_only_a_validated_recovery_link() {
+    for fail_source in [false, true] {
+        let mut server = Server::new();
+        let e = setup(&mut server);
+        let create = post(&mut server).expect(1).create();
+        if fail_source {
+            state(&mut server, "owner", "v2");
+            server
+                .mock("GET", "/_f/v2/_src/index.html?__frame_t=asset%2Bsecret")
+                .with_status(403)
+                .with_body("private")
+                .create();
+        } else {
+            server
+                .mock("GET", format!("/api/frame/read/{ID}").as_str())
+                .with_status(503)
+                .with_body("private")
+                .create();
+        }
+        let err = call(
+            &e,
+            Some("home"),
+            Action::Create {
+                html: html(&e),
+                icon: "code".into(),
+            },
+        )
+        .unwrap_err();
+        let message = format!("{err:#}");
+        assert!(
+            message.contains(&format!("https://claude.ai/artifact/{ID}")),
+            "{message}"
+        );
+        assert!(!message.contains("secret") && !message.contains("private"));
+        assert!(load(&e.store).owners.is_empty());
+        create.assert();
+    }
+}
+
+#[test]
+fn invalid_deploy_identifier_is_never_printed() {
+    let mut server = Server::new();
+    let e = setup(&mut server);
+    post(&mut server)
+        .with_body(json!({"slug":"unexpected/private","version":"v2"}).to_string())
+        .create();
+    let err = call(
+        &e,
+        Some("home"),
+        Action::Create {
+            html: html(&e),
+            icon: "code".into(),
+        },
+    )
+    .unwrap_err();
+    assert!(!format!("{err:#}").contains("private"));
+}
