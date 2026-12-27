@@ -2321,6 +2321,70 @@ fn artifact_commands_share_the_hook_ledger_and_leave_the_login_alone() {
 }
 
 #[test]
+fn artifacts_use_the_enclosing_runs_rotated_login_only_for_that_account() {
+    let home = Home::new();
+    home.sign_in("a-home", "r-home", "u-home");
+    home.ok(&["import", "home"]);
+    home.sign_in("a-work", "r-work", "u-work");
+    home.ok(&["import", "work"]);
+    let store = home.path(".local/share/remuda/credentials");
+    let run = store.join(".runs/claude/home/home");
+    let session = run.join(".credentials.json");
+    let original = read(&store.join("claude/home.json"));
+    let live = read(&home.creds());
+    let mut rotated = original.clone();
+    rotated["claudeAiOauth"]["accessToken"] = json!("a-rotated");
+    rotated["claudeAiOauth"]["refreshToken"] = json!("r-rotated");
+    write(&session, &rotated);
+    let lease = std::fs::File::create(run.parent().unwrap().join("lock")).unwrap();
+    lease.lock().unwrap();
+    home.api.borrow_mut().mock("GET","/api/oauth/profile")
+        .match_header("authorization","Bearer a-rotated")
+        .with_body(json!({"account":{"uuid":"u-home","email":"u-home@example.com"},"organization":{"uuid":"o-1","organization_type":"claude_max"}}).to_string()).create();
+    let list = |auth: &str| {
+        home.api
+            .borrow_mut()
+            .mock(
+                "GET",
+                "/api/frame/artifacts?rel=mine&kind=page&sort=last_viewed&limit=25",
+            )
+            .match_header("authorization", auth)
+            .with_body(r#"{"artifacts":[]}"#)
+            .expect(1)
+            .create()
+    };
+    let selected = list("Bearer a-rotated");
+    let other = list("Bearer a-work");
+    let invoke = |args: &[&str]| {
+        home.command(args)
+            .env("REMUDA_OUTER_CLAUDE_CONFIG_DIR", "")
+            .env("CLAUDE_CONFIG_DIR", &run)
+            .output()
+            .unwrap()
+    };
+    let result = invoke(&["artifact", "list"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    selected.assert();
+    assert!(
+        invoke(&["artifact", "list", "--account", "work"])
+            .status
+            .success()
+    );
+    other.assert();
+    assert_eq!(read(&session), rotated);
+    write(&session, &live);
+    let mismatch = invoke(&["artifact", "list"]);
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("changed identity"));
+    assert_eq!(read(&home.creds()), live);
+    assert_eq!(read(&store.join("claude/home.json")), original);
+}
+
+#[test]
 fn help_prints_the_skill_and_each_command() {
     let home = Home::new();
     let skill = home.ok(&["help", "skill"]);
