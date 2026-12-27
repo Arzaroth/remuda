@@ -10,9 +10,11 @@ retires the global switch. Neither command installs a login, including when
 owner, the enclosing run or the live login, in that order. A known owner
 with zero or several matching logins needs an explicit choice. A legacy bare
 account may match several organizations. Selection syncs live credentials
-under the store lock, checks routing and requires verified, unexpired credentials.
-Before contacting Frame, the command confirms the account and organization
-against the profile. The local `check` skips this request.
+under the store lock and checks routing. When the selected account matches
+the enclosing run, the command reads the session's current credentials.
+Another account keeps its own stored credentials. The command leaves token
+rotation and copy-back to the session. It checks expiry on the selected copy
+and confirms the account and organization against the profile before contacting Frame. The local `check` skips this request.
 
 `src/artifacts/page/api.rs` lists pages and resolves the exact Claude link
 or UUID through the selected account's accessible pages. Only plain pages

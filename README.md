@@ -360,6 +360,8 @@ in place.
 
 ```bash
 remuda artifact list --account home --scope mine
+printf 'Paste the page URL from the list and press Enter. '
+read -r url
 remuda artifact read "$url" --out original.html
 cp original.html edited.html
 # Edit the copy before publishing.
