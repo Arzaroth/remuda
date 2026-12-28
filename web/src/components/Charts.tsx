@@ -207,7 +207,7 @@ export function LineChart(props: { dates: string[]; series: Series[]; format: (v
 }
 
 /** One bar per day, its series stacked. */
-export function StackedBars(props: { dates: string[]; series: Series[]; format: (v: number) => string; label: string; whole?: boolean; axis?: (v: number) => string }) {
+export function StackedBars(props: { dates: string[]; series: Series[]; format: (v: number) => string; label: string; whole?: boolean; highlight?: string | null; axis?: (v: number) => string }) {
   const [w, setW] = createSignal(640);
   const totals = createMemo(() => props.dates.map((_, i) => props.series.reduce((a, s) => a + (s.values[i] ?? 0), 0)));
   const max = createMemo(() => niceMax(Math.max(0, ...totals()), props.whole));
@@ -248,6 +248,7 @@ export function StackedBars(props: { dates: string[]; series: Series[]; format: 
                 {(p) => (
                   <rect
                     class="bar"
+                    classList={{ faded: props.highlight != null && props.highlight !== p().s.id }}
                     x={x(i()) - width() / 2}
                     y={p().y + Math.min(1.5, p().h / 4)}
                     width={width()}
@@ -317,13 +318,22 @@ export function Toggles(props: {
   series: Series[];
   hidden: ReadonlySet<string>;
   onToggle: (id: string) => void;
+  onHighlight: (id: string | null) => void;
 }) {
   const of = (id: string) => props.series.find((s) => s.id === id);
   return (
     <div class="toggles" role="group" aria-label={props.label} ref={props.ref}>
       <For each={props.series.map((s) => s.id)}>
         {(id) => (
-          <button type="button" aria-pressed={!props.hidden.has(id)} onClick={() => props.onToggle(id)}>
+          <button
+            type="button"
+            aria-pressed={!props.hidden.has(id)}
+            onPointerEnter={(e) => e.pointerType === 'mouse' && props.onHighlight(id)}
+            onPointerLeave={() => props.onHighlight(null)}
+            onFocus={(e) => e.currentTarget.matches(':focus-visible') && props.onHighlight(id)}
+            onBlur={() => props.onHighlight(null)}
+            onClick={() => props.onToggle(id)}
+          >
             <i style={{ '--key': of(id)?.color }} />
             {of(id)?.label}
           </button>

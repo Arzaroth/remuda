@@ -893,7 +893,7 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 @media (prefers-reduced-motion: no-preference) {
   .day-stack { animation: grow-bars .38s cubic-bezier(.2,.8,.25,1) backwards; }
   @keyframes grow-bars { from { transform: scaleY(0); } }
-  .day-stack .bar { transition: y .28s, height .28s; }
+  .day-stack .bar { transition: y .28s, height .28s, opacity .18s; }
   .inspectable .chart-tip { animation: reveal-tip .14s ease-out; }
   @keyframes reveal-tip { from { opacity: 0; transform: translateY(3px); } }
   .inspectable .line, .inspectable .area { animation: trace-in .48s cubic-bezier(.22,.7,.25,1); }
@@ -1163,4 +1163,44 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   @keyframes extend { from { transform: scaleX(0); } }
   .v-compare-row { transition: background-color .16s; }
   .v-filters summary::before { transition: transform .18s; }
+}
+
+.u-activity .u-chart-head h3 { margin: 0; }
+.u-performance .u-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.u-performance .u-stat { align-content: start; font-variant-numeric: tabular-nums; }
+.u-activity { display: grid; grid-template-columns: minmax(190px, 23%) minmax(0, 1fr); align-items: center; gap: 24px; }
+.u-activity-chart { min-width: 0; }
+.u-activity-chart .u-link { color: var(--focus); font-size: 13px; }
+.u-outcomes { border-right: 1px solid var(--rule); padding-right: 20px; }
+.u-ring { display: grid; place-content: center; text-align: center; position: relative; width: 138px; height: 138px; margin: 0 auto 12px; }
+.u-ring svg { position: absolute; inset: 0; width: 100%; transform: rotate(-90deg); fill: none; stroke-width: 8; }
+.u-ring strong { font-size: 25px; letter-spacing: -.025em; }
+.u-ring span { font-size: 12px; color: var(--muted); }
+.u-outcomes button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 5px 8px; font-size: 13px; border-radius: var(--r-s); cursor: pointer; }
+.u-outcomes button b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.u-outcomes button:hover, .u-outcomes button[aria-pressed='true'] { background: var(--sunk); }
+.u-outcomes button[aria-pressed='true'] { box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.u-ring .faded, .day-stack .bar.faded { opacity: .18; }
+.u-rank .highlighted { background: var(--sunk); box-shadow: 0 0 0 5px var(--sunk); border-radius: var(--r-s); }
+@media (max-width: 1270px) { .u-performance .u-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 940px) {
+  .u-activity { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .u-outcomes { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; border: 0; padding: 0; }
+  .u-outcomes h3 { grid-column: 1 / -1; margin: 0; }
+  .u-ring { width: 106px; height: 106px; margin: 0; }
+  .u-ring strong { font-size: 21px; }
+}
+@media (max-width: 540px) {
+  .u-performance .u-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .u-performance .u-stat b { font-size: 21px; }
+  .u-outcomes button { padding: 6px 4px; }
+  .u-select, .u-select select { max-width: 100%; }
+  .usage .page-tabs a { padding-inline: 8px; }
+  .usage .u-filters .chip { padding-inline: 7px; }
+  .u-card { padding-inline: 14px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .u-ring circle { transition: stroke-dasharray .38s, stroke-dashoffset .38s, opacity .18s; }
+  .u-rank li { transition: background-color .18s, box-shadow .18s; }
+  .split-bar { transform-origin: left center; animation: extend .4s cubic-bezier(.22,.7,.25,1); }
 }
