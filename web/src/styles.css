@@ -1266,7 +1266,8 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   .order li { gap: 6px; }
   .order .pick { min-width: 0; flex: 1; }
   .order .order-ceilings { width: 100%; justify-content: flex-end; }
-  .savebar { flex-wrap: wrap; border-radius: var(--r-l); }
+  .savebar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; border-radius: var(--r-l); }
+  .savebar > span { grid-column: 1 / -1; font-size: 13px; }
 }
 
 .time-band { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -1319,6 +1320,10 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .proxy > .proxy-status::before { content: ''; height: 8px; width: 8px; flex: none; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent); margin-left: 4px; }
 .access-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: start; gap: 18px; }
 .access-block { padding: 20px; background: var(--panel); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); border-radius: var(--r-l); min-width: 0; }
+.password-form { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.password-form label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+.password-form input { width: 100%; }
+.password-form button { justify-self: start; }
 .access-block h2 { font-size: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); margin: 0; }
 .access-block .field-label { flex-wrap: wrap; gap: 4px 10px; font-size: 14px; }
 .access-block h2 + .field-label { margin-top: 16px; }

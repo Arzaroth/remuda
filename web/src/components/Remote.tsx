@@ -31,22 +31,23 @@ function Password(props: { r: Settings; done: () => void }) {
     load();
   };
   const field = (label: string, autocomplete: string, value: () => string, set: (v: string) => void) => (
-    <input
-      type="password"
-      required
-      placeholder={label}
-      aria-label={label}
-      autocomplete={autocomplete}
-      value={value()}
-      onInput={(e) => set(e.currentTarget.value)}
-    />
+    <label>
+      {label}
+      <input
+        type="password"
+        required
+        autocomplete={autocomplete}
+        value={value()}
+        onInput={(e) => set(e.currentTarget.value)}
+      />
+    </label>
   );
   return (
-    <form class="inline" onSubmit={save}>
+    <form class="password-form" onSubmit={save}>
       <input type="text" name="username" autocomplete="username" value="remuda" hidden />
       <Show when={props.r.password}>{field('Current password', 'current-password', current, setCurrent)}</Show>
       {field(`New password, ${props.r.shortest} characters or more`, 'new-password', password, setPassword)}
-      {field('The same again', 'new-password', again, setAgain)}
+      {field('Confirm new password', 'new-password', again, setAgain)}
       <button class="btn go">{props.r.password ? 'Change' : 'Set'} password</button>
     </form>
   );
