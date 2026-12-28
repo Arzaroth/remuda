@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { brand } from '../brand';
 import { DAY, HOUR } from '../format';
+import { createInspection } from '../inspection';
 import { act, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
@@ -89,19 +90,14 @@ function PoolChart(props: {
   label: string;
 }) {
   const [w, setW] = createSignal(720);
-  const [hover, setHover] = createSignal<number | null>(null);
-  const [selected, setSelected] = createSignal<number | null>(null);
-  const select = (at: number | null) => {
-    setSelected(at);
-    setHover(null);
-  };
+  const picked = createInspection<number>();
   let figure!: HTMLElement;
   let svg!: SVGSVGElement;
   onMount(() => {
     const seen = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
     seen.observe(figure);
     onCleanup(() => seen.disconnect());
-    onChartDismiss(figure, () => select(null));
+    onChartDismiss(figure, () => picked.select(null));
   });
   const plotW = () => w() - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
@@ -133,10 +129,10 @@ function PoolChart(props: {
   const move = (e: PointerEvent) => {
     const box = svg.getBoundingClientRect();
     const at = props.from + (((e.clientX - box.left) / box.width) * w() - PAD.left) / plotW() * (props.to - props.from);
-    setHover(at < props.from || at > props.to ? null : at);
+    picked.preview(at < props.from || at > props.to ? null : at);
   };
   const ticks = createMemo(() => inspectionTimes(props.from, props.to, props.now, props.refills));
-  const range = createMemo(() => inspectionRange(ticks(), props.now, selected(), hover()));
+  const range = createMemo(() => inspectionRange(ticks(), props.now, picked.current()));
   const reading = createMemo(() => {
     const { times, index } = range();
     const at = times[index];
@@ -162,9 +158,9 @@ function PoolChart(props: {
         value={range().index}
         aria-label={props.label}
         aria-valuetext={readout()}
-        onFocus={() => select(reading().at)}
-        onBlur={() => setSelected(null)}
-        onInput={(e) => select(range().times[e.currentTarget.valueAsNumber])}
+        onFocus={() => picked.select(reading().at)}
+        onBlur={picked.blur}
+        onInput={(e) => picked.select(range().times[e.currentTarget.valueAsNumber])}
       />
       <svg
         ref={svg}
@@ -174,8 +170,8 @@ function PoolChart(props: {
         aria-label={props.label}
         onPointerDown={move}
         onPointerMove={move}
-        onPointerCancel={() => setHover(null)}
-        onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+        onPointerCancel={() => picked.preview(null)}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && picked.preview(null)}
       >
         <defs>
           <clipPath id={clip}>

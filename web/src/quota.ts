@@ -27,8 +27,7 @@ export function inspectionTimes(from: number, to: number, now: number, refills: 
   return [...ticks].sort((a, b) => a - b);
 }
 
-export function inspectionRange(ticks: number[], now: number, selected: number | null, hover: number | null) {
-  const at = hover ?? selected;
+export function inspectionRange(ticks: number[], now: number, at: number | null) {
   const last = ticks.length - 1;
   const active = at !== null && at >= ticks[0] && at <= ticks[last];
   const target = active ? at : now;

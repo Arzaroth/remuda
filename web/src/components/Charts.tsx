@@ -332,7 +332,7 @@ export function Toggles(props: {
   series: Series[];
   hidden: ReadonlySet<string>;
   onToggle: (id: string) => void;
-  highlight: ReturnType<typeof createInspection>;
+  highlight: ReturnType<typeof createInspection<string>>;
 }) {
   const of = (id: string) => props.series.find((s) => s.id === id);
   return (

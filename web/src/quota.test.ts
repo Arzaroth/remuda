@@ -57,19 +57,19 @@ it('steps from a pointer reading to the nearest stop on either side, including r
     [HOUR + MIN, HOUR, HOUR + 5 * MIN],
     [HOUR + 5 * MIN, HOUR, 2 * HOUR],
   ]) {
-    const { times, index } = inspectionRange(ticks, 0, HOUR, at);
+    const { times, index } = inspectionRange(ticks, 0, at);
     expect(times.slice(index - 1, index + 2)).toEqual([before, at, after]);
   }
 });
 
 it('restores the focused time when the pointer leaves and clears it on dismissal', () => {
   const ticks = [0, HOUR, 2 * HOUR, 3 * HOUR];
-  const preview = inspectionRange(ticks, 3 * HOUR, HOUR, 90 * MIN);
+  const preview = inspectionRange(ticks, 3 * HOUR, 90 * MIN);
   expect(preview.times[preview.index]).toBe(90 * MIN);
-  const restored = inspectionRange(ticks, 3 * HOUR, HOUR, null);
+  const restored = inspectionRange(ticks, 3 * HOUR, HOUR);
   expect(restored).toEqual({ times: ticks, index: 1, active: true });
   expect(restored.times[restored.index + 1]).toBe(2 * HOUR);
-  expect(inspectionRange(ticks, 4 * HOUR, null, null)).toEqual({ times: ticks, index: 3, active: false });
+  expect(inspectionRange(ticks, 4 * HOUR, null)).toEqual({ times: ticks, index: 3, active: false });
 });
 
 it('does not silently retarget an explicitly selected reset after the CLI disappears', () => {
