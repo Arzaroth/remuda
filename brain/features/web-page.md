@@ -149,14 +149,17 @@ Add a login.
   An open editor, and what was typed in it, survives the list being
   redrawn after another action.
 - **API proxy** ([proxy.md](proxy.md)): an on/off switch and whether it
-  listens, an OpenAI / Claude switch that shows that protocol's base URL with
+  listens, an OpenAI / Claude / Gemini switch that shows that protocol's base URL with
   a copy button, the access key masked with show and copy buttons (a picker
   when there are several), the two shell `export` lines that protocol's
-  clients read (`OPENAI_BASE_URL` and `OPENAI_API_KEY`, or
-  `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY`) with one copy button, the
+  clients read (`OPENAI_BASE_URL` and `OPENAI_API_KEY`,
+  `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY`, or
+  `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY`) with one copy button, the
   key masked until shown but always copied whole, Manage keys to make and remove keys (a second
   click removes) and change the port, and the models it routes per CLI with
   the formats its endpoint speaks. The protocol last picked is remembered.
+  Gemini uses the root URL. The page warns when Gemini CLI needs HTTPS
+  on the LAN ([tests](../../web/src/proxy.test.ts)).
 - **Status**: the vitals `remuda doctor` checks ([doctor.md](doctor.md)),
   one row each with a dot for its level, its fix and, behind a toggle, its
   items (what the last refresh skipped or failed on, TokenGauge's errors, the

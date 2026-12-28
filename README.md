@@ -653,13 +653,14 @@ own token and never refreshed by remuda.
 
 ## The proxy
 
-`remuda serve` can also run an API proxy for any OpenAI or Anthropic client,
+`remuda serve` can also run an API proxy for OpenAI, Anthropic and Gemini clients,
 switched on from the API proxy page, which also makes its access keys.
 
 | Protocol | Base URL |
 | --- | --- |
 | OpenAI | `http://127.0.0.1:8317/v1` |
 | Claude | `http://127.0.0.1:8317` |
+| Gemini | `http://127.0.0.1:8317` |
 
 ```sh
 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_API_KEY=rmd-... claude
@@ -667,6 +668,14 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_API_KEY=rmd-... claude
 
 The page's Shell field copies the matching `export` lines for the protocol
 and key it shows.
+
+For Gemini CLI, choose **Gemini** and API key mode. The copied settings use
+`GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY`. Use a proxy model or alias,
+for example `gemini --model gpt-5` with a Codex login. Gemini CLI requires
+HTTPS outside loopback. Gemini clients can list models, generate or stream
+a single answer, pass inline images and call functions. Token counting
+requires a provider with a Messages count endpoint. See the [supported
+requests](brain/features/proxy.md#what-a-client-sets).
 
 For a client such as Open Code Review, use **Routing → API aliases** to
 save a stable name like `ocr`, a policy and an ordered list of explicit

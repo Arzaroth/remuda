@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Choose Gemini on the API proxy page to connect Gemini CLI and other
+  GenerateContent clients to existing models and scoped aliases. Supports
+  model discovery, streaming, inline images, function calls and token
+  counts where available.
+
 ### Fixed
 
 - Quota keeps recorded readings across resets when TokenGauge has saved them.
