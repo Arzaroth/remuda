@@ -12,7 +12,7 @@
 
 **Why** A short animation can be missed. Keeping an attempt available to inspect lets people follow a fallback at their own pace. A chart total that follows the visible series explains what the bar measures after filtering. Shading across a missing day would imply a value the page never saw.
 
-**Where** `web/src/App.tsx#App` `web/src/components/Glance.tsx#Tell` `web/src/components/Live.tsx#Live` `web/src/traffic.ts#trace` `web/src/components/Charts.tsx#Frame` `web/src/components/Charts.tsx#Spark` `web/src/scale.ts#sparkline` `web/src/styles.css`
+**Where** `web/src/App.tsx#App` `web/src/components/Glance.tsx#Tell` `web/src/components/Live.tsx#Live` `web/src/traffic.ts#trace` `web/src/components/Charts.tsx#Frame` `web/src/inspection.ts#createInspection` `web/src/components/Charts.tsx#Spark` `web/src/scale.ts#sparkline` `web/src/styles.css`
 
 **Tests** `web/src/traffic.test.ts` covers retries and grouped paths. `web/src/scale.test.ts` covers gaps and isolated values. `web/src/insight.test.ts` checks hidden series.
 

@@ -1,4 +1,5 @@
-import { createMemo, createSignal, createUniqueId, For, Index, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, onMount, Show } from 'solid-js';
+import { createInspection } from '../inspection';
 import { bandAt, bandX, niceMax, sparkline } from '../scale';
 
 export type Series = { id: string; label: string; color: string; values: number[] };
@@ -39,10 +40,15 @@ function Frame(props: {
 }) {
   const plotW = () => props.w - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
-  const [picked, setPicked] = createSignal<number | null>(null);
+  const picked = createInspection();
+  createEffect(() => picked.retain(props.dates));
   const last = () => props.dates.length - 1;
-  const day = () => Math.min(picked() ?? last(), last());
-  const inspecting = () => picked() !== null && day() >= 0;
+  const index = createMemo(() => {
+    const date = picked.current();
+    return date === null ? -1 : props.dates.indexOf(date);
+  });
+  const inspecting = () => index() >= 0;
+  const day = () => (inspecting() ? index() : last());
   const tipInset = (distance: number) => `min(${distance + 36}px, 100% - var(--tip))`;
   const rows = createMemo(() => props.series.filter((s) => s.values[day()] > 0));
   const readout = () => {
@@ -57,7 +63,7 @@ function Frame(props: {
     const seen = new ResizeObserver(([e]) => props.onWidth(Math.max(240, Math.round(e.contentRect.width))));
     seen.observe(figure);
     onCleanup(() => seen.disconnect());
-    onChartDismiss(figure, () => setPicked(null));
+    onChartDismiss(figure, () => picked.select(null));
   });
   const ticks = () => [0, 0.5, 1].map((f) => f * props.max);
   const roomy = () => !!props.band && plotW() / Math.max(1, props.dates.length) >= DATE_W;
@@ -82,7 +88,7 @@ function Frame(props: {
     const n = props.dates.length;
     if (n === 0) return;
     const i = props.band ? bandAt(at - PAD.left, n, plotW()) : Math.round(((at - PAD.left) / plotW()) * (n - 1));
-    setPicked(Math.max(0, Math.min(n - 1, i)));
+    picked.preview(props.dates[Math.max(0, Math.min(n - 1, i))]);
   };
   return (
     <figure class="chart inspectable" ref={figure}>
@@ -95,9 +101,9 @@ function Frame(props: {
           value={day()}
           aria-label={props.label}
           aria-valuetext={readout()}
-          onFocus={() => setPicked(day())}
-          onBlur={() => setPicked(null)}
-          onInput={(e) => setPicked(e.currentTarget.valueAsNumber)}
+          onFocus={() => picked.select(props.dates[day()])}
+          onBlur={picked.blur}
+          onInput={(e) => picked.select(props.dates[e.currentTarget.valueAsNumber])}
         />
       </Show>
       <svg
@@ -108,8 +114,8 @@ function Frame(props: {
         aria-label={props.label}
         onPointerDown={move}
         onPointerMove={move}
-        onPointerLeave={(e) => e.pointerType === 'mouse' && setPicked(null)}
-        onPointerCancel={() => setPicked(null)}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && picked.preview(null)}
+        onPointerCancel={() => picked.preview(null)}
       >
         <For each={ticks()}>
           {(t) => {
