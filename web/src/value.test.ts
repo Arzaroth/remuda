@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, metered, modelRates, planLabel, plans, rate, removed, waiting, weights, type Week } from './value';
+import { arrange, change, changed, changeText, cutShort, drift, FILTERS, kept, metered, modelRates, planLabel, plans, rate, ratedWeeks, removed, waiting, weights, type Week } from './value';
 import type { Login } from './spend';
 
 const DAY = 86_400_000;
@@ -17,6 +17,20 @@ const week = (n: number, over: Partial<Week> = {}): Week => ({
   partial: false,
   unpriced: false,
   ...over,
+});
+
+it('plots the same weeks that contribute to the quota-weighted plan comparison', () => {
+  const small = week(0, { used: 20, usd: 20, unattributedUsd: 0.2 });
+  const large = week(1, { used: 80, usd: 160, usdPerPercent: 2 });
+  const excluded: Partial<Week>[] = [
+    { open: true }, { missingFinal: true }, { partial: true }, { used: 0 },
+    { unsplit: true }, { offer: 0.5 }, { unpriced: true },
+    { unattributedUnpriced: true }, { unattributedUsd: 0.51 },
+    { plans: [{ at: 1, name: 'Plus', weight: 1 }, { at: 2, name: 'Pro', weight: 20 }] },
+  ];
+  const weeks = [small, large, ...excluded.map((over, i) => week(i + 2, over))];
+  expect(ratedWeeks(weeks)).toEqual([small, large]);
+  expect(rate(weeks, weeks.length)).toBeCloseTo(1.8);
 });
 
 describe('weeks an offer touched', () => {

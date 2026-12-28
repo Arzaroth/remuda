@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HOUR, MIN } from './format';
-import { burn, capacity, hourAfter, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point } from './quota';
+import { burn, capacity, hourAfter, inspectionTimes, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point } from './quota';
 import type { Combined, Window } from './types';
 
 const NOW = Date.UTC(2026, 10, 4, 12);
@@ -35,6 +35,19 @@ const combined = (title: string, parts: [string, Window, number][]): Combined =>
   parts: parts.map(([name, window, weight]) => ({ name, active: false, window, weight })),
   widths: [],
   leftOut: [],
+});
+
+it('steps through the visible hours, now and exact resets only once, in order', () => {
+  const start = hourAfter(NOW);
+  const end = start + 3 * HOUR;
+  const now = start + 17 * MIN;
+  const reset = end - 5 * MIN;
+  const refills = [end, reset, start + HOUR, reset, now, end + MIN, start - MIN]
+    .map((at) => ({ at, gain: 50, name: 'work' }));
+  expect(inspectionTimes(start, end, now, refills)).toEqual([
+    start, now, start + HOUR, start + 2 * HOUR, reset, end,
+  ]);
+  expect(inspectionTimes(now, start + HOUR, end, [])).toEqual([now, start + HOUR]);
 });
 
 it('does not silently retarget an explicitly selected reset after the CLI disappears', () => {
