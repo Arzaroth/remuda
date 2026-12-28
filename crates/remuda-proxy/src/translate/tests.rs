@@ -11,7 +11,7 @@ fn events(raw: &str) -> Vec<Value> {
         .collect()
 }
 
-fn run(from: Format, to: Format, stream: bool, upstream: &str) -> (u16, String) {
+fn run(from: Format, to: impl Into<ClientFormat>, stream: bool, upstream: &str) -> (u16, String) {
     let c = Conversation {
         model: "client-model".into(),
         stream,
@@ -701,4 +701,88 @@ fn a_relayed_stream_the_upstream_broke_off_is_a_failure() {
     assert_eq!(String::from_utf8(out).unwrap(), head);
     assert_eq!(seen.id.as_deref(), Some("m1"));
     assert!(seen.failed);
+}
+
+#[test]
+fn gemini_turns_keep_images_tools_settings_and_parallel_results() {
+    let v = json!({
+        "model":"client","system_instruction":{"parts":[{"text":"be kind"}]},
+        "contents":[
+          {"parts":[{"text":"check"},{"inline_data":{"mime_type":"image/png","data":"AAAA"}}]},
+          {"role":"model","parts":[{"text":"private","thought":true},{"functionCall":{"name":"read","args":{"key":"a"}}},{"functionCall":{"name":"read","id":"known","args":{"key":"b"}}}]},
+          {"role":"user","parts":[{"functionResponse":{"name":"read","id":"known","response":{"answer":42}}},{"function_response":{"name":"read","response":{"error":"gone"}}}]}
+        ],
+        "tools":[{"functionDeclarations":[{"name":"read","description":"load","parameters":{"type":"OBJECT","properties":{"key":{"type":"STRING"}}}},{"name":"unused"}]}],
+        "toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["read"]}},
+        "generationConfig":{"temperature":0.1,"maxOutputTokens":150,"topP":0.5,"stopSequences":["end"],"thinkingConfig":{"thinkingLevel":"HIGH"}}
+    });
+    let (a, _, c) = request(ClientFormat::Gemini, Format::Messages, &v).unwrap();
+    assert_eq!(a["system"][0]["text"], "be kind");
+    assert_eq!(a["messages"][0]["content"][1]["source"]["data"], "AAAA");
+    let calls = &a["messages"][1]["content"];
+    assert_eq!(calls[0]["input"]["key"], "a");
+    let results = &a["messages"][2]["content"];
+    assert_eq!(results[0]["tool_use_id"], "known");
+    assert_eq!(results[1]["tool_use_id"], calls[0]["id"]);
+    assert_eq!(results[1]["is_error"], true);
+    assert_eq!(a["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        a["tools"][0]["input_schema"]["properties"]["key"]["type"],
+        "string"
+    );
+    assert_eq!(a["tool_choice"]["name"], "read");
+    assert_eq!(c.reasoning, Some(Effort::High));
+    assert_eq!(c.stop, ["end"]);
+    assert_eq!(c.max_tokens, Some(150));
+    assert_eq!(c.top_p, Some(0.5));
+    assert_eq!(c.temperature, Some(0.1));
+    for format in [Format::Chat, Format::Responses] {
+        let (body, _, _) = request(ClientFormat::Gemini, format, &v).unwrap();
+        assert_eq!(body["stream"], true);
+        assert!(body.to_string().contains("known"));
+        assert!(!body.to_string().contains("private"));
+    }
+}
+
+#[test]
+fn gemini_rejects_unrepresentable_requests() {
+    for bad in [
+        json!({}),
+        json!({"contents":[]}),
+        json!({"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"candidateCount":2}}),
+        json!({"contents":[{"parts":[{"functionResponse":{"name":"lost","response":{}}}]}]}),
+        json!({"contents":[{"parts":[{"fileData":{}}]}]}),
+        json!({"contents":[{"parts":[{"text":"hi"}]}],"tools":[{"googleSearch":{}}]}),
+    ] {
+        assert!(request(ClientFormat::Gemini, Format::Chat, &bad).is_err());
+    }
+}
+
+#[test]
+fn gemini_answers_keep_complete_calls_and_terminal_usage_without_foreign_signatures() {
+    for (from, upstream, id, total) in [
+        (Format::Messages, CLAUDE_STREAM, "m1", 22),
+        (Format::Responses, CODEX_STREAM, "r1", 29),
+    ] {
+        let (status, raw) = run(from, ClientFormat::Gemini, false, upstream);
+        assert_eq!(status, 200);
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["responseId"], id);
+        assert_eq!(v["candidates"][0]["finishReason"], "STOP");
+        assert_eq!(v["usageMetadata"]["totalTokenCount"], total);
+        let parts = v["candidates"][0]["content"]["parts"].as_array().unwrap();
+        assert_eq!(parts[0]["thought"], true);
+        assert_eq!(parts.last().unwrap()["functionCall"]["args"]["path"], "a");
+        let (_, stream) = run(from, ClientFormat::Gemini, true, upstream);
+        assert!(!stream.contains("[DONE]") && !stream.contains("ENC") && !stream.contains("sig"));
+        let frames = events(&stream);
+        assert_eq!(frames.last().unwrap()["usageMetadata"], v["usageMetadata"]);
+        let calls: Vec<_> = frames
+            .iter()
+            .filter_map(|f| f.pointer("/candidates/0/content/parts/0/functionCall"))
+            .collect();
+        assert_eq!(calls, [&parts.last().unwrap()["functionCall"]]);
+    }
+    let (_, stream) = run(Format::Messages, ClientFormat::Gemini, true, "");
+    assert_eq!(events(&stream)[0]["error"]["status"], "UNAVAILABLE");
 }

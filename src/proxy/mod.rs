@@ -895,6 +895,27 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
     }
 
     #[test]
+    fn gemini_uses_the_upstream_token_counter_without_generating() {
+        let mut server = mockito::Server::new();
+        let upstream = server.mock("POST","/v1/messages/count_tokens")
+            .match_query(Matcher::UrlEncoded("beta".into(),"true".into()))
+            .match_body(Matcher::PartialJson(json!({"model":"claude-x","messages":[{"role":"user","content":[{"type":"text","text":"test"}]}]})))
+            .with_body(r#"{"input_tokens":13}"#).create();
+        let (_tmp, claude) = signed_in_claude(&server, HOUR);
+        let p = run(vec![Box::new(claude)]);
+        let (status, _, body) = post(
+            p.port,
+            "/v1beta/models/claude-x:countTokens",
+            &format!("x-goog-api-key: {KEY}\r\n"),
+            &json!({"generateContentRequest":{"contents":[{"parts":[{"text":"test"}]}]}}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body, r#"{"totalTokens":13}"#);
+        upstream.assert();
+        assert!(p.backend.recorded.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn claude_counts_tokens_on_its_own_endpoint() {
         let mut server = mockito::Server::new();
         let upstream = server

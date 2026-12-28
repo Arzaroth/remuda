@@ -232,6 +232,29 @@ fn scoped_attempts_use_host_logins_and_recheck_permission_after_a_refusal() {
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
+    let url = format!("http://{addr}/v1beta/models");
+    let models = client
+        .get(&url)
+        .header("x-goog-api-key", "test-key")
+        .send()
+        .unwrap();
+    let list: serde_json::Value = serde_json::from_str(&models.text().unwrap()).unwrap();
+    assert_eq!(list["models"].as_array().unwrap().len(), 1);
+    assert_eq!(list["models"][0]["name"], "models/review");
+    let hidden = client
+        .get(format!("{url}/local/first"))
+        .header("x-goog-api-key", "test-key")
+        .send()
+        .unwrap();
+    assert_eq!(hidden.status(), 404);
+    let denied = client
+        .post(format!("{url}/other:generateContent"))
+        .header("x-goog-api-key", "test-key")
+        .body(r#"{"model":"review","contents":[]}"#)
+        .send()
+        .unwrap();
+    assert_eq!(denied.status(), 403);
+    assert!(denied.text().unwrap().contains("PERMISSION_DENIED"));
     let call = |model| {
         client
             .post(format!("http://{addr}/v1/chat/completions"))
@@ -358,4 +381,81 @@ fn a_scoped_key_names_any_of_its_aliases_and_its_fallback_answers_the_rest() {
     assert_eq!(asked, ["opus"]);
     quick.assert();
     opus.assert();
+}
+
+#[test]
+fn gemini_routes_by_path_and_keeps_keys_local() {
+    let mut server = mockito::Server::new();
+    let upstream=server.mock("POST","/chat")
+        .match_header("x-goog-api-key",mockito::Matcher::Missing)
+        .match_body(mockito::Matcher::PartialJson(json!({"model":"example","stream":true})))
+        .with_header("content-type","text/event-stream")
+        .with_body(concat!(
+            "data: {\"id\":\"abc\",\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"length\"}]}\n\n",
+            "data: [DONE]\n\n"
+        )).expect(2).create();
+    let (journal, records) = mpsc::channel();
+    let host = Arc::new(Host {
+        provider: Local { url: server.url() },
+        key: "synthetic",
+        journal,
+    });
+    let control = Control::default();
+    control.apply(
+        Arc::downgrade(&host),
+        Some(Bind {
+            port: 0,
+            lan: false,
+        }),
+    );
+    let addr = control.status().0.unwrap();
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let url = format!("http://{addr}/v1beta/models/local%2Fexample");
+    let request = |method: &str, key: &str| {
+        client
+            .post(format!("{url}:{method}"))
+            .header("x-goog-api-key", key)
+            .body(r#"{"model":"wrong","stream":true,"contents":[{"parts":[{"text":"hello"}]}]}"#)
+            .send()
+            .unwrap()
+    };
+    let denied = request("generateContent", "wrong");
+    assert_eq!(denied.status(), 401);
+    assert!(denied.text().unwrap().contains("UNAUTHENTICATED"));
+    assert_eq!(request("embedContent", "synthetic").status(), 404);
+    for stream in [false, true] {
+        let response = if stream {
+            request("streamGenerateContent?alt=sse", "synthetic")
+        } else {
+            client
+                .post(format!("{url}:generateContent?key=synthetic"))
+                .body(r#"{"contents":[{"parts":[{"text":"hello"}]}]}"#)
+                .send()
+                .unwrap()
+        };
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["content-type"],
+            if stream {
+                "text/event-stream"
+            } else {
+                "application/json"
+            }
+        );
+        let text = response.text().unwrap();
+        assert!(
+            text.contains("hello") && text.contains("MAX_TOKENS"),
+            "{text}"
+        );
+        let record = records.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(record.format, "gemini");
+        assert_eq!(record.stream, stream);
+        assert_eq!(record.message_id.as_deref(), Some("abc"));
+    }
+    upstream.assert();
+    assert_eq!(request("countTokens", "synthetic").status(), 501);
 }
