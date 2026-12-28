@@ -414,7 +414,30 @@ fn gemini_routes_by_path_and_keeps_keys_local() {
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
-    let url = format!("http://{addr}/v1beta/models/local%2Fexample");
+    let url = format!("http://{addr}/v1/models/local%2Fexample");
+    for version in ["v1", "v1beta"] {
+        let models = format!("http://{addr}/{version}/models");
+        let body = client
+            .get(&models)
+            .header("x-goog-api-key", "synthetic")
+            .send()
+            .unwrap()
+            .text()
+            .unwrap();
+        assert_eq!(body, r#"{"models":[]}"#);
+        let auth = client
+            .get(&models)
+            .bearer_auth("synthetic")
+            .send()
+            .unwrap()
+            .text()
+            .unwrap();
+        if version == "v1" {
+            assert!(auth.contains(r#""object":"list""#));
+        } else {
+            assert_eq!(auth, body);
+        }
+    }
     let request = |method: &str, key: &str| {
         client
             .post(format!("{url}:{method}"))
