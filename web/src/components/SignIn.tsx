@@ -28,7 +28,8 @@ export function SignIn() {
     <section class="sign-in">
       <img src="/favicon.svg" alt="" width="44" height="44" />
       <h1>Sign in to remuda</h1>
-      <form onSubmit={submit}>
+      <p class="signin-host">{location.host}</p>
+      <form onSubmit={submit} aria-busy={busy()}>
         <input type="text" name="username" autocomplete="username" value="remuda" hidden />
         <input
           type="password"
@@ -42,7 +43,7 @@ export function SignIn() {
           onInput={(e) => setPassword(e.currentTarget.value)}
         />
         <button class="btn go" disabled={busy()}>
-          Sign in
+          {busy() ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
       <Show when={error()}>

@@ -76,7 +76,7 @@ export function AddAccount(props: { provider?: string; again?: string }) {
     }
   };
   let openLogin: string | null = null;
-  let beginning = false;
+  const [beginning, setBeginning] = createSignal(false);
   let codeInput: HTMLInputElement | undefined;
   let picker: HTMLDivElement | undefined;
   onCleanup(() => {
@@ -124,8 +124,8 @@ export function AddAccount(props: { provider?: string; again?: string }) {
     const force = (!props.again || replacingKey) && taken(creds, p, n);
     if (force && !confirm.ask(overwrite(creds, p, n), `${p}/${n}`)) return;
     confirm.disarm();
-    if (beginning) return;
-    beginning = true;
+    if (beginning()) return;
+    setBeginning(true);
     let begun: Login;
     try {
       if (openLogin) await api('/api/login/cancel', { id: openLogin }).catch(() => {});
@@ -135,7 +135,7 @@ export function AddAccount(props: { provider?: string; again?: string }) {
     } catch (e) {
       return toast((e as Error).message, true);
     } finally {
-      beginning = false;
+      setBeginning(false);
     }
     openLogin = begun.id;
     setCode('');
@@ -177,8 +177,7 @@ export function AddAccount(props: { provider?: string; again?: string }) {
           <>
             <h2 id="add-title">Add a login</h2>
             <p>
-              Pick the CLI, name the login, and sign in with that account in your browser. remuda stores it under the
-              name.
+              Choose a CLI and give the login a name. You’ll sign in through your browser.
             </p>
           </>
         }
@@ -207,17 +206,20 @@ export function AddAccount(props: { provider?: string; again?: string }) {
               )}
             </For>
           </div>
-          <input
-            placeholder="Name, e.g. work"
-            required
-            pattern="[A-Za-z0-9_][A-Za-z0-9._\-]*"
-            aria-label="Name"
-            value={name()}
-            onInput={(e) => setName(e.currentTarget.value)}
-          />
+          <label class="login-name">
+            Login name
+            <input
+              placeholder="e.g. work"
+              required
+              pattern="[A-Za-z0-9_][A-Za-z0-9._\-]*"
+              aria-label="Name"
+              value={name()}
+              onInput={(e) => setName(e.currentTarget.value)}
+            />
+          </label>
         </Show>
-        <button class="btn go" data-armed={confirm.text() ? '1' : undefined} type="submit">
-          {confirm.text() ?? 'Sign in'}
+        <button class="btn go" disabled={beginning()} data-armed={confirm.text() ? '1' : undefined} type="submit">
+          {beginning() ? 'Starting sign-in…' : confirm.text() ?? 'Sign in'}
         </button>
       </form>
       <Show when={settings()?.opensIn}>
@@ -257,6 +259,7 @@ export function AddAccount(props: { provider?: string; again?: string }) {
         {(l) => {
           return (
             <div class="signin">
+              <h3>Finish in your browser</h3>
               <div>
                 Sign in with the account to store as <b>{l().name}</b>,{' '}
                 {l().localOnly ? `in a browser on ${remudas(l())}, since it calls back there` : 'in any browser'}:
@@ -294,7 +297,7 @@ export function AddAccount(props: { provider?: string; again?: string }) {
                 when={l().needsCode}
                 fallback={
                   <div class="inline">
-                    <span class="aside">Waiting for the browser to finish signing in&hellip;</span>
+                    <span class="aside" role="status">Waiting for the browser to finish signing in&hellip;</span>
                     <button class="btn" onClick={() => cancel(l())}>
                       Cancel
                     </button>

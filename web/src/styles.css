@@ -1309,3 +1309,79 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   .route-jumps button:hover svg { transform: translateY(3px); }
   .route-edit, .route-path { animation: reveal-section .24s ease-out; }
 }
+
+.page > .proxy { padding: 0; background: none; box-shadow: none; overflow-wrap: anywhere; }
+.proxy-head { align-items: center; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+.proxy-head > div { display: contents; }
+.proxy-head p { grid-column: 1 / -1; grid-row: 2; max-width: 76ch; font-size: 15px; margin: 0; }
+.proxy-head a { color: var(--focus); }
+.proxy > .proxy-status { display: flex; align-items: baseline; gap: 9px; margin: 16px 0 20px; font-size: 14px; }
+.proxy > .proxy-status::before { content: ''; height: 8px; width: 8px; flex: none; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent); margin-left: 4px; }
+.access-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: start; gap: 18px; }
+.access-block { padding: 20px; background: var(--panel); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); border-radius: var(--r-l); min-width: 0; }
+.access-block h2 { font-size: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); margin: 0; }
+.access-block .field-label { flex-wrap: wrap; gap: 4px 10px; font-size: 14px; }
+.access-block h2 + .field-label { margin-top: 16px; }
+.access-block .field { min-width: 0; }
+.access-block .field :is(pre, code, select) { min-width: 0; max-width: 100%; }
+.access-block .field .btn { flex: none; }
+.access-block .key-row { flex-wrap: wrap; padding-block: 6px; border-bottom: 1px solid var(--rule); gap: 6px 10px; }
+.access-block .key-row .btn { margin-left: auto; }
+.access-block .muted, .access-block .proxy-lan p { font-size: 13px; line-height: 1.5; }
+.proxy .routes li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.proxy .routes .muted { grid-column: 2; }
+.proxy .protocols { display: flex; flex-wrap: wrap; }
+.proxy .protocols button { flex: 1 1 90px; }
+.proxy .inline input { min-width: 0; flex: 1 1 170px; }
+.proxy .addresses label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; padding: 10px; background: var(--sunk); border-radius: var(--r-s); cursor: pointer; }
+.proxy .addresses label:has(:checked) { box-shadow: inset 0 0 0 1px var(--focus); }
+.proxy .addresses .muted { max-width: 15ch; }
+.pairing summary { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.pairing summary::-webkit-details-marker { display: none; }
+.pairing summary::after { content: ''; flex: none; margin-left: auto; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.pairing[open] summary::after { transform: rotate(225deg); }
+.pairing[open] { background: color-mix(in srgb, var(--sunk) 50%, transparent); }
+.pairing .btn { white-space: normal; height: auto; min-height: 34px; padding-block: 6px; }
+@media (max-width: 1130px) {
+  .access-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .access-block { padding: 16px 14px; }
+  .proxy-head h1 { font-size: 24px; }
+  .proxy .addresses label { grid-template-columns: auto minmax(0, 1fr); gap: 2px 6px; }
+  .proxy .addresses .muted { grid-column: 2; max-width: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pairing summary::after { transition: transform .18s; }
+  .proxy .addresses label { transition: box-shadow .16s; }
+}
+
+.add h2 { padding-right: 28px; }
+.add p { font-size: 14px; max-width: 52ch; }
+.add .login-name { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.add .login-name input { height: 40px; font-weight: 400; }
+.pick-cli button[aria-checked="true"] { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); background: color-mix(in srgb, var(--focus) 8%, var(--panel)); }
+.pick-cli button[aria-checked="true"]::after { content: ''; margin-left: auto; width: 5px; height: 10px; transform: rotate(45deg); border: solid var(--focus); border-width: 0 2px 2px 0; }
+.add :is(form, .inline, .signin, .opens-in, .login-name) > * { min-width: 0; max-width: 100%; }
+.add .btn { white-space: normal; height: auto; min-height: 36px; }
+.add form > .btn { height: auto; min-height: 40px; padding-block: 8px; }
+.signin { border-top: 1px solid var(--rule); padding-top: 18px; font-size: 14px; }
+.signin h3 { margin: 0; font-size: 17px; }
+.sign-in { background: var(--panel); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); border-radius: var(--r-l); width: calc(100% - 32px); margin-block: clamp(24px, 14vh, 132px) 24px; }
+.sign-in h1 { font-size: 26px; }
+.signin-host { font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; margin: -8px 0 4px; }
+.sign-in form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.sign-in form :is(input, button) { height: 40px; }
+.sign-in .aside { border-top: 1px solid var(--rule); padding-top: 14px; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .sheet { padding: 22px 18px; }
+  .pick-cli { grid-template-columns: repeat(auto-fit, minmax(106px, 1fr)); }
+  .pick-cli button { padding: 0 8px; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
+  .pick-cli button svg { flex: none; }
+  .add .opens-in select { flex: 1 1 140px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sign-in { animation: open-panel .24s ease-out; }
+  .pick-cli button { transition: background-color .18s, border-color .18s, box-shadow .18s; }
+  .pick-cli [aria-checked="true"]::after { animation: dim .22s; }
+}

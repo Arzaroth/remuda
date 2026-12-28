@@ -80,16 +80,16 @@ export function Remote() {
 
   return (
     <section class="proxy remote">
-      <div class="proxy-head">
+      <header class="proxy-head">
         <div>
-          <h2>Remote access</h2>
+          <h1>Remote access</h1>
           <p>
-            Lets other machines open this page with a password. Whoever signs in can add, switch and delete logins and
-            make proxy keys, so treat the password as full control.
+            Anyone with the password has full control of logins and proxy keys on this machine.
           </p>
         </div>
         <button
           class="switch"
+          aria-label="Remote access"
           role="switch"
           aria-checked={r().enabled}
           disabled={!r().enabled && !ready()}
@@ -99,128 +99,137 @@ export function Remote() {
           <i />
           {r().enabled ? 'On' : 'Off'}
         </button>
-      </div>
-      <div class={`proxy-status ${status(r()).tone}`}>{status(r()).text}</div>
+      </header>
+      <div role="status" class={`proxy-status ${status(r()).tone}`}>{status(r()).text}</div>
       <Show when={confirm.text()}>
         <div class="proxy-status bad" role="alert">
           {confirm.text()}
         </div>
       </Show>
 
-      <Show when={r().on && r().urls.length}>
-        <div class="field-label">Open it at</div>
-        <For each={r().urls}>
-          {(u) => (
-            <div class="field">
-              <code>{u.url}</code>
-              <span class="hint">{u.front ? 'through tailscale serve or another front end' : 'directly'}</span>
-              <button class="btn icon" title="Copy the address" onClick={() => copy(u.url, 'Address')}>
-                <Icon name="copy" />
-              </button>
-            </div>
-          )}
-        </For>
-      </Show>
-
-      <For each={r().doors}>
-        {(d) => (
-          <Show when={blocked(d, r().port)}>
-            {(why) => (
-              <div class="firewall">
-                <div class="proxy-status bad">
-                  {d.address}: {why()}
-                </div>
-                <Show when={!d.error && d.firewall}>
-                  {(f) => (
-                    <div class="field env">
-                      <pre>{f().commands.join('\n')}</pre>
-                      <button
-                        class="btn icon"
-                        title="Copy the commands"
-                        onClick={() => copy(f().commands.join('\n'), 'Commands')}
-                      >
-                        <Icon name="copy" />
-                      </button>
-                    </div>
-                  )}
-                </Show>
-              </div>
-            )}
+      <div class="access-grid">
+        <section class="access-block">
+          <h2>Sign-in and hosts</h2>
+          <Show when={!ready()}>
+            <p class="muted small">Remote access requires both a password and an allowed host name.</p>
           </Show>
-        )}
-      </For>
-
-      <div class="field-label">
-        <span>Password</span>
-        <Show when={r().password}>
-          <button class="link" onClick={() => setChanging(!changing())}>
-            {changing() ? 'Cancel' : 'Change it'}
-          </button>
-        </Show>
-      </div>
-      <Show
-        when={!r().password || changing()}
-        fallback={
-          <p class="muted small">
-            Set. {r().sessions} {r().sessions === 1 ? 'browser is' : 'browsers are'} signed in, and changing the password
-            signs every other one out.
-          </p>
-        }
-      >
-        <Password r={r()} done={() => setChanging(false)} />
-      </Show>
-
-      <div class="field-label">Host names it answers to</div>
-      <div class="keys">
-        <For each={r().names}>
-          {(n) => (
-            <div class="key-row">
-              <span class="key-name">{n}</span>
-              <button
-                class="btn danger"
-                aria-label={`Remove ${n}`}
-                disabled={r().enabled && r().names.length === 1}
-                onClick={() => save({ names: r().names.filter((x) => x !== n) })}
-              >
-                Remove
+          <div class="field-label">
+            <span>Password</span>
+            <Show when={r().password}>
+              <button class="link" aria-expanded={changing()} onClick={() => setChanging(!changing())}>
+                {changing() ? 'Cancel' : 'Change it'}
               </button>
-            </div>
-          )}
-        </For>
-        <form class="inline" onSubmit={addName}>
-          <input
-            placeholder="e.g. box or box.tail1234.ts.net"
-            aria-label="Host name"
-            value={name()}
-            onInput={(e) => setName(e.currentTarget.value)}
-          />
-          <button class="btn" disabled={!name().trim()}>
-            Add name
-          </button>
-        </form>
-      </div>
-      <p class="muted small">Any other name is refused, which keeps other sites from reaching the page.</p>
+            </Show>
+          </div>
+          <Show
+            when={!r().password || changing()}
+            fallback={
+              <p class="muted small">
+                Set. {r().sessions} {r().sessions === 1 ? 'browser is' : 'browsers are'} signed in, and changing the password
+                signs every other one out.
+              </p>
+            }
+          >
+            <Password r={r()} done={() => setChanging(false)} />
+          </Show>
 
-      <div class="field-label">Addresses it listens on, besides 127.0.0.1</div>
-      <div class="addresses">
-        <For each={choices(r())}>
-          {(c) => (
-            <label>
-              <input type="checkbox" checked={c.checked} onClick={(e) => {
-                e.preventDefault();
-                save({ listen: picked(r(), c.address) });
-              }} />
-              <code>{c.address}</code>
-              <span class="muted">{c.label}</span>
-            </label>
-          )}
-        </For>
+          <div class="field-label">Allowed host names</div>
+          <div class="keys">
+            <For each={r().names}>
+              {(n) => (
+                <div class="key-row">
+                  <span class="key-name">{n}</span>
+                  <button
+                    class="btn danger"
+                    aria-label={`Remove ${n}`}
+                    disabled={r().enabled && r().names.length === 1}
+                    onClick={() => save({ names: r().names.filter((x) => x !== n) })}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </For>
+            <form class="inline" onSubmit={addName}>
+              <input
+                placeholder="e.g. box or box.tail1234.ts.net"
+                aria-label="Host name"
+                value={name()}
+                onInput={(e) => setName(e.currentTarget.value)}
+              />
+              <button class="btn" disabled={!name().trim()}>
+                Add name
+              </button>
+            </form>
+          </div>
+          <p class="muted small">Any other name is refused, which keeps other sites from reaching the page.</p>
+        </section>
+        <section class="access-block">
+          <h2>Network</h2>
+          <Show when={r().on && r().urls.length}>
+            <div class="field-label">Open it at</div>
+            <For each={r().urls}>
+              {(u) => (
+                <div class="field">
+                  <code>{u.url}</code>
+                  <span class="hint">{u.front ? 'through tailscale serve or another front end' : 'directly'}</span>
+                  <button class="btn icon" title="Copy the address" onClick={() => copy(u.url, 'Address')}>
+                    <Icon name="copy" />
+                  </button>
+                </div>
+              )}
+            </For>
+          </Show>
+
+          <For each={r().doors}>
+            {(d) => (
+              <Show when={blocked(d, r().port)}>
+                {(why) => (
+                  <div class="firewall">
+                    <div class="proxy-status bad">
+                      {d.address}: {why()}
+                    </div>
+                    <Show when={!d.error && d.firewall}>
+                      {(f) => (
+                        <div class="field env">
+                          <pre>{f().commands.join('\n')}</pre>
+                          <button
+                            class="btn icon"
+                            title="Copy the commands"
+                            onClick={() => copy(f().commands.join('\n'), 'Commands')}
+                          >
+                            <Icon name="copy" />
+                          </button>
+                        </div>
+                      )}
+                    </Show>
+                  </div>
+                )}
+              </Show>
+            )}
+          </For>
+          <div class="field-label">Listen on additional addresses</div>
+          <div class="addresses">
+            <For each={choices(r())}>
+              {(c) => (
+                <label>
+                  <input type="checkbox" checked={c.checked} onClick={(e) => {
+                    e.preventDefault();
+                    save({ listen: picked(r(), c.address) });
+                  }} />
+                  <code>{c.address}</code>
+                  <span class="muted">{c.label}</span>
+                </label>
+              )}
+            </For>
+          </div>
+          <p class="muted small">
+            Remuda also listens on 127.0.0.1. With no additional addresses, only a local front end such as <code>tailscale serve</code> reaches it. Opened over plain
+            http, the password and the page cross the network unencrypted, unless the network encrypts them as Tailscale
+            does: off Tailscale, put https in front.
+          </p>
+        </section>
       </div>
-      <p class="muted small">
-        With none, only a front end on this machine such as <code>tailscale serve</code> reaches it. Opened over plain
-        http, the password and the page cross the network unencrypted, unless the network encrypts them as Tailscale
-        does: off Tailscale, put https in front.
-      </p>
 
       <Show when={r().session}>
         <div class="inline">
