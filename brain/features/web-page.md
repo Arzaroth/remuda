@@ -273,7 +273,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   daily chart and the ranked list under it. Both split by model, CLI or login,
   and sessions by CLI only, since the export does not say how it counts one
   that used two models or logins. The first six entries by spend have a colour
-  each, kept whatever is picked, and the rest are one series (`insight.ts`). A
+  each, kept whatever is picked, and the rest are one series (`insight.ts`).
+  Hover or focus a legend entry to follow its colour through the bars and
+  the corresponding rows in the ranking. Selecting a
   legend entry switches its series off: it leaves the bars and the scale, still
   counts in the figures and the list, and the page says how much is hidden
   beside Show all. Tokens and cost by kind (new input, cache write, cache read,
@@ -294,6 +296,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   tokens, the success rate (canceled requests aside), cache hit, latency,
   requests per minute, tokens per day per model, outcomes and the models that
   failed most, requests per day by outcome, and the split by login.
+  The ring counts every request, including cancellations. Pick an outcome
+  beside it to rescale the daily bars to that outcome alone. The ring and
+  totals keep the full breakdown for the current filters.
 - **Value** is what a week of each login bought: the API dollars it spent per
   percent of its weekly allowance, week by week, with a chart of the whole,
   priced closed weeks that saw use once there are two and how the last such
@@ -418,8 +423,13 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   store no longer holds counts, and so does one with no account when no
   stored login, not itself removed, has its provider and name), weeks with spend no login claims, the open
   week, weeks marked incomplete, weeks with no spend and weeks a reset cut
-  short, plus the cards' order (latest week, best dollars per percent over
-  all eligible shown weeks, name). The comparison with earlier weeks
+  short. The comparison above the histories orders accounts by latest week,
+  best dollars per percent across all eligible shown weeks, or name.
+  Each row plots those weeks (`value.ts` `ratedWeeks`) on a shared scale
+  and marks total dollars divided by total quota used. A row with several
+  visible plan periods shows the number of periods. An account with no
+  eligible week says "No rate". Select a row to jump to its history and
+  use the return link to compare again. The comparison with earlier weeks
   uses the visible weeks of its period. The measured weight still reads
   the whole period. Each eligible period reports missing model data separately.
   A card says how many of its weeks are hidden, and a login left with none
@@ -525,7 +535,13 @@ tile does, weighted or absolute by the same switch (which the card repeats), in 
 plan (`quota.ts`). The card says what is left of how much ("85% of 161%"),
 what a usual week needs of it, when the pool runs dry or that it does not over
 the projection, the first login to run dry and when, the next reset with what
-it gives back and whose it is, and the burn.
+it gives back and whose it is, and the burn. The dial shows the fraction
+of the full pool left, even when the pool has more than 100 points.
+Inspect the forecast with a pointer, touch or the keyboard. Arrow keys
+stop at the edges, local hours, the snapshot and exact refills
+(`quota.ts` `inspectionTimes`). The readout distinguishes recorded and
+projected values, includes the dotted pace when available and marks gaps
+as missing data. Escape dismisses it.
 
 - **Recorded** includes the closed samples TokenGauge retained before
   each current trail ([architecture/web.md](../architecture/web.md)).
@@ -579,7 +595,7 @@ it gives back and whose it is, and the burn.
   for a day that is not going the usual way.
 - **Drain rate** charts the burn instead, hour by hour over the record, and
   the pace ahead: hour by hour on Usual week, flat otherwise.
-- **Each login** gets a row under the figures (`shares`): what it has left
+- **Each login** gets a row and remaining bar below the chart (`shares`): what it has left
   of its own window, its burn over the same hours in its own percent, and,
   weighted, that burn in the pool's units ("Of the pool"), so the rows add up
   to the card's burn and a login on a smaller plan shows its meter's real

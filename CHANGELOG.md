@@ -14,6 +14,9 @@
 - Overview gives each trend more room and marks today's partial figures with a dotted line.
 - Follow new proxy attempts along the map, or select a recent request to highlight its full route, including retries.
 - Inspect Usage charts by touch or keyboard. Each stack shows the total for the visible series. Charts and controls respect reduced motion.
+- Trace a series from the Spend legend to its ranking, or isolate failed, canceled or successful proxy requests in the daily chart.
+- Compare API value per 1% of weekly quota across accounts and jump from each average to the weeks behind it.
+- Quota shows remaining capacity and reset risk above the forecast. Inspect recorded usage and projected refills by touch, pointer or keyboard.
 
 ## [0.58.0] - 2026-12-27
 
