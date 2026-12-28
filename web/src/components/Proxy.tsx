@@ -131,6 +131,24 @@ export function Proxy() {
         )}
       </Show>
 
+      <Show when={p().routes.length}>
+        <div class="field-label">Models it routes</div>
+        <ul class="routes">
+          <For each={p().routes}>
+            {(r) => (
+              <li>
+                <ProviderIcon provider={r.provider} size={16} />
+                <code>{r.models.join(', ')}</code>
+                <span class="muted">speaks {r.formats.join(' · ')}</span>
+              </li>
+            )}
+          </For>
+        </ul>
+        <p class="muted small">
+          Any model with the same prefix routes the same way; <code>provider/model</code> names a provider outright.
+        </p>
+      </Show>
+
       <div class="field-label">Choose the API protocol used by your client</div>
       <div class="segmented" role="group" aria-label="Protocol">
         <For each={PROTOCOLS}>
@@ -278,24 +296,6 @@ export function Proxy() {
             </button>
           </form>
         </div>
-      </Show>
-
-      <Show when={p().routes.length}>
-        <div class="field-label">Models it routes</div>
-        <ul class="routes">
-          <For each={p().routes}>
-            {(r) => (
-              <li>
-                <ProviderIcon provider={r.provider} size={16} />
-                <code>{r.models.join(', ')}</code>
-                <span class="muted">speaks {r.formats.join(' · ')}</span>
-              </li>
-            )}
-          </For>
-        </ul>
-        <p class="muted small">
-          Any model with the same prefix routes the same way; <code>provider/model</code> names a provider outright.
-        </p>
       </Show>
     </section>
   );
