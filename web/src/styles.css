@@ -1146,7 +1146,8 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .v-history .u-table tr:hover { background: color-mix(in srgb, var(--focus) 5%, transparent); }
 .v-filters summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 .v-filters[open] summary::before { transform: rotate(45deg); }
-.v-panel, .v-row { min-width: 0; }
+.v-panel { grid-template-columns: minmax(0, 1fr); }
+.v-row { min-width: 0; max-width: 100%; }
 .v-range { max-width: 100%; }
 .v-range input { min-width: 0; flex: 1; }
 .v-range span { white-space: nowrap; }
