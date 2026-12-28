@@ -170,8 +170,9 @@ function PoolChart(props: {
         aria-label={props.label}
         onPointerDown={move}
         onPointerMove={move}
+        onPointerUp={(e) => e.pointerType !== 'mouse' && picked.pin()}
         onPointerCancel={() => picked.preview(null)}
-        onPointerLeave={(e) => e.pointerType === 'mouse' && picked.preview(null)}
+        onPointerLeave={() => picked.preview(null)}
       >
         <defs>
           <clipPath id={clip}>

@@ -114,7 +114,8 @@ function Frame(props: {
         aria-label={props.label}
         onPointerDown={move}
         onPointerMove={move}
-        onPointerLeave={(e) => e.pointerType === 'mouse' && picked.preview(null)}
+        onPointerUp={(e) => e.pointerType !== 'mouse' && picked.pin()}
+        onPointerLeave={() => picked.preview(null)}
         onPointerCancel={() => picked.preview(null)}
       >
         <For each={ticks()}>
