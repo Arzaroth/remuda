@@ -15,6 +15,7 @@ import {
   type Measure,
   type SplitBy,
 } from '../insight';
+import { createInspection } from '../inspection';
 import { now, store } from '../state';
 import { href } from '../route';
 import { RANGES, days, measure, setDays, setMeasure, setSplit, splitBy } from '../usageView';
@@ -180,7 +181,6 @@ function Figures(props: { sum: Sum; measure: Measure; sessions: boolean; clis: n
 
 function Spend(props: { answer: SpendAnswer; days: number; provider: string | null; login: string | null }) {
   const [model, setModel] = createSignal<string | null>(null);
-  const [highlight, setHighlight] = createSignal<string | null>(null);
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
   const range = createMemo(() => lastDays(props.days, now()));
   const all = createMemo(() => {
@@ -215,7 +215,9 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
   const label = () => MEASURES.find(([m]) => m === shows())![1];
   const keyOf = (id: string) => (order().get(id) ?? 0) >= COLOURS ? OTHER : id;
   const off = (id: string) => hidden().has(keyOf(id));
-  const lit = createMemo(() => left().shown.find((s) => s.id === highlight())?.id);
+  const highlight = createInspection();
+  createEffect(() => highlight.retain(series().map((s) => s.id)));
+  const lit = createMemo(() => left().shown.find((s) => s.id === highlight.current())?.id);
   const ranked = createMemo(() => ranking(rows(), split(), shows()));
   const entries = createMemo(() => new Map(ranked().map((e) => [e.id, e])));
   const proxied = createMemo(() => sum(rows().filter((r) => r.source === 'proxy')));
@@ -263,7 +265,7 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
               whole={shows() !== 'spend'}
             />
           </Show>
-          <Toggles ref={toggles} label={`${NOUN[split()]}s on the chart`} series={series()} hidden={hidden()} onHighlight={setHighlight} onToggle={(id) => setHidden(toggled(hidden(), id))} />
+          <Toggles ref={toggles} label={`${NOUN[split()]}s on the chart`} series={series()} hidden={hidden()} highlight={highlight} onToggle={(id) => setHidden(toggled(hidden(), id))} />
           <div class="u-hidden" role="status">
             <Show when={left().off > 0}>
               <span>

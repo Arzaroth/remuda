@@ -332,7 +332,7 @@ export function Toggles(props: {
   series: Series[];
   hidden: ReadonlySet<string>;
   onToggle: (id: string) => void;
-  onHighlight: (id: string | null) => void;
+  highlight: ReturnType<typeof createInspection>;
 }) {
   const of = (id: string) => props.series.find((s) => s.id === id);
   return (
@@ -342,10 +342,10 @@ export function Toggles(props: {
           <button
             type="button"
             aria-pressed={!props.hidden.has(id)}
-            onPointerEnter={(e) => e.pointerType === 'mouse' && props.onHighlight(id)}
-            onPointerLeave={() => props.onHighlight(null)}
-            onFocus={(e) => e.currentTarget.matches(':focus-visible') && props.onHighlight(id)}
-            onBlur={() => props.onHighlight(null)}
+            onPointerEnter={(e) => e.pointerType === 'mouse' && props.highlight.preview(id)}
+            onPointerLeave={(e) => e.pointerType === 'mouse' && props.highlight.preview(null)}
+            onFocus={(e) => e.currentTarget.matches(':focus-visible') && props.highlight.select(id)}
+            onBlur={props.highlight.blur}
             onClick={() => props.onToggle(id)}
           >
             <i style={{ '--key': of(id)?.color }} />
