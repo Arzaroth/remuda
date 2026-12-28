@@ -493,8 +493,10 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
 
 Usage charts are inline SVG (`Charts.tsx`). Hover or tap to inspect a date,
 or Tab to the chart and use the arrow keys, Home and End. Moving the mouse
-away restores the keyboard selection. A pinned date stays selected across
-midnight and range changes until it leaves the visible range
+away restores the keyboard selection or the last tapped date. Only a
+completed tap replaces a pin. A cancelled gesture leaves the pin intact.
+The date stays pinned across midnight and range changes until it leaves
+the visible range
 (`inspection.ts` `createInspection`, tested in `inspection.test.ts`).
 Escape dismisses Usage and Quota readouts even when focus is elsewhere
 (`Charts.tsx` `onChartDismiss`). A stack shows the sum of the visible
@@ -548,8 +550,10 @@ Inspect the forecast with a pointer, touch or the keyboard. Arrow keys
 stop at the edges, local hours, the snapshot and exact refills
 (`quota.ts` `inspectionTimes`). Hovering temporarily adds the exact pointer
 time to those stops. An arrow key moves to the adjacent stop. Moving the
-mouse away restores the focused selection (`inspectionRange`, tested in
-`quota.test.ts`). The readout distinguishes recorded and
+mouse away restores the keyboard selection or the tapped time. A pin
+expires when it leaves the forecast window (`inspectionRange` and
+`createInspection`, tested in `quota.test.ts` and `inspection.test.ts`).
+The readout distinguishes recorded and
 projected values, includes the dotted pace when available and marks gaps
 as missing data. Escape dismisses it.
 
