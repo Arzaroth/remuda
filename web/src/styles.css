@@ -1279,3 +1279,33 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   .time-band i { transition: left .25s, right .25s, width .25s; }
   .order li, .days button, .segmented button { transition: background-color .18s, color .18s, opacity .18s, box-shadow .18s; }
 }
+
+.routing > .segmented, .auto-card .segmented.view, .proxy .segmented { padding: 4px; background: var(--sunk); gap: 4px; border-radius: calc(var(--r-s) + 4px); }
+.routing > .segmented button, .auto-card .segmented.view button, .proxy .segmented button { min-height: 34px; height: auto; font-size: 14px; padding: 6px 8px; background: none; border: 0; border-radius: var(--r-s); }
+:is(.routing, .auto-card, .proxy) .segmented button[aria-pressed="true"] { background: var(--panel); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); }
+.route-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: -4px 0 16px; }
+.route-jumps button { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; background: transparent; padding: 4px 0; border: 0; font-size: 14px; color: var(--muted); }
+.route-jumps button:hover { color: var(--ink); }
+.route-jumps b { font-size: 13px; font-variant-numeric: tabular-nums; min-width: 24px; padding-inline: 5px; background: var(--sunk); line-height: 24px; border-radius: var(--r-s); color: var(--ink); }
+.route-jumps svg { width: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.route-jumps button:last-child { margin-left: auto; color: var(--focus); }
+.routing .auto-card[id] { scroll-margin-top: 20px; }
+.routing .route-edit { padding: 14px; border-radius: var(--r-s); background: color-mix(in srgb, var(--sunk) 55%, transparent); }
+.routing .route-edit + .route-edit { border-top: 0; }
+.routing .route-result { padding: 16px; gap: 10px; }
+.route-path { display: grid; padding-left: 18px; border-left: 2px solid var(--focus); gap: 8px; }
+.route-path > * { position: relative; }
+.route-path > *::before { content: ''; position: absolute; left: -23px; top: .48em; width: 8px; height: 8px; background: var(--focus); border-radius: 50%; }
+@media (max-width: 760px) {
+  .routing .auto-card[id] { scroll-margin-top: 72px; }
+  .routing > .segmented button, .route-jumps button { font-size: 13px; padding-inline: 0; }
+  .route-jumps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+  .route-jumps button { gap: 4px; }
+  .route-jumps button:last-child { margin: 0; }
+  .routing .route-edit { padding: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .route-jumps svg { transition: transform .18s; }
+  .route-jumps button:hover svg { transform: translateY(3px); }
+  .route-edit, .route-path { animation: reveal-section .24s ease-out; }
+}
