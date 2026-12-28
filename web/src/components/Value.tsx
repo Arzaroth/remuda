@@ -257,7 +257,7 @@ function SyncLag(props: { weeks: Week[]; until?: number | null }) {
 
 function WeeklyTable(props: { weeks: Week[]; showPlan: boolean }) {
   return (
-    <table class="u-table">
+    <table class="u-table v-weeks">
       <thead>
         <tr>
           <th>Week</th>
@@ -276,11 +276,12 @@ function WeeklyTable(props: { weeks: Week[]; showPlan: boolean }) {
                 <Show when={props.showPlan}><small class="v-meter">{weekPlan(w)}</small></Show>
               </td>
               <td>
+                <span aria-hidden="true">Used</span>
                 {w.missingBaseline ? '–' : `${w.used}%`}
                 <Show when={metered(w)}>{(n) => <small class="v-meter">{n()}% on the meter</small>}</Show>
               </td>
-              <td>{money(w.usd)}</td>
-              <td>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
+              <td><span aria-hidden="true">Spent</span>{money(w.usd)}</td>
+              <td><span aria-hidden="true">Per 1%</span>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
               <td class="u-note">{flags(w)}</td>
             </tr>
           )}
