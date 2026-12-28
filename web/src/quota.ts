@@ -27,6 +27,20 @@ export function inspectionTimes(from: number, to: number, now: number, refills: 
   return [...ticks].sort((a, b) => a - b);
 }
 
+export function inspectionRange(ticks: number[], now: number, selected: number | null, hover: number | null) {
+  const at = hover ?? selected;
+  const last = ticks.length - 1;
+  const active = at !== null && at >= ticks[0] && at <= ticks[last];
+  const target = active ? at : now;
+  const index = ticks.findIndex((t) => t >= target);
+  if (active && ticks[index] !== target) {
+    const times = ticks.slice();
+    times.splice(index, 0, target);
+    return { times, index, active };
+  }
+  return { times: ticks, index: index < 0 ? last : index, active };
+}
+
 export function resetProvider(ids: string[], picked: string | undefined, preferred?: string) {
   return picked === '' ? preferred ?? ids[0] : ids.find((id) => id === picked);
 }

@@ -4,7 +4,7 @@ import { DAY, HOUR } from '../format';
 import { act, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, inspectionTimes, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, inspectionRange, inspectionTimes, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Chips';
@@ -89,13 +89,18 @@ function PoolChart(props: {
 }) {
   const [w, setW] = createSignal(720);
   const [hover, setHover] = createSignal<number | null>(null);
+  const [selected, setSelected] = createSignal<number | null>(null);
+  const select = (at: number | null) => {
+    setSelected(at);
+    setHover(null);
+  };
   let figure!: HTMLElement;
   let svg!: SVGSVGElement;
   onMount(() => {
     const seen = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
     seen.observe(figure);
     const outside = (e: PointerEvent) => {
-      if (!figure.contains(e.target as Node)) setHover(null);
+      if (!figure.contains(e.target as Node)) select(null);
     };
     document.addEventListener('pointerdown', outside);
     onCleanup(() => {
@@ -135,18 +140,11 @@ function PoolChart(props: {
     const at = props.from + (((e.clientX - box.left) / box.width) * w() - PAD.left) / plotW() * (props.to - props.from);
     setHover(at < props.from || at > props.to ? null : at);
   };
-  const times = createMemo(() => inspectionTimes(props.from, props.to, props.now, props.refills));
-  const cursor = () => {
-    const t = hover();
-    return t !== null && t >= props.from && t <= props.to ? t : null;
-  };
-  const index = createMemo(() => {
-    const target = cursor() ?? props.now;
-    const i = times().findIndex((at) => at >= target);
-    return i < 0 ? times().length - 1 : i;
-  });
+  const ticks = createMemo(() => inspectionTimes(props.from, props.to, props.now, props.refills));
+  const range = createMemo(() => inspectionRange(ticks(), props.now, selected(), hover()));
   const reading = createMemo(() => {
-    const at = cursor() ?? times()[index()];
+    const { times, index } = range();
+    const at = times[index];
     const past = at <= props.now;
     const v = valueAt(past ? was() : props.ahead, at);
     const alt = !past && props.alt ? valueAt(props.alt, at) : null;
@@ -165,14 +163,14 @@ function PoolChart(props: {
         class="sr"
         type="range"
         min="0"
-        max={times().length - 1}
-        value={index()}
+        max={range().times.length - 1}
+        value={range().index}
         aria-label={props.label}
         aria-valuetext={readout()}
-        onFocus={() => setHover(times()[index()])}
-        onBlur={() => setHover(null)}
-        onInput={(e) => setHover(times()[e.currentTarget.valueAsNumber])}
-        onKeyDown={(e) => e.key === 'Escape' && setHover(null)}
+        onFocus={() => select(reading().at)}
+        onBlur={() => setSelected(null)}
+        onInput={(e) => select(range().times[e.currentTarget.valueAsNumber])}
+        onKeyDown={(e) => e.key === 'Escape' && select(null)}
       />
       <svg
         ref={svg}
@@ -249,14 +247,14 @@ function PoolChart(props: {
             </text>
           )}
         </For>
-        <Show when={cursor() !== null}>
+        <Show when={range().active}>
           <line class="cross" x1={x(reading().at)} x2={x(reading().at)} y1={PAD.top} y2={PAD.top + plotH} />
           <Show when={reading().v !== null}>
             <circle class="now-dot" cx={x(reading().at)} cy={y(reading().v!)} r="5" fill={props.color} />
           </Show>
         </Show>
       </svg>
-      <Show when={cursor() !== null}>
+      <Show when={range().active}>
         <div class="chart-tip" aria-hidden="true" style={{
           left: x(reading().at) < w() / 2 ? `min(${x(reading().at) + 12}px, 100% - var(--tip))` : 'auto',
           right: x(reading().at) >= w() / 2 ? `min(${w() - x(reading().at) + 12}px, 100% - var(--tip))` : 'auto',
