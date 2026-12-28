@@ -38,6 +38,11 @@ describe('a small line', () => {
     expect(sparkline([4, null, 4], 104, 24).today).toBe('M102.0 2.0h0');
   });
 
+  it('closes each shaded run separately, even across a gap just before today', () => {
+    expect(sparkline([0, 4, null, 2, 4], 104, 24).area).toBe('M2.0 22.0L27.0 2.0V24H2.0ZM77.0 12.0L102.0 2.0V24H77.0Z');
+    expect(sparkline([4, null, 4], 104, 24).area).toBe('');
+  });
+
   it('keeps a share that barely moves from looking like a swing', () => {
     expect(sparkline([0.9, 0.91], 104, 24, 0.2).today).toBe('M2.0 3.0L102.0 2.0');
     expect(sparkline([0, 0.01], 104, 24, 0.2).today).toBe('M2.0 22.0L102.0 21.0');

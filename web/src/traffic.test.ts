@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEPT, LEGS, LIGHTS, asks, cast, flights, fresh, line, loginId, lookout, merged, nextTurn, plan, reach, restFor, roomFor, since, stale, tally, took, way, type Rest, type Try } from './traffic';
+import { KEPT, LEGS, LIGHTS, asks, cast, flights, fresh, line, loginId, lookout, merged, nextTurn, plan, reach, restFor, roomFor, since, stale, tally, took, trace, way, type Rest, type Try } from './traffic';
 
 const NOW = 1_000_000_000;
 const one = (n: number, call: number, more: Partial<Try> = {}): Try => ({
@@ -148,6 +148,30 @@ describe('the map', () => {
     for (const t of crowd) expect(way(p, c.at(t))).toMatch(/^M\d/);
     for (const l of [...c.links, ...c.hops]) expect(line(p, l)).toMatch(/^M\d/);
   });
+  it('traces both attempts without lighting a different path between the same stops', () => {
+    const tries = [
+      refused(1, 1),
+      one(2, 1, { model: 'opus', login: 'other', account: 'b' }),
+      one(3, 2, { login: 'other', account: 'b' }),
+      one(4, 3, { account: 'c' }),
+    ];
+    const c = cast(tries, [], room);
+    const selected = trace(c, asks(tries)[0]);
+    expect(c.links.filter(selected.includes)).toHaveLength(2);
+    expect(c.hops.filter(selected.includes)).toEqual(c.hops.slice(0, 2));
+    expect(selected.stops.size).toBe(5);
+    expect(selected.stops.has(loginId(tries[3]))).toBe(false);
+  });
+
+  it('traces a grouped route using the same stops as the light', () => {
+    const c = cast(crowd, [], room);
+    const t = crowd.find((attempt) => c.at(attempt).model === 'm*')!;
+    const selected = trace(c, asks([t])[0]);
+    expect(selected.stops).toEqual(new Set(Object.values(c.at(t))));
+    expect(c.links.filter(selected.includes)).toHaveLength(1);
+    expect(c.hops.filter(selected.includes)).toHaveLength(1);
+  });
+
   it('has room for a login at rest, without a line it did not take', () => {
     const c = cast(crowd, [rest], room);
     expect(c.logins.some((s) => s.name === 'idle' && s.count === 0)).toBe(true);
