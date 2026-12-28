@@ -8,7 +8,7 @@
 
 **When** 2026-12-28
 
-**What** Display closed readings before the current trail. A newer trail owns timestamps from its first sample. Never charge a rise between windows. Group Value by provider, login and account while preserving plan periods for estimates. Offer CLIs in use in the labelled reset form.
+**What** Display closed readings before the current trail. A newer trail owns timestamps from its first sample. Never charge a rise between windows. Group Value by provider, login and account while preserving plan periods for estimates. Offer CLIs in use in the labelled reset form. Require a new choice if the selected CLI disappears. Sort by all visible eligible weeks, compare the visible weeks within each run and report missing model data for each run.
 
 **Why** A reset used to hide retained history. Missing plan metadata does not establish a new account or justify comparing different allowances. Reset selectors need room for their arrows.
 

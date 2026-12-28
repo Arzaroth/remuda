@@ -414,8 +414,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   stored login, not itself removed, has its provider and name), weeks with spend no login claims, the open
   week, weeks marked incomplete, weeks with no spend and weeks a reset cut
   short, plus the cards' order (latest week, best dollars per percent over
-  the shown weeks of any one period, name). They change the tables and charts only: the
-  comparison with the weeks before and the measured weight read every week in their period.
+  all eligible shown weeks, name). The comparison with earlier weeks
+  uses the visible weeks of its period. The measured weight still reads
+  the whole period. Each eligible period reports missing model data separately.
   A card says how many of its weeks are hidden, and a login left with none
   is named under the cards.
 - **Claude model value** appears under **All models**. It estimates, for each exact model name, the
@@ -482,6 +483,7 @@ legend or labelled values.
 
 In Quota, Plan a reset schedules an announced refill in browser local time.
 The form lists CLIs in use and labels each field above its control.
+An explicit CLI choice that disappears blocks saving until another is selected.
 The form rejects times skipped by a clock change. The Usual pace estimate
 looks at most fourteen days ahead. When several logins refill together,
 the Next reset label describes the login displayed.
