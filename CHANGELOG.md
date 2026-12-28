@@ -9,6 +9,12 @@
 - Value shows one weekly table per account, including weeks without a
   recorded plan. Estimates still compare weeks within each plan period.
 
+### Changed
+
+- Overview gives each trend more room and marks today's partial figures with a dotted line.
+- Follow new proxy attempts along the map, or select a recent request to highlight its full route, including retries.
+- Inspect Usage charts by touch or keyboard. Each stack shows the total for the visible series. Charts and controls respect reduced motion.
+
 ## [0.58.0] - 2026-12-27
 
 ### Added

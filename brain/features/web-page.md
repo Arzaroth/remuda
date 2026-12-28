@@ -35,9 +35,10 @@ Add a login.
 
 - **Overview** opens with four figures for the last 7, 30 or 90 days, today
   included: spend, tokens, the share of input tokens read from cache and
-  requests through the API proxy (`Glance.tsx`). Each has a small line, dashed
-  for today, and leads to the Usage tab that explains it, with the same range
-  and figure picked. Its change is over full days only: those of the range,
+  requests through the API proxy (`Glance.tsx`). Each figure links to its Usage tab with
+  the range and measure selected. The trend below it has a dotted segment
+  for today. A missing value leaves a gap in both the line and its shading
+  (`Charts.tsx`, `scale.ts`). Its change is over full days only: those of the range,
   without today, against the same days one range earlier (`compare.ts`), as a
   percentage, or in points for the cache share. The page writes both periods
   out. It says so instead of giving a change when the earlier days are not all
@@ -62,7 +63,11 @@ Add a login.
   is known by its account and its name, since a name can pass to another
   account. It shows its window closest to full, and while at rest the model it rests for
   and the time left. Counts and the last two requests are written out, which
-  is also what a screen reader gets. Under 520 pixels of width the last three
+  is also what a screen reader gets. Hover over either request to trace
+  its attempts across the map. Click it or press Enter to keep the route
+  highlighted until you select it again, press Escape, fold the map or
+  the request leaves the list. Tracing works with reduced motion and sends
+  no request. Under 520 pixels of width the last three
   requests take the place of the map, and under reduced motion no light moves.
   With the proxy off the panel takes no room, and without recent requests it is
   one line. The fold is kept in `localStorage`.
@@ -474,8 +479,12 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
     both sides of the change. A machine that spends for over a week without
     reporting is trusted to be off.
 
-Charts are inline SVG (`Charts.tsx`) with a hover readout; models and token
-rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
+Usage charts are inline SVG (`Charts.tsx`). Hover or tap to inspect a date,
+or Tab to the chart and use the arrow keys, Home and End. Escape dismisses
+the readout. A stack shows the sum of the visible series for that day.
+Hiding a series changes that sum while the figures above still include it.
+Under reduced motion the charts appear without a transition.
+Models and token rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
 themes), CLIs their brand colour, outcomes the status colours, each with a
 legend or labelled values.
 
