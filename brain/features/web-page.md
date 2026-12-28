@@ -493,7 +493,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
 
 Usage charts are inline SVG (`Charts.tsx`). Hover or tap to inspect a date,
 or Tab to the chart and use the arrow keys, Home and End. Escape dismisses
-the readout. A stack shows the sum of the visible series for that day.
+Usage and Quota readouts even when focus is elsewhere
+(`Charts.tsx` `onChartDismiss`). A stack shows the sum of the visible
+series for that day.
 Hiding a series changes that sum while the figures above still include it.
 Under reduced motion the charts appear without a transition.
 Models and token rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
