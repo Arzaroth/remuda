@@ -4,7 +4,7 @@ import { DAY, HOUR } from '../format';
 import { act, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Chips';
@@ -315,7 +315,8 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
   const to = () => dayFrom(from(), SPAN);
   const isUsual = () => props.prefs.pace === 'usual';
   const hours = () => (props.prefs.pace === 'usual' ? RECENT : props.prefs.pace);
-  const spent = () => burn(ls(), t(), hours(), offers());
+  const history = createMemo(() => ls().map(withHistory));
+  const spent = () => burn(history(), t(), hours(), offers());
   const offers = () => store.s?.shown?.[props.id]?.offers ?? [];
   const week = createMemo(() => usual(ls(), t(), offers()));
   const horizon = () => Math.max(to(), t() + 7 * DAY);
@@ -340,21 +341,21 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
     }
     return out;
   });
-  const was = createMemo(() => recorded(ls()));
+  const was = createMemo(() => recorded(history()));
   const drain = createMemo((): Point[] => {
     if (!ls().length) return [];
     const out: Point[] = [];
-    for (let at = Math.max(knownFrom(ls()), from()); at <= t(); at += HOUR) {
-      const r = burn(ls(), at, hours(), offers());
+    for (let at = Math.max(knownFrom(history()), from()); at <= t(); at += HOUR) {
+      const r = burn(history(), at, hours(), offers());
       if (r !== null) out.push([at, r]);
     }
-    const last = burn(ls(), t(), hours(), offers());
+    const last = burn(history(), t(), hours(), offers());
     if (last !== null) out.push([t(), last]);
     return out;
   });
   const next = () => ahead().refills.find((r) => r.at > t());
   const each = createMemo(() => {
-    const all = shares(ls(), t(), hours(), isUsual() ? week() : null, offers());
+    const all = shares(history(), t(), hours(), isUsual() ? week() : null, offers());
     return isUsual() && !week() ? all.map((s) => ({ ...s, own: null, pooled: null, empty: null })) : all;
   });
   const noPace = () => (isUsual() ? 'under a day on record' : 'no burn yet');
