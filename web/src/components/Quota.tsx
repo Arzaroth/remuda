@@ -240,7 +240,9 @@ function Fig(props: { label: string; value: string; note: string; lead?: boolean
 
 function PlannedResets(props: { id: string | null }) {
   const [picked, setPicked] = createSignal('');
-  const provider = () => props.id || picked() || store.s?.providers.find((p) => windows(p.id).length)?.id || store.s?.providers[0]?.id;
+  const providers = () => inUse(store.s!);
+  const provider = () => props.id || providers().find((p) => p.id === picked())?.id
+    || providers().find((p) => windows(p.id).length)?.id || providers()[0]?.id;
   const [busy, setBusy] = createSignal(false);
   const plans = () => (store.s?.plannedResets ?? []).filter((p) => (!props.id || p.provider === props.id) && p.at > now() - HOUR);
   const logins = () => store.s?.credentials.filter((c) => c.provider === provider()) ?? [];
@@ -269,28 +271,34 @@ function PlannedResets(props: { id: string | null }) {
   return (
     <section class="reset-plans" aria-label="Planned resets">
       <details>
-        <summary>Plan a reset</summary>
-        <p class="note">Forecast an announced refill. Available quota changes only when the provider resets it.</p>
-        <form class="pool-tools" onSubmit={(e) => { e.preventDefault(); void save(e.currentTarget); }}>
+        <summary class="chip">Plan a reset</summary>
+        <form onSubmit={(e) => { e.preventDefault(); void save(e.currentTarget); }}>
           <Show when={!props.id}>
-            <label class="u-select">CLI
+            <label>CLI
               <select value={provider()} onChange={(e) => setPicked(e.currentTarget.value)}>
-                <For each={store.s?.providers}>{(p) => <option value={p.id} selected={p.id === provider()}>{p.name}</option>}</For>
+                <For each={providers()}>{(p) => <option value={p.id} selected={p.id === provider()}>{p.name}</option>}</For>
               </select>
             </label>
           </Show>
           <Show when={provider()} keyed>{(_id) => <>
-            <select name="login" aria-label="Login">
-              <option value="">All logins</option>
-              <For each={logins()}>{(c) => <option value={c.name}>{c.name}</option>}</For>
-            </select>
-            <select name="window" aria-label="Window">
-              <option value="">All windows</option>
-              <For each={durations()}>{(m) => <option value={m}>{m === 300 ? '5 hours' : m === 10080 ? 'Weekly' : m + ' minutes'}</option>}</For>
-            </select>
+            <label>Login
+              <select name="login">
+                <option value="">All logins</option>
+                <For each={logins()}>{(c) => <option value={c.name}>{c.name}</option>}</For>
+              </select>
+            </label>
+            <label>Window
+              <select name="window">
+                <option value="">All windows</option>
+                <For each={durations()}>{(m) => <option value={m}>{m === 300 ? '5 hours' : m === 10080 ? 'Weekly' : m + ' minutes'}</option>}</For>
+              </select>
+            </label>
           </>}</Show>
-          <label>Reset time ({Intl.DateTimeFormat().resolvedOptions().timeZone}) <input name="at" type="datetime-local" required onInput={(e) => e.currentTarget.setCustomValidity('')} /></label>
-          <button type="submit" class="btn" disabled={busy()}>Save reset</button>
+          <label class="reset-time">Reset time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+            <input name="at" type="datetime-local" required onInput={(e) => e.currentTarget.setCustomValidity('')} />
+          </label>
+          <button type="submit" class="btn go" disabled={busy() || !provider()}>Save reset</button>
+          <p>Changes the forecast only. Available quota updates when the provider resets it.</p>
         </form>
       </details>
       <Show when={store.s?.planError}><p role="alert">{store.s?.planError}</p></Show>
