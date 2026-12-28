@@ -420,6 +420,11 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
           <Stat label="Per minute" value={(t().requests / minutes()).toFixed(2)} />
         </div>
       </section>
+      <section class="u-card">
+        <h3>Request activity</h3>
+        <StackedBars dates={range()} series={activity()} format={compact} label="Requests per day by outcome" whole />
+        <Legend series={activity()} />
+      </section>
       <div class="u-two">
         <section class="u-card">
           <h3>Token trend</h3>
@@ -465,11 +470,6 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
           </Show>
         </section>
       </div>
-      <section class="u-card">
-        <h3>Request activity</h3>
-        <StackedBars dates={range()} series={activity()} format={compact} label="Requests per day by outcome" whole />
-        <Legend series={activity()} />
-      </section>
       <div class="u-two">
         <section class="u-card">
           <h3>Model consumption</h3>

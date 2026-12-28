@@ -444,51 +444,6 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
             note={spent() === null ? 'not recorded yet' : `over the last ${hours()}h`}
           />
         </dl>
-        <div class="pool-logins">
-          <table class="u-table">
-            <thead>
-              <tr>
-                <th>Login</th>
-                <th>Left</th>
-                <th>{isUsual() ? 'Usual burn' : 'Burn'}</th>
-                <Show when={c()!.weighted}>
-                  <th
-                    title={
-                      isUsual()
-                        ? "In units of the largest plan: each login's own usual hours, which need not add up to the pool's"
-                        : 'In units of the largest plan, so the logins add up to the Burn figure'
-                    }
-                  >
-                    Of the pool
-                  </th>
-                </Show>
-                <th>{isUsual() ? 'Empty in a usual week' : 'Empty at its pace'}</th>
-                <th>Resets</th>
-              </tr>
-            </thead>
-            <tbody>
-              <For each={each()}>
-                {(l) => (
-                  <tr>
-                    <td>
-                      {l.name}
-                      <Show when={c()!.weighted}>
-                        <small class="u-sub"> {factor(l.weight)}</small>
-                      </Show>
-                    </td>
-                    <td>{pct(l.left)}</td>
-                    <td>{l.own === null ? '-' : rate(l.own)}</td>
-                    <Show when={c()!.weighted}>
-                      <td>{l.pooled === null ? '-' : rate(l.pooled)}</td>
-                    </Show>
-                    <td>{l.empty ? when(l.empty) : l.own === null ? '-' : l.own ? 'Resets first' : 'Not burning'}</td>
-                    <td>{l.resetsAt ? when(l.resetsAt) : '-'}{l.planned && <strong> · Planned</strong>}</td>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </div>
         <Show
           when={props.prefs.view === 'remaining'}
           fallback={
@@ -541,6 +496,51 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
             <li class="u-sub">Left out, no known plan weight: {c()!.leftOut.join(', ')}</li>
           </Show>
         </ul>
+        <div class="pool-logins">
+          <table class="u-table">
+            <thead>
+              <tr>
+                <th>Login</th>
+                <th>Left</th>
+                <th>{isUsual() ? 'Usual burn' : 'Burn'}</th>
+                <Show when={c()!.weighted}>
+                  <th
+                    title={
+                      isUsual()
+                        ? "In units of the largest plan: each login's own usual hours, which need not add up to the pool's"
+                        : 'In units of the largest plan, so the logins add up to the Burn figure'
+                    }
+                  >
+                    Of the pool
+                  </th>
+                </Show>
+                <th>{isUsual() ? 'Empty in a usual week' : 'Empty at its pace'}</th>
+                <th>Resets</th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={each()}>
+                {(l) => (
+                  <tr>
+                    <td>
+                      {l.name}
+                      <Show when={c()!.weighted}>
+                        <small class="u-sub"> {factor(l.weight)}</small>
+                      </Show>
+                    </td>
+                    <td>{pct(l.left)}</td>
+                    <td>{l.own === null ? '-' : rate(l.own)}</td>
+                    <Show when={c()!.weighted}>
+                      <td>{l.pooled === null ? '-' : rate(l.pooled)}</td>
+                    </Show>
+                    <td>{l.empty ? when(l.empty) : l.own === null ? '-' : l.own ? 'Resets first' : 'Not burning'}</td>
+                    <td>{l.resetsAt ? when(l.resetsAt) : '-'}{l.planned && <strong> · Planned</strong>}</td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </div>
       </Show>
     </section>
   );
