@@ -400,7 +400,7 @@ button.live-row[aria-pressed='true'] { box-shadow: inset 2px 0 var(--focus); }
 /* The logins list */
 .list-tools { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin: 0 0 10px; }
 .list { overflow: hidden; }
-.login + .login { border-top: 1px solid var(--rule); }
+.login:not([hidden]) ~ .login { border-top: 1px solid var(--rule); }
 .login.active { background: color-mix(in srgb, var(--good) 6%, var(--panel)); }
 .login-main { display: grid; grid-template-columns: 12px minmax(140px, 1fr) 118px minmax(220px, 2fr) 76px 96px 32px;
   align-items: center; gap: 16px; padding: 14px 16px 14px 18px; }

@@ -1,4 +1,4 @@
-import { createSignal, For, Match, onMount, Show, Switch } from 'solid-js';
+import { createMemo, createSignal, For, Match, onMount, Show, Switch } from 'solid-js';
 import { createConfirm } from '../confirm';
 import { bankedRows, type BankedRow } from '../banked';
 import { ago, date, DAY, HOUR, span, until, usedTone } from '../format';
@@ -38,10 +38,11 @@ export function Logins(props: { p: Provider }) {
     if (order() === 'headroom') return [...all].sort((a, b) => headroom(b) - headroom(a) || 0);
     return all;
   };
-  const visible = () => {
+  const visible = createMemo(() => {
     const term = query().trim().toLowerCase();
-    return creds().filter((c) => [c.name, c.label, c.email, planFor(s(), c)].some((v) => v?.toLowerCase().includes(term)));
-  };
+    return new Set(creds().filter((c) => !term || [c.name, c.label, c.email, planFor(s(), c)]
+      .some((v) => v?.toLowerCase().includes(term))));
+  });
   const live = () => liveOf(s(), props.p.id);
   const pick = (o: Order) => {
     reorder(list, () => setOrder(o));
@@ -52,7 +53,7 @@ export function Logins(props: { p: Provider }) {
       <Show when={live()}>{(l) => <LiveNote p={props.p} live={l()} />}</Show>
       <Show when={creds().length > 1 || query()}>
         <div class="list-tools">
-          <Find label="Find a login" value={query()} change={setQuery} count={visible().length} />
+          <Find label="Find a login" value={query()} change={setQuery} count={visible().size} />
           <div class="seg" role="group" aria-label="Order logins">
             <button aria-pressed={order() === 'store'} onClick={() => pick('store')}>
               As stored
@@ -67,17 +68,15 @@ export function Logins(props: { p: Provider }) {
         </div>
       </Show>
       <div class="list" ref={list}>
-        <For
-          each={visible()}
-          fallback={
-            <div class="empty">
-              <Show when={creds().length} fallback={<>No stored {props.p.name} logins yet. Import the one in use above, or add one with Add a login.</>}>
-                No matching login. <button class="linkish" onClick={() => setQuery('')}>Show all</button>
-              </Show>
-            </div>
-          }
-        >
-          {(c) => <Row c={c} live={live()} />}
+        <Show when={!visible().size}>
+          <div class="empty">
+            <Show when={creds().length} fallback={<>No stored {props.p.name} logins yet. Import the one in use above, or add one with Add a login.</>}>
+              No matching login. <button class="linkish" onClick={() => setQuery('')}>Show all</button>
+            </Show>
+          </div>
+        </Show>
+        <For each={creds()}>
+          {(c) => <Row c={c} live={live()} hidden={!visible().has(c)} />}
         </For>
       </div>
     </section>
@@ -292,7 +291,7 @@ function Editor(props: {
   );
 }
 
-function Row(props: { c: Credential; live: Live | undefined }) {
+function Row(props: { c: Credential; live: Live | undefined; hidden: boolean }) {
   const c = () => props.c;
   const unverified = () => c().verified === false;
   const spec = () => `${c().provider}/${c().name}`;
@@ -392,7 +391,7 @@ function Row(props: { c: Credential; live: Live | undefined }) {
   const tokenLeft = () => (c().expiresAt == null ? null : c().expiresAt! - now());
 
   return (
-    <article class="login" classList={{ active: c().active, open: expanded() }}>
+    <article class="login" hidden={props.hidden} classList={{ active: c().active, open: expanded() }}>
       <div class="login-main">
         <span class="state" classList={{ on: c().active }} aria-hidden="true" />
         <div class="who">
