@@ -332,8 +332,8 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
             const models = () => p.provider === 'claude' && !scoped() && periods.some((r) => !mixed(r.plan.weeks[0]));
             const summaries = createMemo(() => periods.map(({ plan, weeks }) => ({
               plan, weeks,
-              ratio: change(plan.weeks),
-              rows: models() && !mixed(plan.weeks[0]) ? modelRates(weeks) : [],
+              ratio: change(weeks),
+              rows: models() && !mixed(plan.weeks[0]) ? modelRates(weeks) : null,
               charted: weeks.filter((w) => !w.open && !w.partial && !w.unpriced && w.usdPerPercent != null),
             })));
             return (
@@ -352,7 +352,7 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                 </h3>
                 <For each={summaries()}>
                   {({ plan, weeks, ratio, rows, charted }) => (
-                    <Show when={ratio != null || rows.length || charted.length > 1}>
+                    <Show when={ratio != null || rows !== null || charted.length > 1}>
                       <Show when={multiple || ratio != null}>
                         <p class="v-period">
                           <Show when={multiple}>
@@ -361,7 +361,13 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                           <Show when={ratio != null}><span>Last week: {changeText(ratio!)}</span></Show>
                         </p>
                       </Show>
-                      <Show when={rows.length}><ModelValue weeks={weeks} rows={rows} /></Show>
+                      <Show when={rows}>
+                        {(rates) => (
+                          <Show when={rates().length} fallback={<p class="v-note">No matching hourly spend and weekly readings for this period.</p>}>
+                            <ModelValue weeks={weeks} rows={rates()} />
+                          </Show>
+                        )}
+                      </Show>
                       <Show when={charted.length > 1}>
                         <LineChart
                           dates={charted.map((w) => iso(w.openedAt))}
@@ -374,9 +380,6 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                   )}
                 </For>
                 <Show when={models()}>
-                  <Show when={!summaries().some((s) => s.rows.length)}>
-                    <p class="v-note">Model estimates need hourly spend and matching shared weekly readings. None overlap in the weeks shown.</p>
-                  </Show>
                   <SyncLag weeks={weeks} until={props.answer.matchedUntil} />
                 </Show>
                 <div class="v-scroll"><WeeklyTable weeks={weeks} showPlan={multiple} /></div>

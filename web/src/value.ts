@@ -367,7 +367,7 @@ export function arrange(
   if (f.order === 'recent') shown.sort((a, b) => b.weeks[b.weeks.length - 1].openedAt - a.weeks[a.weeks.length - 1].openedAt);
   if (f.order === 'name') shown.sort((a, b) => a.plan.login.localeCompare(b.plan.login) || a.plan.provider.localeCompare(b.plan.provider));
   if (f.order === 'value') {
-    const per = new Map(shown.map((s) => [s, Math.max(...s.periods.map(({ weeks }) => rate(weeks, weeks.length) ?? -1))]));
+    const per = new Map(shown.map((s) => [s, rate(s.weeks, s.weeks.length)]));
     shown.sort((a, b) => (per.get(b) ?? -1) - (per.get(a) ?? -1));
   }
   return { shown, empty, gone };

@@ -4,7 +4,7 @@ import { DAY, HOUR } from '../format';
 import { act, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Chips';
@@ -241,8 +241,9 @@ function Fig(props: { label: string; value: string; note: string; lead?: boolean
 function PlannedResets(props: { id: string | null }) {
   const [picked, setPicked] = createSignal('');
   const providers = () => inUse(store.s!);
-  const provider = () => props.id || providers().find((p) => p.id === picked())?.id
-    || providers().find((p) => windows(p.id).length)?.id || providers()[0]?.id;
+  const provider = () => props.id || resetProvider(
+    providers().map((p) => p.id), picked(), providers().find((p) => windows(p.id).length)?.id,
+  );
   const [busy, setBusy] = createSignal(false);
   const plans = () => (store.s?.plannedResets ?? []).filter((p) => (!props.id || p.provider === props.id) && p.at > now() - HOUR);
   const logins = () => store.s?.credentials.filter((c) => c.provider === provider()) ?? [];
@@ -256,6 +257,7 @@ function PlannedResets(props: { id: string | null }) {
     }
   }
   async function save(form: HTMLFormElement) {
+    if (!provider()) return;
     const data = new FormData(form);
     const input = form.elements.namedItem('at') as HTMLInputElement;
     const at = localReset(input.value);
@@ -275,7 +277,8 @@ function PlannedResets(props: { id: string | null }) {
         <form onSubmit={(e) => { e.preventDefault(); void save(e.currentTarget); }}>
           <Show when={!props.id}>
             <label>CLI
-              <select value={provider()} onChange={(e) => setPicked(e.currentTarget.value)}>
+              <select required value={provider() ?? ''} onChange={(e) => setPicked(e.currentTarget.value)}>
+                <Show when={!provider()}><option value="" selected disabled>Choose a CLI</option></Show>
                 <For each={providers()}>{(p) => <option value={p.id} selected={p.id === provider()}>{p.name}</option>}</For>
               </select>
             </label>

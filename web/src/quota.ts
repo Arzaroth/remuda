@@ -20,6 +20,10 @@ export type Instance = { opened: number | null; samples: Point[] };
 export type Point = [number, number];
 export type Refill = { at: number; gain: number; name: string; planned?: boolean };
 
+export function resetProvider(ids: string[], picked: string, preferred?: string) {
+  return picked ? ids.find((id) => id === picked) : preferred ?? ids[0];
+}
+
 export function localReset(value: string): string | null {
   const d = new Date(value);
   if (!Number.isFinite(d.getTime())) return null;
