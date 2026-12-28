@@ -151,7 +151,7 @@ h3 { font-size: 18px; font-weight: 750; line-height: 1.15; margin: 0; }
 /* The shell: a sidebar of places, the page beside it. */
 .shell { display: grid; grid-template-columns: 268px minmax(0, 1fr); min-height: 100vh; }
 main { min-width: 0; padding: 34px clamp(20px, 4vw, 52px) 120px; }
-.page { max-width: 1120px; }
+.page { max-width: 1120px; margin-inline: auto; }
 
 .side { position: sticky; top: 0; height: 100vh; overflow: hidden auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 18px;
   padding: 20px 14px; background: var(--side-bg); color: var(--side-ink); border-right: 1px solid var(--side-rule); }
@@ -226,16 +226,34 @@ main { min-width: 0; padding: 34px clamp(20px, 4vw, 52px) 120px; }
 /* The overview's figures */
 .page-head > .chips { margin-left: auto; }
 .glance { margin-bottom: 20px; }
-.glance-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: var(--r-l); background: var(--panel); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); }
-.glance-fig { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; align-items: center; padding: 12px 18px; text-decoration: none; }
-.glance-fig + .glance-fig { box-shadow: inset 1px 0 0 var(--rule); }
-.glance-fig:hover .glance-label { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.glance-label, .glance-fig small { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
-.glance-fig b { font-size: 24px; line-height: 1.2; font-weight: 760; font-stretch: var(--head-stretch); }
-.glance-line { height: 28px; }
+.glance-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.glance-fig {
+  --series: var(--c1);
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; align-items: baseline; gap: 4px;
+  padding: 14px 16px 10px; text-decoration: none; border-radius: var(--r-l); background: var(--panel);
+  box-shadow: var(--lift), inset 0 0 0 1px var(--rule); font-variant-numeric: tabular-nums;
+}
+.glance-fig:nth-child(2) { --series: var(--c7); }
+.glance-fig:nth-child(3) { --series: var(--c3); }
+.glance-fig:nth-child(4) { --series: var(--c2); }
+.glance-fig:is(:hover, :focus-visible) { box-shadow: var(--lift), inset 0 0 0 1px var(--series); }
+.glance-label { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 550; color: var(--muted); }
+.glance-label svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.glance-fig:is(:hover, :focus-visible) .glance-label { color: var(--ink); }
+.glance-fig b { grid-column: 1 / -1; font-size: 30px; line-height: 1.15; font-weight: 760; font-stretch: var(--head-stretch); letter-spacing: -.025em; overflow-wrap: anywhere; }
+.glance-fig small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.glance-fig small.delta { color: color-mix(in srgb, var(--series) 55%, var(--ink)); font-weight: 600; }
 .glance-how { margin: 8px 2px 0; color: var(--muted); font-size: 12.5px; }
-.spark { justify-self: end; width: 100%; max-width: 120px; height: 28px; overflow: visible; }
-.spark .line { fill: none; stroke: var(--c1); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark { grid-column: 1 / -1; width: 100%; height: 40px; align-self: end; color: var(--series); }
+.spark .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+@media (prefers-reduced-motion: no-preference) {
+  .spark { animation: trace-in .48s cubic-bezier(.22,.7,.25,1); }
+  @keyframes trace-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  .glance-fig, .u-figure { transition: box-shadow .18s, background-color .18s; }
+  .glance-label svg { transition: transform .18s; }
+  .glance-fig:is(:hover, :focus-visible) .glance-label svg { transform: translate(2px,-2px); }
+  .nav-item, .nav-cli, .chip, .theme button, .seg button, .page-tabs a { transition: background-color .16s, color .16s, border-color .16s; }
+}
 .spark .ahead { stroke-dasharray: 1.5 3.5; }
 
 /* Requests through the API proxy, played back */
@@ -286,6 +304,10 @@ main { min-width: 0; padding: 34px clamp(20px, 4vw, 52px) 120px; }
 /* Usage tiles: the overview grid, and the hero of a CLI's page. */
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 .tile { position: relative; padding: 20px 22px 18px; min-width: 0; }
+.strip .big { font-size: 44px; margin-block: 6px 12px; }
+.strip .tile-window { margin-top: 14px; }
+.strip .tile { padding: 18px; }
+.strip .tile .meter { height: 8px; }
 .tile.bare { margin-bottom: 22px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: end; }
 .tile.bare > * { grid-column: 1; }
 .tile.bare > .others { grid-column: 2; grid-row: 1 / span 6; align-self: center; margin: 0; padding: 0 0 0 24px; border-top: 0;
@@ -520,6 +542,9 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .warm-chips .chip[aria-pressed='true'] { background: var(--good); border-color: var(--good); color: var(--panel); }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--rule-strong); background: var(--panel); color: var(--muted); }
+.page-head > .chips, .usage :is(.u-filters, .u-chart-head) > .chips { background: var(--sunk); padding: 3px; border-radius: calc(var(--r-s) + 3px); gap: 2px; }
+:is(.page-head, .usage .u-filters, .usage .u-chart-head) .chip { font-size: 13px; font-weight: 550; padding: 0 11px; border: 0; border-radius: var(--r-s); background: transparent; }
+:is(.page-head, .usage .u-filters, .usage .u-chart-head) .chip[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); }
 .chip .spec { font-size: 14px; }
 .chip:hover { border-color: var(--ink); color: var(--ink); }
 .chip[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
@@ -850,10 +875,8 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 @media (max-width: 1100px) { .u-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) {
   .glance-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .glance-fig:nth-child(3) { box-shadow: inset 0 1px 0 var(--rule); }
-  .glance-fig:nth-child(4) { box-shadow: inset 1px 1px 0 var(--rule); }
 }
-@media (max-width: 760px) { .page-head > .chips { margin-left: 0; } .glance-fig { padding: 10px 12px; } .glance-fig b { font-size: 21px; } }
+@media (max-width: 760px) { .page-head > .chips { margin-left: 0; } .glance-row { gap: 8px; } .glance-fig { padding: 10px 12px; } .glance-fig b { font-size: 23px; } }
 @media (max-width: 1100px) { .u-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .u-figures { gap: 8px; } .u-figure { padding: 12px; } .u-figure b { font-size: 22px; } }
 

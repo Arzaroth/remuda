@@ -194,7 +194,7 @@ export function App() {
                     <header class="page-head">
                       <div>
                         <h1>Overview</h1>
-                        <p class="page-sub">What each CLI is spending, summed over every stored login</p>
+                        <p class="page-sub">Usage across all logins, including today</p>
                       </div>
                       <GlanceRange />
                     </header>

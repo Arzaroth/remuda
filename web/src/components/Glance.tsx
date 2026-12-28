@@ -40,18 +40,22 @@ function Tell(props: {
   to: Route;
   measure?: Measure;
 }) {
+  const detail = () => props.note ?? (props.figure ? changeText(props.figure.change) : '');
   const open = () => {
     setDays(range());
     if (props.measure) setMeasure(props.measure);
   };
   return (
     <a class="glance-fig" href={href(props.to)} onClick={open}>
-      <span class="glance-label">{props.label}</span>
+      <span class="glance-label">
+        {props.label}
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5 4h7v7" /></svg>
+      </span>
       <b>{props.value}</b>
-      <Show when={props.figure} fallback={<span class="glance-line" />}>
+      <small classList={{ delta: !!props.figure && 'by' in props.figure.change }}>{detail()}</small>
+      <Show when={props.figure}>
         {(f) => <Spark values={f().trend} span={props.span} />}
       </Show>
-      <small>{props.note ?? (props.figure ? changeText(props.figure.change) : '')}</small>
     </a>
   );
 }
@@ -151,8 +155,8 @@ export function Glance() {
         />
       </div>
       <p class="glance-how">
-        <Show when={compared()} fallback="Today counts up to now.">
-          Changes compare {between(p().now)} with {between(p().before)}, the full days only. Today is not over, so it counts in the figures and not in the changes.
+        <Show when={compared()} fallback="Totals include today so far.">
+          Changes compare {between(p().now)} with {between(p().before)}, excluding today. Dotted lines show today.
         </Show>
       </p>
     </section>

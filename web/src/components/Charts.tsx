@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from 'solid-js';
 import { bandAt, bandX, niceMax, sparkline } from '../scale';
 
 export type Series = { id: string; label: string; color: string; values: number[] };
@@ -281,9 +281,17 @@ export function Toggles(props: {
 
 /** A small line over days, today's part dashed. `span` is the least the scale covers; without it the line starts at zero. */
 export function Spark(props: { values: (number | null)[]; span?: number }) {
-  const lines = createMemo(() => sparkline(props.values, 120, 30, props.span));
+  const shade = createUniqueId();
+  const lines = createMemo(() => sparkline(props.values, 200, 44, props.span));
   return (
-    <svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true">
+    <svg class="spark" viewBox="0 0 200 44" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={shade} x2="0" y2="1">
+          <stop stop-color="currentColor" stop-opacity=".24" />
+          <stop offset="1" stop-color="currentColor" stop-opacity=".015" />
+        </linearGradient>
+      </defs>
+      <path fill={`url(#${shade})`} d={lines().area} />
       <path class="line" d={lines().past} />
       <path class="line ahead" d={lines().today} />
     </svg>
