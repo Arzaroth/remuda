@@ -1,9 +1,9 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import { AddWatch, RemoveWatch } from './Pairing';
 import { ago, date, plural } from '../format';
 import { act, load, now, toast } from '../state';
 import { api } from '../api';
-import type { State, Vital, Watched } from '../types';
+import type { Level, State, Vital, Watched } from '../types';
 import { detail, parts, tone, worst } from '../vitals';
 
 export function healthTone(s: State): '' | 'warn' | 'bad' {
@@ -28,14 +28,15 @@ function Text(props: { text: string }) {
   );
 }
 
+const levels = { ok: 'Passed', info: 'Info', warn: 'Warning', bad: 'Error' };
+
 function Row(props: { v: Vital }) {
   const [open, setOpen] = createSignal(false);
   const items = () => props.v.items ?? [];
   const id = () => `vital-${props.v.id}`;
   return (
     <div class="vital">
-      <span class={`dot ${props.v.level === 'ok' ? 'good' : tone(props.v.level)}`} />
-      <span class="sr">{props.v.level}</span>
+      <span class={`check-state ${props.v.level}`}>{levels[props.v.level]}</span>
       <div class="vital-body">
         <div>
           <b>{props.v.title}</b> <Text text={detail(props.v, now())} />
@@ -116,6 +117,14 @@ function Machine(props: { machine: Watched; disabled: boolean; start: (target: T
 }
 
 export function Health(props: { state: State }) {
+  const [level, setLevel] = createSignal<Level>();
+  const checks = () => props.state.health.vitals;
+  const counts = createMemo(() => {
+    const totals = { ok: 0, info: 0, warn: 0, bad: 0 };
+    for (const check of checks()) totals[check.level]++;
+    return totals;
+  });
+  const visible = () => checks().filter((v) => !level() || v.level === level());
   const [pending, setPending] = createSignal<Pending>();
   const [busy, setBusy] = createSignal(false);
   const [code, setCode] = createSignal('');
@@ -149,10 +158,34 @@ export function Health(props: { state: State }) {
   return (
     <div class="health">
       <div class="health-line">
-        <button class="btn" onClick={() => act('/api/refresh', {})} title="Renew tokens due for refresh">
-          Refresh tokens
-        </button>
-        <For each={props.state.health.vitals}>{(v) => <Row v={v} />}</For>
+        <div class="check-heading">
+          <h2>{plural(checks().length, 'check')}</h2>
+          <button class="btn" onClick={() => act('/api/refresh', {})} title="Renew tokens due for refresh">
+            Refresh tokens
+          </button>
+        </div>
+        <div class="check-summary" role="group" aria-label="Filter checks by status">
+          <For each={Object.keys(levels) as Level[]}>
+            {(key) => (
+              <button type="button" class={key} aria-pressed={key === level()} disabled={!counts()[key] && key !== level()}
+                onClick={() => setLevel(key === level() ? undefined : key)}>
+                <span>{levels[key]}</span>
+                <b>{counts()[key]}</b>
+                <i><i style={{ width: 100 * counts()[key] / (checks().length || 1) + '%' }} /></i>
+              </button>
+            )}
+          </For>
+        </div>
+        <Show when={level()}>
+          <div class="check-reset">
+            {plural(visible().length, 'check')} shown
+            <button type="button" class="linkish" onClick={() => setLevel(undefined)}>Show all</button>
+          </div>
+        </Show>
+        <For each={visible()}>{(v) => <Row v={v} />}</For>
+        <Show when={props.state.watched || props.state.watchError}>
+          <h2 class="machine-title">Watched machines</h2>
+        </Show>
         <Show when={props.state.watched}><AddWatch disabled={busy() || !!pending()} /></Show>
         <Show when={props.state.watchError}><div>{props.state.watchError}</div></Show>
         <For each={props.state.watched}>
@@ -179,7 +212,7 @@ export function Health(props: { state: State }) {
             </div>
           )}
         </Show>
-        <div>
+        <div class="store-path">
           <span>
             Store <code>{props.state.store}</code>
           </span>

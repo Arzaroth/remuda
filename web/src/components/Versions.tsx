@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
 import { api } from '../api';
+import { jump } from '../motion';
 import { ago } from '../format';
 import { sections, type Span } from '../notes';
 import { now, toast } from '../state';
@@ -46,7 +47,7 @@ function Inline(props: { spans: Span[] }) {
   );
 }
 
-function Card(props: { t: Tool; busy: boolean; onUpdate: () => void }) {
+function Card(props: { t: Tool; busy: boolean; onNotes: () => void; onUpdate: () => void }) {
   const state = () =>
     !props.t.installed
       ? 'Not installed'
@@ -61,7 +62,7 @@ function Card(props: { t: Tool; busy: boolean; onUpdate: () => void }) {
           {state()}
         </span>
       </header>
-      <div class="u-stats">
+      <div class="u-stats version-pair">
         <div class="u-stat">
           <span>Installed</span>
           <b>{props.t.current ? `v${props.t.current}` : '-'}</b>
@@ -78,6 +79,7 @@ function Card(props: { t: Tool; busy: boolean; onUpdate: () => void }) {
         <p class="v-said">{props.t.held}</p>
       </Show>
       <div class="v-actions">
+        <button class="btn" type="button" onClick={props.onNotes}>Release notes</button>
         <Show
           when={props.t.installed}
           fallback={
@@ -101,9 +103,9 @@ function Card(props: { t: Tool; busy: boolean; onUpdate: () => void }) {
 function Notes(props: { t: Tool }) {
   return (
     <For each={props.t.releases}>
-      {(r) => (
-        <article class="v-release">
-          <header class="v-release-head">
+      {(r, i) => (
+        <details class="v-release" open={i() === 0}>
+          <summary class="v-release-head">
             <b class="spec">v{r.version}</b>
             <Show when={r.version === props.t.latest}>
               <span class="pill v-new">Latest</span>
@@ -114,7 +116,7 @@ function Notes(props: { t: Tool }) {
             <Show when={r.published}>
               <span class="v-date">Published {day(r.published!)}</span>
             </Show>
-          </header>
+          </summary>
           <Show when={sections(r.notes).length} fallback={<p class="v-said">No notes for this release.</p>}>
             <For each={sections(r.notes)}>
               {(s) => (
@@ -137,7 +139,7 @@ function Notes(props: { t: Tool }) {
               )}
             </For>
           </Show>
-        </article>
+        </details>
       )}
     </For>
   );
@@ -164,6 +166,7 @@ export function Versions() {
   const [checking, setChecking] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
   const [restarting, setRestarting] = createSignal<string | null>(null);
+  let notes!: HTMLElement;
   const [picked, setPicked] = createSignal<string | null>(null);
 
   const fetchVersions = async (force: boolean) => {
@@ -210,7 +213,7 @@ export function Versions() {
         <div>
           <h1>Versions</h1>
           <p class="page-sub">
-            The remuda and TokenGauge on this machine, and what GitHub last released
+            Installed tools and their latest GitHub releases
             <Show when={v()}>, checked {ago(v()!.checkedAt, now())}</Show>
           </p>
         </div>
@@ -226,11 +229,13 @@ export function Versions() {
       </Show>
       <Show when={v()} fallback={<Show when={!error()}>{<div class="note">Asking GitHub...</div>}</Show>}>
         <div class="u-two">
-          <For each={v()!.tools}>{(t) => <Card t={t} busy={busy() === t.id} onUpdate={() => update(t)} />}</For>
+          <For each={v()!.tools}>
+            {(t) => <Card t={t} busy={busy() === t.id} onNotes={() => { setPicked(t.id); jump(notes); }} onUpdate={() => update(t)} />}
+          </For>
         </div>
         <Show when={shown()}>
           {(t) => (
-            <section class="u-card v-notes">
+            <section class="u-card v-notes" ref={notes} tabIndex={-1} aria-label="Release notes">
               <header class="v-head">
                 <h3>{t().available ? `What's new since v${t().current}` : 'Release notes'}</h3>
                 <div class="chips" role="group" aria-label="Release notes of">
