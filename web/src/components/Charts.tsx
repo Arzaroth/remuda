@@ -9,6 +9,14 @@ const DATE_W = 52;
 
 export const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
+export function onChartDismiss(figure: HTMLElement, dismiss: () => void) {
+  const outside = (e: PointerEvent) => {
+    if (!figure.contains(e.target as Node)) dismiss();
+  };
+  document.addEventListener('pointerdown', outside);
+  onCleanup(() => document.removeEventListener('pointerdown', outside));
+}
+
 function Frame(props: {
   w: number;
   onWidth: (w: number) => void;
@@ -41,14 +49,8 @@ function Frame(props: {
   onMount(() => {
     const seen = new ResizeObserver(([e]) => props.onWidth(Math.max(240, Math.round(e.contentRect.width))));
     seen.observe(figure);
-    const outside = (e: PointerEvent) => {
-      if (!figure.contains(e.target as Node)) setPicked(null);
-    };
-    document.addEventListener('pointerdown', outside);
-    onCleanup(() => {
-      seen.disconnect();
-      document.removeEventListener('pointerdown', outside);
-    });
+    onCleanup(() => seen.disconnect());
+    onChartDismiss(figure, () => setPicked(null));
   });
   const ticks = () => [0, 0.5, 1].map((f) => f * props.max);
   const roomy = () => !!props.band && plotW() / Math.max(1, props.dates.length) >= DATE_W;

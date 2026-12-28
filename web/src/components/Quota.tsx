@@ -7,6 +7,7 @@ import { go } from '../route';
 import { burn, capacity, hourAfter, inspectionRange, inspectionTimes, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
+import { onChartDismiss } from './Charts';
 import { Chips } from './Chips';
 import { ProviderIcon } from './ProviderIcon';
 
@@ -99,14 +100,8 @@ function PoolChart(props: {
   onMount(() => {
     const seen = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
     seen.observe(figure);
-    const outside = (e: PointerEvent) => {
-      if (!figure.contains(e.target as Node)) select(null);
-    };
-    document.addEventListener('pointerdown', outside);
-    onCleanup(() => {
-      seen.disconnect();
-      document.removeEventListener('pointerdown', outside);
-    });
+    onCleanup(() => seen.disconnect());
+    onChartDismiss(figure, () => select(null));
   });
   const plotW = () => w() - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
