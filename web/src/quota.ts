@@ -20,6 +20,13 @@ export type Instance = { opened: number | null; samples: Point[] };
 export type Point = [number, number];
 export type Refill = { at: number; gain: number; name: string; planned?: boolean };
 
+export function inspectionTimes(from: number, to: number, now: number, refills: Refill[]): number[] {
+  const ticks = new Set([from, to]);
+  for (let t = hourAfter(from); t < to; t = hourAfter(t)) ticks.add(t);
+  for (const t of [now, ...refills.map((r) => r.at)]) if (t > from && t < to) ticks.add(t);
+  return [...ticks].sort((a, b) => a - b);
+}
+
 export function resetProvider(ids: string[], picked: string | undefined, preferred?: string) {
   return picked === '' ? preferred ?? ids[0] : ids.find((id) => id === picked);
 }

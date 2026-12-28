@@ -4,7 +4,7 @@ import { DAY, HOUR } from '../format';
 import { act, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, inspectionTimes, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Chips';
@@ -94,21 +94,28 @@ function PoolChart(props: {
   onMount(() => {
     const seen = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
     seen.observe(figure);
-    onCleanup(() => seen.disconnect());
+    const outside = (e: PointerEvent) => {
+      if (!figure.contains(e.target as Node)) setHover(null);
+    };
+    document.addEventListener('pointerdown', outside);
+    onCleanup(() => {
+      seen.disconnect();
+      document.removeEventListener('pointerdown', outside);
+    });
   });
   const plotW = () => w() - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
   const x = (t: number) => PAD.left + ((t - props.from) / (props.to - props.from)) * plotW();
   const y = (v: number) => PAD.top + plotH - (Math.max(0, v) / props.max) * plotH;
-  const was = () => (props.step ? held(props.was) : props.was);
+  const was = createMemo(() => (props.step ? held(props.was) : props.was));
   const area = (ps: Point[]) =>
     ps.length > 1 ? `${steps(ps, x, y)} L${x(ps.at(-1)![0]).toFixed(1)} ${y(0)} L${x(ps[0][0]).toFixed(1)} ${y(0)} Z` : '';
   const clip = `pool-${Math.random().toString(36).slice(2)}`;
-  const days = () => {
+  const days = createMemo(() => {
     const out: number[] = [];
-    for (let d = dayFrom(props.from, 1); d < props.to; d = dayFrom(d, 1)) out.push(d);
+    for (let d = props.from; d < props.to; d = dayFrom(d, 1)) out.push(d);
     return out;
-  };
+  });
   const every = () => Math.max(1, Math.ceil(days().length / Math.max(1, Math.floor(plotW() / 56))));
   const labels = createMemo(() => {
     const placed: { at: number; x: number; gain: number }[] = [];
@@ -128,23 +135,55 @@ function PoolChart(props: {
     const at = props.from + (((e.clientX - box.left) / box.width) * w() - PAD.left) / plotW() * (props.to - props.from);
     setHover(at < props.from || at > props.to ? null : at);
   };
-  const reading = () => {
-    const at = hover();
-    if (at === null) return null;
+  const times = createMemo(() => inspectionTimes(props.from, props.to, props.now, props.refills));
+  const cursor = () => {
+    const t = hover();
+    return t !== null && t >= props.from && t <= props.to ? t : null;
+  };
+  const index = createMemo(() => {
+    const target = cursor() ?? props.now;
+    const i = times().findIndex((at) => at >= target);
+    return i < 0 ? times().length - 1 : i;
+  });
+  const reading = createMemo(() => {
+    const at = cursor() ?? times()[index()];
     const past = at <= props.now;
-    const v = past ? (props.step ? valueAt(held(props.was), at) : valueAt(props.was, at)) : valueAt(props.ahead, at);
-    return v === null ? null : { at, v, past };
+    const v = valueAt(past ? was() : props.ahead, at);
+    const alt = !past && props.alt ? valueAt(props.alt, at) : null;
+    const time = `${shortDay(at)}, ${when(at)}`;
+    const label = past ? 'Recorded' : 'Projected';
+    const value = v === null ? 'No data' : props.format(v);
+    return { at, time, label, value, v, alt };
+  });
+  const readout = () => {
+    const r = reading();
+    return `${r.time}, ${r.label} ${r.value}` + (r.alt === null ? '' : `, recent pace ${props.format(r.alt)}`);
   };
   return (
-    <figure class="chart pool-chart" ref={figure}>
+    <figure class="chart pool-chart inspectable" ref={figure}>
+      <input
+        class="sr"
+        type="range"
+        min="0"
+        max={times().length - 1}
+        value={index()}
+        aria-label={props.label}
+        aria-valuetext={readout()}
+        onFocus={() => setHover(times()[index()])}
+        onBlur={() => setHover(null)}
+        onInput={(e) => setHover(times()[e.currentTarget.valueAsNumber])}
+        onKeyDown={(e) => e.key === 'Escape' && setHover(null)}
+      />
       <svg
         ref={svg}
         viewBox={`0 0 ${w()} ${H}`}
         height={H}
         role="img"
         aria-label={props.label}
+        onPointerDown={move}
         onPointerMove={move}
-        onPointerLeave={() => setHover(null)}
+        onPointerCancel={() => setHover(null)}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
       >
         <defs>
           <clipPath id={clip}>
@@ -155,6 +194,10 @@ function PoolChart(props: {
             <stop offset="1" stop-color={props.color} stop-opacity="0.02" />
           </linearGradient>
         </defs>
+        <Show when={props.ahead.length && props.now < props.to}>
+          <rect class="pool-future" x={x(Math.max(props.from, props.now))} y={PAD.top}
+            width={x(props.to) - x(Math.max(props.from, props.now))} height={plotH} />
+        </Show>
         <For each={[0, 0.5, 1]}>
           {(f) => (
             <>
@@ -170,10 +213,10 @@ function PoolChart(props: {
             <>
               <line class="grid faint" x1={x(d)} x2={x(d)} y1={PAD.top} y2={PAD.top + plotH} />
               <Show when={i() % every() === 0}>
-                <text class="axis" x={x(d + DAY / 2)} y={H - 20} text-anchor="middle">
+                <text class="axis" x={x((d + dayFrom(d, 1)) / 2)} y={H - 20} text-anchor="middle">
                   {new Date(d).toLocaleDateString(undefined, { weekday: 'short' })}
                 </text>
-                <text class="axis" x={x(d + DAY / 2)} y={H - 6} text-anchor="middle">
+                <text class="axis" x={x((d + dayFrom(d, 1)) / 2)} y={H - 6} text-anchor="middle">
                   {new Date(d).getDate()}
                 </text>
               </Show>
@@ -195,7 +238,8 @@ function PoolChart(props: {
             Now
           </text>
           <Show when={props.ahead.length}>
-            <circle class="now-dot" cx={x(props.now)} cy={y(props.ahead[0][1])} r="4" style={{ fill: props.color }} />
+            <circle class="pool-halo" cx={x(props.now)} cy={y(props.ahead[0][1])} r="10" />
+            <circle class="now-dot" cx={x(props.now)} cy={y(props.ahead[0][1])} r="5" style={{ fill: props.color }} />
           </Show>
         </Show>
         <For each={labels()}>
@@ -205,32 +249,44 @@ function PoolChart(props: {
             </text>
           )}
         </For>
-        <Show when={reading()}>
-          {(r) => <line class="cross" x1={x(r().at)} x2={x(r().at)} y1={PAD.top} y2={PAD.top + plotH} />}
+        <Show when={cursor() !== null}>
+          <line class="cross" x1={x(reading().at)} x2={x(reading().at)} y1={PAD.top} y2={PAD.top + plotH} />
+          <Show when={reading().v !== null}>
+            <circle class="now-dot" cx={x(reading().at)} cy={y(reading().v!)} r="5" fill={props.color} />
+          </Show>
         </Show>
       </svg>
-      <Show when={reading()}>
-        {(r) => (
-          <div class="chart-tip" style={{ left: `${(x(r().at) / w()) * 100}%` }}>
-            <b>{when(r().at)}</b>
-            <span class="tip-row">
-              {r().past ? 'Recorded' : 'Projected'}
-              <em>{props.format(r().v)}</em>
-            </span>
-          </div>
-        )}
+      <Show when={cursor() !== null}>
+        <div class="chart-tip" aria-hidden="true" style={{
+          left: x(reading().at) < w() / 2 ? `min(${x(reading().at) + 12}px, 100% - var(--tip))` : 'auto',
+          right: x(reading().at) >= w() / 2 ? `min(${w() - x(reading().at) + 12}px, 100% - var(--tip))` : 'auto',
+        }}>
+          <b>{reading().time}</b>
+          <span class="tip-row"><i />{reading().label}<em>{reading().value}</em></span>
+          <Show when={reading().alt !== null}>
+            <span class="tip-row"><i class="recent" />Last {RECENT}h pace<em>{props.format(reading().alt!)}</em></span>
+          </Show>
+        </div>
       </Show>
     </figure>
   );
 }
 
-function Fig(props: { label: string; value: string; note: string; lead?: boolean }) {
+function Fig(props: { label: string; value: string; note: string; fraction?: number; risk?: boolean }) {
   return (
-    <div class="pool-fig" classList={{ lead: props.lead }}>
+    <div class="pool-fig" classList={{ lead: props.fraction != null, risk: props.risk }}>
       <dt>{props.label}</dt>
       <dd class="fig-value" title={props.value}>
         {props.value}
       </dd>
+      <Show when={props.fraction != null}>
+        <dd class="pool-dial" aria-hidden="true">
+          <svg viewBox="0 0 64 64">
+            <circle cx="32" cy="32" r="26" />
+            <circle class="dial-fill" cx="32" cy="32" r="26" pathLength="100" stroke-dasharray="100" stroke-dashoffset={100 * (1 - props.fraction!)} />
+          </svg>
+        </dd>
+      </Show>
       <dd class="fig-note">
         {props.note}
       </dd>
@@ -413,7 +469,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
       </header>
       <Show when={c()} fallback={<p class="note">TokenGauge has no figures for this CLI's logins yet.</p>}>
         <dl class="pool-top">
-          <Fig label="Remaining" value={pct(remaining(ls()))} note={`of ${pct(cap())}`} lead />
+          <Fig label="Remaining" value={pct(remaining(ls()))} note={`of ${pct(cap())}`} fraction={cap() ? remaining(ls()) / cap() : 0} />
           <Fig
             label="Usual week"
             value={week() ? pct(week()!.week) : '-'}
@@ -424,12 +480,14 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
             }
           />
           <Fig
-            label="Pool empty"
-            value={ahead().poolEmpty ? when(ahead().poolEmpty!) : pace() === null ? '-' : 'Never'}
+            label={ahead().poolEmpty ? 'Pool empty' : 'Pool outlook'}
+            risk={!!ahead().poolEmpty}
+            value={ahead().poolEmpty ? when(ahead().poolEmpty!) : pace() === null ? '-' : 'Enough'}
             note={ahead().poolEmpty ? (isUsual() ? 'in a usual week' : 'at this pace') : pace() === null ? noPace() : `through ${shortDay(horizon())}`}
           />
           <Fig
             label="First empty"
+            risk={pace() !== null && !!ahead().firstEmpty}
             value={pace() === null ? '-' : ahead().firstEmpty ? ahead().firstEmpty!.name : 'None'}
             note={pace() === null ? noPace() : ahead().firstEmpty ? when(ahead().firstEmpty!.at) : 'before a reset'}
           />
@@ -482,10 +540,12 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
             <i class="solid" />
             Recorded
           </li>
-          <li>
-            <i class="dashed" />
-            {isUsual() ? 'Projected, a usual week' : 'Projected'}
-          </li>
+          <Show when={pace() !== null}>
+            <li>
+              <i class="dashed" />
+              {isUsual() ? 'Projected, a usual week' : 'Projected'}
+            </li>
+          </Show>
           <Show when={props.prefs.view === 'remaining' && alt().length}>
             <li>
               <i class="dotted" />
@@ -528,7 +588,12 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
                         <small class="u-sub"> {factor(l.weight)}</small>
                       </Show>
                     </td>
-                    <td>{pct(l.left)}</td>
+                    <td>
+                      <span class="pool-left">
+                        <span aria-hidden="true"><i style={{ width: pct(l.left) }} /></span>
+                        {pct(l.left)}
+                      </span>
+                    </td>
                     <td>{l.own === null ? '-' : rate(l.own)}</td>
                     <Show when={c()!.weighted}>
                       <td>{l.pooled === null ? '-' : rate(l.pooled)}</td>
@@ -557,15 +622,25 @@ export function Quota(props: { id: string | null }) {
   const shown = () => (props.id ? providers().filter((p) => p.id === props.id) : providers());
   const from = () => dayFrom(now(), offset() * 7 - LEAD);
   return (
-    <div class="page">
+    <div class="page quota">
       <header class="page-head">
         <div>
           <h1>Quota</h1>
-          <p class="page-sub">
-            Every login of a CLI pooled into one allowance: what is left, and where it is heading if the coming days go the way your
-            weeks usually do, hour by hour, or if the recent burn holds. Each reset fills its login back up, and the projection spends
-            the login that resets soonest first.
-          </p>
+          <p class="page-sub">Remaining quota and projected resets for each CLI.</p>
+        </div>
+        <div class="pool-range">
+          <span>
+            {shortDay(from())} to {shortDay(dayFrom(from(), SPAN - 1))}
+          </span>
+          <button class="btn icon-btn" aria-label="Earlier" disabled={offset() <= -2} onClick={() => setOffset(offset() - 1)}>
+            ‹
+          </button>
+          <button class="btn" disabled={offset() === 0} onClick={() => setOffset(0)}>
+            Today
+          </button>
+          <button class="btn icon-btn" aria-label="Later" disabled={offset() >= 4} onClick={() => setOffset(offset() + 1)}>
+            ›
+          </button>
         </div>
       </header>
       <div class="u-filters">
@@ -595,39 +670,31 @@ export function Quota(props: { id: string | null }) {
           ]}
           onPick={(view) => setPrefs({ view })}
         />
-        <span class="u-label">Pace</span>
-        <Chips<Pace>
-          label="Pace"
-          value={prefs().pace}
-          options={[
-            ['usual', 'Usual week'],
-            [1, 'Last 1h'],
-            [3, 'Last 3h'],
-            [6, 'Last 6h'],
-          ]}
-          onPick={(pace) => setPrefs({ pace })}
-        />
+        <div class="pool-pace">
+          <span class="u-label">Pace</span>
+          <Chips<Pace>
+            label="Pace"
+            value={prefs().pace}
+            options={[
+              ['usual', 'Usual week'],
+              [1, 'Last 1h'],
+              [3, 'Last 3h'],
+              [6, 'Last 6h'],
+            ]}
+            onPick={(pace) => setPrefs({ pace })}
+          />
+        </div>
         <label class="u-select">
           <span class="u-label">Future usage</span>
           <select value={prefs().future} onChange={(e) => setPrefs({ future: Number(e.currentTarget.value) })}>
             <For each={FUTURES}>{([v, text]) => <option value={v}>{text}</option>}</For>
           </select>
         </label>
-        <div class="pool-range">
-          <span>
-            {shortDay(from())} to {shortDay(dayFrom(from(), SPAN - 1))}
-          </span>
-          <button class="btn icon-btn" aria-label="Earlier" disabled={offset() <= -2} onClick={() => setOffset(offset() - 1)}>
-            ‹
-          </button>
-          <button class="btn" disabled={offset() === 0} onClick={() => setOffset(0)}>
-            Today
-          </button>
-          <button class="btn icon-btn" aria-label="Later" disabled={offset() >= 4} onClick={() => setOffset(offset() + 1)}>
-            ›
-          </button>
-        </div>
       </div>
+      <details class="pool-method">
+        <summary>How the forecast works</summary>
+        <p>Each CLI pools its logins. The forecast spends the login that resets soonest first, then refills it at its reset. Usual week follows your hourly pattern. Recent pace assumes the selected burn rate continues. Future usage scales the projection, leaving each login’s own pace unchanged.</p>
+      </details>
       <PlannedResets id={props.id} />
       <Show when={shown().length} fallback={<p class="note">TokenGauge has no usage figures for any CLI yet.</p>}>
         <For each={shown()}>{(p) => <Pool id={p.id} name={p.name} prefs={prefs()} offset={offset()} setPrefs={setPrefs} />}</For>
