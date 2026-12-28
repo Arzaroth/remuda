@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HOUR, MIN } from './format';
-import { burn, capacity, hourAfter, inspectionTimes, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point } from './quota';
+import { burn, capacity, hourAfter, inspectionRange, inspectionTimes, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point } from './quota';
 import type { Combined, Window } from './types';
 
 const NOW = Date.UTC(2026, 10, 4, 12);
@@ -48,6 +48,28 @@ it('steps through the visible hours, now and exact resets only once, in order', 
     start, now, start + HOUR, start + 2 * HOUR, reset, end,
   ]);
   expect(inspectionTimes(now, start + HOUR, end, [])).toEqual([now, start + HOUR]);
+});
+
+it('steps from a pointer reading to the nearest stop on either side, including refills', () => {
+  const ticks = [0, HOUR, HOUR + 5 * MIN, 2 * HOUR];
+  for (const [at, before, after] of [
+    [30 * MIN, 0, HOUR],
+    [HOUR + MIN, HOUR, HOUR + 5 * MIN],
+    [HOUR + 5 * MIN, HOUR, 2 * HOUR],
+  ]) {
+    const { times, index } = inspectionRange(ticks, 0, HOUR, at);
+    expect(times.slice(index - 1, index + 2)).toEqual([before, at, after]);
+  }
+});
+
+it('restores the focused time when the pointer leaves and clears it on dismissal', () => {
+  const ticks = [0, HOUR, 2 * HOUR, 3 * HOUR];
+  const preview = inspectionRange(ticks, 3 * HOUR, HOUR, 90 * MIN);
+  expect(preview.times[preview.index]).toBe(90 * MIN);
+  const restored = inspectionRange(ticks, 3 * HOUR, HOUR, null);
+  expect(restored).toEqual({ times: ticks, index: 1, active: true });
+  expect(restored.times[restored.index + 1]).toBe(2 * HOUR);
+  expect(inspectionRange(ticks, 4 * HOUR, null, null)).toEqual({ times: ticks, index: 3, active: false });
 });
 
 it('does not silently retarget an explicitly selected reset after the CLI disappears', () => {
