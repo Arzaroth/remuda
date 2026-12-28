@@ -422,9 +422,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
 - **Claude model value** appears under **All models**. It estimates, for each exact model name, the
   percentage points of the shared week one API dollar uses, and its
   inverse. Within one login and account, the baseline is the model with the
-  most matched spend among those rated above zero. Unlike the comparison
-  with the weeks before, the model table follows the filters: it fits the
-  weeks shown. It reads TokenGauge's existing readings and hourly export,
+  most matched spend among those rated above zero. The model table fits
+  the weeks shown after filtering, separately for each plan period.
+  It reads TokenGauge's existing readings and hourly export,
   so no request goes to Claude, and it reaches back about five weeks, since
   TokenGauge rolls hours into days after 35 days. The five-hour and
   model-specific windows stay out.
@@ -483,7 +483,8 @@ legend or labelled values.
 
 In Quota, Plan a reset schedules an announced refill in browser local time.
 The form lists CLIs in use and labels each field above its control.
-An explicit CLI choice that disappears blocks saving until another is selected.
+If a selected CLI disappears, the form requires a fresh choice before
+saving, even if the same CLI returns.
 The form rejects times skipped by a clock change. The Usual pace estimate
 looks at most fourteen days ahead. When several logins refill together,
 the Next reset label describes the login displayed.
