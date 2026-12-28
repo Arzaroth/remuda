@@ -40,7 +40,10 @@ const combined = (title: string, parts: [string, Window, number][]): Combined =>
 it('does not silently retarget an explicitly selected reset after the CLI disappears', () => {
   expect(resetProvider(['a', 'b'], '', 'b')).toBe('b');
   expect(resetProvider(['a', 'b'], 'a', 'b')).toBe('a');
-  expect(resetProvider(['b'], 'a', 'b')).toBeUndefined();
+  const lost = resetProvider(['b'], 'a', 'b');
+  expect(lost).toBeUndefined();
+  expect(resetProvider(['a', 'b'], lost, 'a')).toBeUndefined();
+  expect(resetProvider(['a', 'b'], 'a', 'a')).toBe('a');
 });
 
 describe('logins', () => {
