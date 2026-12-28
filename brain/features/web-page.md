@@ -432,6 +432,8 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   use the return link to compare again. The comparison with earlier weeks
   uses the visible weeks of its period. The measured weight still reads
   the whole period. Each eligible period reports missing model data separately.
+  On narrow screens each week groups usage, spend and the rate below its
+  dates, followed by any notes.
   A card says how many of its weeks are hidden, and a login left with none
   is named under the cards.
 - **Claude model value** appears under **All models**. It estimates, for each exact model name, the
