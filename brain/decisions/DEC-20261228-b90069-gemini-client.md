@@ -8,7 +8,7 @@
 
 **When** 2026-12-28
 
-**What** Use a private client format for Gemini v1beta. Authenticate before reading the body, use the path model and method for scope and streaming, then translate through the existing conversation and event types. Accept the Google header or query key only on Gemini model routes. Use the existing Messages counter where supported.
+**What** Use a private client format for Gemini v1 and v1beta. On the shared v1 list path a Google key or SDK header selects Gemini. Authenticate before reading the body, use the path model and method for scope and streaming, then translate through the existing conversation and event types. Accept the Google header or query key only on Gemini model routes. Use the existing Messages counter where supported.
 
 **Why** Gemini clients should reach existing aliases and logins. Adding a provider format would change the public Rust contract and imply an upstream or authentication flow that the host does not supply.
 
@@ -16,7 +16,7 @@
 
 **Tests** `crates/remuda-proxy/src/translate/tests.rs` `crates/remuda-proxy/tests/host.rs#gemini_routes_by_path_and_keeps_keys_local` `src/proxy/mod.rs#gemini_uses_the_upstream_token_counter_without_generating` `web/src/proxy.test.ts`
 
-**Evidence** Maintainer request on 2026-12-28. [GenerateContent](https://ai.google.dev/api/generate-content), [models](https://ai.google.dev/api/models), [Gemini CLI configuration](https://geminicli.com/docs/reference/configuration/). A separate agent reported observable compatibility with CLIProxyAPI. The implementation uses Remuda’s own translation code.
+**Evidence** Maintainer request on 2026-12-28. [GenerateContent](https://ai.google.dev/api/generate-content), [models](https://ai.google.dev/api/models), [Gemini CLI configuration](https://geminicli.com/docs/reference/configuration/). A separate agent reported observable compatibility with CLIProxyAPI. The implementation uses Remuda’s own translation code. An isolated smoke test using @google/genai 3.12.0 with a mock backend exercised both versions.
 
 **Revisit** When a native Gemini upstream or more than one candidate is required.
 

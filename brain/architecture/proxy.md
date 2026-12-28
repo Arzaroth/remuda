@@ -64,7 +64,7 @@ stops reading the answer is dropped after a minute of blocked writes.
 
 Errors are written in the client's shape: Anthropic's
 `{type: "error", error: {type, message}}` on `/v1/messages`, Gemini’s
-`{error: {message, status, code}}` on `/v1beta/models` routes, and OpenAI’s
+`{error: {message, status, code}}` on Gemini routes, and OpenAI’s
 `{error: {message, type, code}}` elsewhere.
 
 ## Self-signed proxy HTTPS
@@ -254,6 +254,9 @@ opencode Go.
 
 ## Translation (`translate/`)
 
+The Gemini v1 and v1beta paths share the same handlers. At `/v1/models`,
+a Google key or SDK header selects Gemini discovery. Other clients retain
+the existing OpenAI and Anthropic lists.
 Gemini uses the private `ClientFormat` so provider implementations retain
 their existing public `Format` choices. The model path and method override
 any body model or stream setting before scoped selection. Generation uses

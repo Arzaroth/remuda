@@ -28,6 +28,10 @@ Use HTTPS for a LAN address. Pick an existing model or alias. Selecting
 the Gemini protocol does not add a Google login. Prefer the key header
 because intermediaries can log query strings.
 
+Gemini accepts both `/v1` and `/v1beta` for the routes below.
+For the shared `GET /v1/models` path, use the Google API key header or
+the Google SDK client header to request the Gemini list format.
+
 Gemini requests support text, system instructions, inline images, function
 declarations, calls and results, sampling controls and optional thought
 summaries. Use one candidate. Streaming returns server-sent events.
