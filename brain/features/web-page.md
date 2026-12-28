@@ -541,7 +541,10 @@ it gives back and whose it is, and the burn. The dial shows the fraction
 of the full pool left, even when the pool has more than 100 points.
 Inspect the forecast with a pointer, touch or the keyboard. Arrow keys
 stop at the edges, local hours, the snapshot and exact refills
-(`quota.ts` `inspectionTimes`). The readout distinguishes recorded and
+(`quota.ts` `inspectionTimes`). Hovering temporarily adds the exact pointer
+time to those stops. An arrow key moves to the adjacent stop. Moving the
+mouse away restores the focused selection (`inspectionRange`, tested in
+`quota.test.ts`). The readout distinguishes recorded and
 projected values, includes the dotted pace when available and marks gaps
 as missing data. Escape dismisses it.
 
