@@ -1,4 +1,4 @@
-//! Between the three formats, through one conversation shape and one stream
+//! Between wire formats, through one conversation shape and one stream
 //! of events: a request is parsed into a [`Conversation`] and written out in
 //! the provider's format, and its answer is decoded into [`Event`]s and
 //! written back in the client's.
@@ -275,6 +275,7 @@ fn shown_id(to: ClientFormat, id: &str) -> String {
         ClientFormat::Messages => "msg_",
         ClientFormat::Chat => "chatcmpl-",
         ClientFormat::Responses => "resp_",
+        ClientFormat::Gemini => return id.to_owned(),
     };
     encode::id_or(id, prefix)
 }

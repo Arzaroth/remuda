@@ -14,6 +14,7 @@ pub enum Format {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClientFormat {
+    Gemini,
     Chat,
     Responses,
     Messages,

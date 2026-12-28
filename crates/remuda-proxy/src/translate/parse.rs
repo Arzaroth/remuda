@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
 use super::emit::{CLAUDE_SIGNATURE, SIGNATURE};
@@ -6,6 +6,7 @@ use super::{Conversation, Effort, Image, Part, Role, Tool, ToolChoice, Turn, tex
 use crate::provider::ClientFormat as Format;
 
 pub fn parse(format: Format, body: &Value) -> Result<Conversation> {
+    let request = body;
     let Some(body) = body.as_object() else {
         bail!("the request body is not an object");
     };
@@ -18,6 +19,7 @@ pub fn parse(format: Format, body: &Value) -> Result<Conversation> {
         ..Conversation::default()
     };
     match format {
+        Format::Gemini => gemini(request, &mut c)?,
         Format::Chat => chat(body, &mut c)?,
         Format::Responses => responses(body, &mut c)?,
         Format::Messages => messages(body, &mut c)?,
@@ -474,5 +476,198 @@ fn message_block(b: &Value) -> Option<Part> {
         }),
         "redacted_thinking" => None,
         _ => content_part(b),
+    }
+}
+
+fn field<'a>(v: &'a Value, camel: &str, snake: &str) -> &'a Value {
+    v.get(camel).unwrap_or(&v[snake])
+}
+
+fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
+    let config = field(body, "generationConfig", "generation_config");
+    if field(config, "candidateCount", "candidate_count")
+        .as_u64()
+        .unwrap_or(1)
+        != 1
+    {
+        bail!("only one candidate is supported");
+    }
+    c.temperature = config["temperature"].as_f64();
+    c.top_p = field(config, "topP", "top_p").as_f64();
+    c.parallel_tools = None;
+    c.max_tokens = field(config, "maxOutputTokens", "max_output_tokens").as_u64();
+    c.stop = stops(Some(field(config, "stopSequences", "stop_sequences")));
+    let thinking = field(config, "thinkingConfig", "thinking_config");
+    c.reasoning = field(thinking, "thinkingLevel", "thinking_level")
+        .as_str()
+        .and_then(|v| Effort::named(&v.to_ascii_lowercase()))
+        .or_else(|| {
+            field(thinking, "thinkingBudget", "thinking_budget")
+                .as_u64()
+                .filter(|&n| n > 0)
+                .map(Effort::from_budget)
+        });
+    let system = field(body, "systemInstruction", "system_instruction");
+    if !system.is_null() {
+        for p in system["parts"].as_array().context("missing system parts")? {
+            c.system.push(
+                p["text"]
+                    .as_str()
+                    .context("system instructions must be text")?
+                    .to_owned(),
+            );
+        }
+    }
+    let mut pending = Vec::<(String, String)>::new();
+    for (turn, content) in body["contents"]
+        .as_array()
+        .context("missing contents")?
+        .iter()
+        .enumerate()
+    {
+        let role = match content["role"].as_str().unwrap_or("user") {
+            "user" | "function" => Role::User,
+            "model" => Role::Assistant,
+            _ => bail!("invalid content role"),
+        };
+        let mut parts = Vec::new();
+        for (i, p) in content["parts"]
+            .as_array()
+            .context("missing content parts")?
+            .iter()
+            .enumerate()
+        {
+            let inline = field(p, "inlineData", "inline_data");
+            let call = field(p, "functionCall", "function_call");
+            let result = field(p, "functionResponse", "function_response");
+            if let Some(text) = p["text"].as_str() {
+                if p["thought"] != true {
+                    parts.push(Part::Text(text.to_owned()));
+                }
+            } else if !inline.is_null() {
+                let mime = field(inline, "mimeType", "mime_type")
+                    .as_str()
+                    .filter(|s| s.starts_with("image/"))
+                    .context("only inline images are supported")?;
+                parts.push(Part::Image(Image::Base64 {
+                    media_type: mime.to_owned(),
+                    data: inline["data"]
+                        .as_str()
+                        .context("missing image data")?
+                        .to_owned(),
+                }));
+            } else if role == Role::Assistant && !call.is_null() {
+                let name = call["name"]
+                    .as_str()
+                    .context("missing function name")?
+                    .to_owned();
+                let id = call["id"]
+                    .as_str()
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("call_{turn}_{i}"));
+                let args = call
+                    .get("args")
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!({}));
+                if !args.is_object() {
+                    bail!("function args must be an object");
+                }
+                pending.push((name.clone(), id.clone()));
+                parts.push(Part::ToolCall {
+                    id,
+                    name,
+                    arguments: args.to_string(),
+                });
+            } else if role == Role::User && !result.is_null() {
+                let name = result["name"].as_str().context("missing function name")?;
+                let id = result["id"].as_str().filter(|v| !v.is_empty());
+                let index = pending
+                    .iter()
+                    .position(|(n, k)| n == name && id.is_none_or(|v| v == k))
+                    .context("unmatched function response")?;
+                let (_, id) = pending.remove(index);
+                let value = result
+                    .get("response")
+                    .context("missing function response")?;
+                parts.push(Part::ToolResult {
+                    id,
+                    content: vec![Part::Text(value.to_string())],
+                    is_error: value.get("error").is_some(),
+                });
+            } else {
+                bail!("unsupported Gemini content part");
+            }
+        }
+        push(c, role, parts);
+    }
+    if c.turns.is_empty() {
+        bail!("empty contents");
+    }
+    for group in body["tools"].as_array().into_iter().flatten() {
+        for f in field(group, "functionDeclarations", "function_declarations")
+            .as_array()
+            .context("only function tools are supported")?
+        {
+            let mut schema = f
+                .get("parameters")
+                .or_else(|| f.get("parametersJsonSchema"))
+                .or_else(|| f.get("parameters_json_schema"))
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({"type":"object","properties":{}}));
+            schema_types(&mut schema);
+            c.tools.push(Tool {
+                name: f["name"]
+                    .as_str()
+                    .context("missing function name")?
+                    .to_owned(),
+                description: f["description"].as_str().map(str::to_owned),
+                schema,
+            });
+        }
+    }
+    let choice = field(
+        field(body, "toolConfig", "tool_config"),
+        "functionCallingConfig",
+        "function_calling_config",
+    );
+    c.tool_choice = match choice["mode"].as_str() {
+        Some("NONE") => Some(ToolChoice::None),
+        Some("ANY") => {
+            if let Some(names) = field(choice, "allowedFunctionNames", "allowed_function_names")
+                .as_array()
+                .filter(|a| !a.is_empty())
+            {
+                c.tools.retain(|t| names.iter().any(|name| name == &t.name));
+            }
+            match c.tools.as_slice() {
+                [] => bail!("no allowed functions"),
+                [tool] => Some(ToolChoice::Named(tool.name.clone())),
+                _ => Some(ToolChoice::Required),
+            }
+        }
+        Some("AUTO" | "VALIDATED") => Some(ToolChoice::Auto),
+        None => None,
+        _ => bail!("unsupported function calling mode"),
+    };
+    Ok(())
+}
+
+fn schema_types(value: &mut Value) {
+    if let Some(Value::String(kind)) = value.get_mut("type") {
+        kind.make_ascii_lowercase();
+    }
+    if let Some(props) = value.get_mut("properties").and_then(Value::as_object_mut) {
+        for schema in props.values_mut() {
+            schema_types(schema);
+        }
+    }
+    if let Some(items) = value.get_mut("items") {
+        schema_types(items);
+    }
+    if let Some(choices) = value.get_mut("anyOf").and_then(Value::as_array_mut) {
+        for schema in choices {
+            schema_types(schema);
+        }
     }
 }

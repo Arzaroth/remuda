@@ -172,6 +172,10 @@ pub fn error_event(to: Format, kind: &str, message: &str) -> (Option<&'static st
             Some("error"),
             json!({"type": "error", "code": kind, "message": message}),
         ),
+        Format::Gemini => (
+            None,
+            crate::listen::error_body(Some(to), super::status_of(kind), message),
+        ),
         Format::Chat => (None, json!({"error": {"message": message, "type": kind}})),
     }
 }
@@ -223,8 +227,61 @@ fn responses_item(b: &Block, index: usize, done: bool) -> Value {
     }
 }
 
+fn gemini_part(b: &Block) -> Option<Value> {
+    match b {
+        Block::Text(text) => Some(json!({"text": text})),
+        Block::Thinking { text, .. } if !text.is_empty() => {
+            Some(json!({"text": text, "thought": true}))
+        }
+        Block::Thinking { .. } => None,
+        Block::Tool {
+            id,
+            name,
+            arguments,
+        } => {
+            let mut call = json!({"name": name, "args": super::arguments(arguments)});
+            if !id.is_empty() {
+                call["id"] = json!(id);
+            }
+            Some(json!({"functionCall": call}))
+        }
+    }
+}
+
+fn gemini(c: &Conversation, a: &Answer, parts: Vec<Value>, done: bool) -> Value {
+    let mut body = json!({
+        "candidates": [{"index":0,"content":{"role":"model","parts":parts}}],
+        "modelVersion": c.model,
+    });
+    if !a.id.is_empty() {
+        body["responseId"] = json!(a.id);
+    }
+    if done {
+        body["candidates"][0]["finishReason"] = json!(match a.stop() {
+            Stop::MaxTokens => "MAX_TOKENS",
+            Stop::Refusal => "SAFETY",
+            _ => "STOP",
+        });
+        let u = &a.usage;
+        body["usageMetadata"] = json!({
+            "promptTokenCount":u.input,
+            "candidatesTokenCount":u.output.saturating_sub(u.reasoning),
+            "totalTokenCount":u.input.saturating_add(u.output),
+            "cachedContentTokenCount":u.cache_read,
+            "thoughtsTokenCount":u.reasoning,
+        });
+    }
+    body
+}
+
 fn whole_value(to: Format, c: &Conversation, a: &Answer) -> Value {
     match to {
+        Format::Gemini => gemini(
+            c,
+            a,
+            a.blocks.iter().filter_map(gemini_part).collect(),
+            true,
+        ),
         Format::Messages => {
             let content: Vec<Value> = a
                 .blocks
@@ -450,6 +507,7 @@ impl<W: Write> Writer<'_, W> {
     fn start(&mut self, a: &Answer) -> std::io::Result<()> {
         self.started = true;
         match self.to {
+            Format::Gemini => Ok(()),
             Format::Messages => self.send(
                 Some("message_start"),
                 json!({"type": "message_start", "message": {
@@ -481,6 +539,7 @@ impl<W: Write> Writer<'_, W> {
     fn open(&mut self, a: &Answer, i: usize) -> std::io::Result<()> {
         let b = &a.blocks[i];
         match self.to {
+            Format::Gemini => Ok(()),
             Format::Messages => {
                 let block = match b {
                     Block::Text(_) => json!({"type": "text", "text": ""}),
@@ -534,6 +593,11 @@ impl<W: Write> Writer<'_, W> {
 
     fn delta(&mut self, a: &Answer, i: usize, d: Delta) -> std::io::Result<()> {
         match self.to {
+            Format::Gemini => match d {
+                Delta::Text(t) => self.send(None, gemini(self.c, a, vec![json!({"text": t})], false)),
+                Delta::Thinking(t) => self.send(None, gemini(self.c, a, vec![json!({"text": t,"thought":true})], false)),
+                Delta::Arguments(_) | Delta::Signature(_) => Ok(()),
+            },
             Format::Messages => {
                 let delta = match d {
                     Delta::Text(t) => json!({"type": "text_delta", "text": t}),
@@ -580,6 +644,16 @@ impl<W: Write> Writer<'_, W> {
     fn close(&mut self, a: &Answer, i: usize) -> std::io::Result<()> {
         let b = &a.blocks[i];
         match self.to {
+            Format::Gemini => {
+                if matches!(b, Block::Tool { .. }) {
+                    self.send(
+                        None,
+                        gemini(self.c, a, gemini_part(b).into_iter().collect(), false),
+                    )
+                } else {
+                    Ok(())
+                }
+            }
             Format::Messages => self.send(
                 Some("content_block_stop"),
                 json!({"type": "content_block_stop", "index": i}),
@@ -626,6 +700,7 @@ impl<W: Write> Writer<'_, W> {
 
     fn finish(&mut self, a: &Answer) -> std::io::Result<()> {
         match self.to {
+            Format::Gemini => self.send(None, gemini(self.c, a, Vec::new(), true)),
             Format::Messages => {
                 self.send(
                     Some("message_delta"),

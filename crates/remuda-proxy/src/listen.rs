@@ -104,8 +104,33 @@ fn format_of(path: &str) -> Option<Format> {
         "/v1/chat/completions" | "/chat/completions" => Some(Format::Chat),
         "/v1/responses" | "/responses" => Some(Format::Responses),
         "/v1/messages" | "/v1/messages/count_tokens" => Some(Format::Messages),
+        "/v1beta/models" => Some(Format::Gemini),
+        _ if path.starts_with("/v1beta/models/") => Some(Format::Gemini),
         _ => None,
     }
+}
+
+fn gemini_method(path: &str, body: &mut Value) -> Option<bool> {
+    let (model, method) = path.strip_prefix("/v1beta/models/")?.rsplit_once(':')?;
+    let model = urlencoding::decode(model).ok()?;
+    if model.trim().is_empty() || model.contains(char::is_control) {
+        return None;
+    }
+    match method {
+        "generateContent" | "streamGenerateContent" => {}
+        "countTokens" => {
+            if let Some(request) = body.get_mut("generateContentRequest") {
+                if !request.is_object() {
+                    return None;
+                }
+                *body = request.take();
+            }
+        }
+        _ => return None,
+    }
+    body["model"] = json!(model);
+    body["stream"] = json!(method == "streamGenerateContent");
+    Some(method == "countTokens")
 }
 
 /// An error in the shape the client's SDK reads.
@@ -119,6 +144,19 @@ pub fn error_body(format: Option<Format>, status: u16, message: &str) -> Value {
         _ => "api_error",
     };
     match format {
+        Some(Format::Gemini) => {
+            let kind = match status {
+                400 | 413 => "INVALID_ARGUMENT",
+                401 => "UNAUTHENTICATED",
+                403 => "PERMISSION_DENIED",
+                404 => "NOT_FOUND",
+                429 => "RESOURCE_EXHAUSTED",
+                501 => "UNIMPLEMENTED",
+                502 | 503 | 529 => "UNAVAILABLE",
+                _ => "INTERNAL",
+            };
+            json!({"error":{"code":status,"message":message,"status":kind}})
+        }
         Some(Format::Messages) => {
             json!({"type": "error", "error": {"type": kind, "message": message}})
         }
@@ -145,7 +183,7 @@ fn linger_refuse(
     );
 }
 
-/// The key, as OpenAI's SDKs and Anthropic's each send it.
+/// The proxy key supplied by the client.
 pub(super) fn presented(head: &Head) -> Option<&str> {
     head.header("Authorization")
         .and_then(|v| {
@@ -153,6 +191,11 @@ pub(super) fn presented(head: &Head) -> Option<&str> {
                 .or_else(|| v.strip_prefix("bearer "))
         })
         .or_else(|| head.header("x-api-key"))
+        .or_else(|| {
+            (format_of(&head.path) == Some(Format::Gemini))
+                .then(|| head.header("x-goog-api-key"))
+                .flatten()
+        })
         .map(str::trim)
 }
 
@@ -233,6 +276,22 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
             };
             return close_with(stream, &response, LINGER);
         }
+        ("GET", path, Some(Format::Gemini)) => {
+            let list = forward::gemini_models(backend, key.scope.as_ref());
+            let body = if path == "/v1beta/models" || path == "/v1beta/models/" {
+                json!({"models":list})
+            } else {
+                let name = urlencoding::decode(&path["/v1beta/".len()..]).ok();
+                let Some(model) = list
+                    .into_iter()
+                    .find(|m| m["name"].as_str() == name.as_deref())
+                else {
+                    return refuse(stream, 404, format, "model not found");
+                };
+                model
+            };
+            return close_with(stream, &Response::json(200, body), LINGER);
+        }
         ("GET", "/v1/models" | "/models", _) => {
             let anthropic = head.header("anthropic-version").is_some();
             let body = forward::models(backend, anthropic, key.scope.as_ref()).to_string();
@@ -251,7 +310,7 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
                 Ok(body) => body,
                 Err((status, message)) => return refuse(stream, status, Some(format), message),
             };
-            let body: Value = match serde_json::from_slice(&body) {
+            let mut body: Value = match serde_json::from_slice(&body) {
                 Ok(v @ Value::Object(_)) => v,
                 _ => {
                     return refuse(
@@ -262,9 +321,17 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
                     );
                 }
             };
+            let count_tokens = if format == Format::Gemini {
+                let Some(count) = gemini_method(path, &mut body) else {
+                    return refuse(stream, 404, Some(format), "unknown Gemini method or model");
+                };
+                count
+            } else {
+                path.ends_with("/count_tokens")
+            };
             let call = forward::Call {
                 format,
-                count_tokens: path.ends_with("/count_tokens"),
+                count_tokens,
                 head: &head,
                 body,
                 at,

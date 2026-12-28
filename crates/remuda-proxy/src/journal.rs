@@ -91,6 +91,7 @@ fn format_name(format: Format) -> &'static str {
     match format {
         Format::Messages => "messages",
         Format::Chat => "chat",
+        Format::Gemini => "gemini",
         Format::Responses => "responses",
     }
 }

@@ -345,7 +345,7 @@ fn exchange<P: Provider + ?Sized>(
     let translation = if !translated {
         None
     } else {
-        if call.count_tokens {
+        if call.count_tokens && target != Format::Messages {
             return Err(refuse(501, format!("{} cannot count tokens", p.name())));
         }
         let (body, names, conversation) = translate::request(call.format, target, &call.body)
@@ -357,6 +357,17 @@ fn exchange<P: Provider + ?Sized>(
     let user_agent = call.head.header("User-Agent");
     p.shape(target, &mut call.body, user_agent)
         .map_err(|e| refuse(400, format!("{e:#}")))?;
+    if call.count_tokens
+        && translated
+        && let Some(body) = call.body.as_object_mut()
+    {
+        body.retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "model" | "messages" | "system" | "tools" | "tool_choice" | "thinking"
+            )
+        });
+    }
     let streamed = call.body.get("stream").and_then(Value::as_bool) == Some(true);
     let collect = !translated && streamed && !asked_stream && target == Format::Responses;
     let upstream = p
@@ -487,6 +498,17 @@ fn exchange<P: Provider + ?Sized>(
                 .is_err();
             return Ok(());
         }
+        if call.count_tokens {
+            let count = serde_json::from_reader::<_, Value>((&mut resp).take(1 << 20))
+                .ok()
+                .and_then(|v| v["input_tokens"].as_u64())
+                .ok_or_else(|| refuse(502, "missing upstream token count"))?;
+            let body = json!({"totalTokens":count}).to_string();
+            trace.canceled = write_head(out, 200, "application/json", Some(body.len()), &extra)
+                .and_then(|()| out.write_all(body.as_bytes()))
+                .is_err();
+            return Ok(());
+        }
         let told = std::cell::Cell::new(status);
         trace.canceled = translate::respond(
             target,
@@ -549,7 +571,10 @@ const KEPT_BODY: usize = 8 << 20;
 
 /// The models of every provider with an active login, in the shape the
 /// client asked for.
-pub fn models(backend: &impl Backend, anthropic: bool, scope: Option<&Scope>) -> Value {
+fn model_ids<'a>(
+    backend: &'a impl Backend,
+    scope: Option<&'a Scope>,
+) -> Vec<(&'static str, &'a str)> {
     let mut ids = Vec::new();
     if let Some(scope) = scope {
         ids.extend(scope.aliases.iter().map(|a| ("remuda", a.as_str())));
@@ -566,6 +591,23 @@ pub fn models(backend: &impl Backend, anthropic: bool, scope: Option<&Scope>) ->
             }
         }
     }
+    ids
+}
+
+pub fn gemini_models(backend: &impl Backend, scope: Option<&Scope>) -> Vec<Value> {
+    model_ids(backend, scope)
+        .into_iter()
+        .map(|(_, id)| {
+            json!({
+                "name":format!("models/{id}"),"displayName":id,
+                "supportedGenerationMethods":["generateContent","streamGenerateContent"]
+            })
+        })
+        .collect()
+}
+
+pub fn models(backend: &impl Backend, anthropic: bool, scope: Option<&Scope>) -> Value {
+    let ids = model_ids(backend, scope);
     if anthropic {
         let data: Vec<Value> = ids
             .iter()

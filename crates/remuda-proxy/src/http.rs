@@ -151,14 +151,21 @@ pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head
     let mut request = lines.next()?.split(' ');
     let method = request.next()?.to_owned();
     let target = request.next()?;
-    let path = target.split('?').next()?.to_owned();
-    let headers = lines
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let mut headers: Vec<_> = lines
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
         .collect();
+    if (path == "/v1beta/models" || path.starts_with("/v1beta/models/"))
+        && let Some(key) = query.split('&').find_map(|s| s.strip_prefix("key="))
+        && let Ok(key) = urlencoding::decode(key)
+        && !key.contains(char::is_control)
+    {
+        headers.push(("x-goog-api-key".to_owned(), key.into_owned()));
+    }
     Some(Head {
         method,
-        path,
+        path: path.to_owned(),
         headers,
         rest: buf[end + 4..].to_vec(),
     })
