@@ -9,18 +9,25 @@ export const scopeLabel = (s: NonNullable<ProxyKey['scope']>) =>
   scopeAliases(s).join(', ') + (s.fallback ? ', others to ' + s.fallback : '') + ' / ' + s.policy;
 export const keyLabel = (k: ProxyKey) => k.name + ' · ' + (k.scope ? scopeLabel(k.scope) : 'unrestricted');
 
-export type Protocol = 'openai' | 'claude';
+export type Protocol = 'openai' | 'claude' | 'gemini';
 
 export const PROTOCOLS: { id: Protocol; name: string; format: string }[] = [
   { id: 'openai', name: 'OpenAI', format: 'OpenAI-compatible format' },
   { id: 'claude', name: 'Claude', format: 'Anthropic-compatible format' },
+  { id: 'gemini', name: 'Gemini', format: 'Gemini GenerateContent API' },
 ];
 
-export const baseUrl = (p: Proxy, protocol: Protocol) => p.baseUrls[protocol];
+export const baseUrl = (p: Proxy, protocol: Protocol) => protocol === 'openai' ? p.baseUrls.openai : p.baseUrls.claude;
+
+export function geminiNeedsHttps(p: Proxy): boolean {
+  const url = new URL(baseUrl(p, 'gemini'));
+  return url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+}
 
 const ENV: Record<Protocol, [string, string]> = {
   openai: ['OPENAI_BASE_URL', 'OPENAI_API_KEY'],
   claude: ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY'],
+  gemini: ['GOOGLE_GEMINI_BASE_URL', 'GEMINI_API_KEY'],
 };
 
 export const exports = (p: Proxy, protocol: Protocol, key: string) => {
