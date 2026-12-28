@@ -823,7 +823,10 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .u-figure { position: relative; display: grid; gap: 2px; align-content: start; padding: 14px 16px; border-radius: var(--r-l); background: var(--panel);
   box-shadow: var(--lift), inset 0 0 0 1px var(--rule); cursor: pointer; }
 .u-figure:hover { box-shadow: var(--lift), inset 0 0 0 1px var(--rule-strong); }
-.u-figure:has(:checked) { box-shadow: inset 0 0 0 2px var(--ink); }
+.u-figure:has(:checked) { box-shadow: inset 0 0 0 1.5px var(--focus); background: color-mix(in srgb, var(--focus) 6%, var(--panel)); }
+.u-figure > span { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.u-figure > span::after { content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--rule-strong); }
+.u-figure:has(:checked) > span::after { background: var(--focus); border-color: var(--focus); box-shadow: inset 0 0 0 3px var(--panel); }
 .u-figure:has(:disabled) { cursor: default; }
 .u-figure:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .u-figure span, .u-figure small { color: var(--muted); font-size: 13px; }
@@ -854,7 +857,29 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .chart .axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .area { opacity: 0.1; }
-.chart .bar { stroke: var(--panel); stroke-width: 0; }
+.inspectable { container-type: inline-size; }
+.inspectable svg { cursor: crosshair; }
+.inspectable:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-s); }
+.inspectable .grid { stroke-dasharray: 3 4; stroke: var(--rule-strong); opacity: .7; }
+.chart-band { fill: var(--ink); opacity: .06; }
+.inspectable .chart-tip {
+  --tip: min(224px, 100%);
+  width: var(--tip); min-width: 0; transform: none; gap: 6px; padding: 12px; border-radius: var(--r-s);
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+@container (max-width: 460px) {
+  .inspectable .chart-tip { top: auto; bottom: calc(100% + 6px); }
+}
+.inspectable .chart-tip b { display: flex; justify-content: space-between; font-size: 13px; }
+.inspectable .chart-tip b:not(:last-child) { border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .day-stack { animation: grow-bars .38s cubic-bezier(.2,.8,.25,1) backwards; }
+  @keyframes grow-bars { from { transform: scaleY(0); } }
+  .day-stack .bar { transition: y .28s, height .28s; }
+  .inspectable .chart-tip { animation: reveal-tip .14s ease-out; }
+  @keyframes reveal-tip { from { opacity: 0; transform: translateY(3px); } }
+  .inspectable .line, .inspectable .area { animation: trace-in .48s cubic-bezier(.22,.7,.25,1); }
+}
 .chart .grid.faint { opacity: 0.45; }
 .chart .line.ahead { stroke-dasharray: 6 5; }
 .chart .line.alt { stroke-dasharray: 2 4; opacity: 0.45; }
