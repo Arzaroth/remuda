@@ -8,9 +8,9 @@
 
 **When** 2026-12-28
 
-**What** Overview trends shade contiguous values only. A light leaves a short trail while a new attempt crosses the proxy map. Either recent request can highlight its own connections, including fallbacks and grouped stops, for as long as it stays listed on the open map. Selecting a request never replays it. The Usage chart readout works by pointer, touch or a keyboard range control. Its daily total counts the visible stack. Chart reveals, trails and control transitions respect reduced motion across all three looks.
+**What** Overview trends shade contiguous values only. A light leaves a short trail while a new attempt crosses the proxy map. Either recent request can highlight its own connections, including fallbacks and grouped stops, for as long as it stays listed on the open map. Selecting a request never replays it. The Usage chart readout works by pointer, touch or a keyboard range control. Pinned dates follow the calendar across refreshes and range changes until they leave the chart. A mouse preview temporarily replaces the keyboard selection in the chart or legend. The daily total counts the visible stack. Chart reveals, trails and control transitions respect reduced motion across all three looks.
 
-**Why** A short animation can be missed. Keeping an attempt available to inspect lets people follow a fallback at their own pace. A chart total that follows the visible series explains what the bar measures after filtering. Shading across a missing day would imply a value the page never saw.
+**Why** A short animation can be missed. Keeping an attempt available to inspect lets people follow a fallback at their own pace. A date can change position at midnight. Keeping the date avoids silently showing a different day. A chart total that follows the visible series explains what the bar measures after filtering. Shading across a missing day would imply a value the page never saw.
 
 **Where** `web/src/App.tsx#App` `web/src/components/Glance.tsx#Tell` `web/src/components/Live.tsx#Live` `web/src/traffic.ts#trace` `web/src/components/Charts.tsx#Frame` `web/src/inspection.ts#createInspection` `web/src/components/Charts.tsx#Spark` `web/src/scale.ts#sparkline` `web/src/styles.css`
 

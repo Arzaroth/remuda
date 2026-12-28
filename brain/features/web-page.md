@@ -275,10 +275,10 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   that used two models or logins. The first six entries by spend have a colour
   each, kept whatever is picked, and the rest are one series (`insight.ts`).
   Hover or focus a legend entry to follow its colour through the bars and
-  the corresponding rows in the ranking. Selecting a
-  legend entry switches its series off: it leaves the bars and the scale, still
-  counts in the figures and the list, and the page says how much is hidden
-  beside Show all. Tokens and cost by kind (new input, cache write, cache read,
+  the corresponding rows in the ranking. Moving the pointer away restores
+  the highlight on the entry with keyboard focus. Switching a series off
+  removes it from the bars and the scale. The figures and the list still
+  count it. The hidden amount appears beside Show all. Tokens and cost by kind (new input, cache write, cache read,
   output) have their own card, and a model its own view. The figure and the
   split are kept in `localStorage` (`usageView.ts`). remuda prices nothing: every dollar is TokenGauge's, at
   each month's prices, so the page and the panel agree. A row TokenGauge has
@@ -492,8 +492,11 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
     reporting is trusted to be off.
 
 Usage charts are inline SVG (`Charts.tsx`). Hover or tap to inspect a date,
-or Tab to the chart and use the arrow keys, Home and End. Escape dismisses
-Usage and Quota readouts even when focus is elsewhere
+or Tab to the chart and use the arrow keys, Home and End. Moving the mouse
+away restores the keyboard selection. A pinned date stays selected across
+midnight and range changes until it leaves the visible range
+(`inspection.ts` `createInspection`, tested in `inspection.test.ts`).
+Escape dismisses Usage and Quota readouts even when focus is elsewhere
 (`Charts.tsx` `onChartDismiss`). A stack shows the sum of the visible
 series for that day.
 Hiding a series changes that sum while the figures above still include it.
