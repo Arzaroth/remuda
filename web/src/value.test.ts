@@ -414,6 +414,19 @@ describe('value', () => {
     expect(planLabel(closed.shown[1].plan)).toBe('Plan unrecorded');
   });
 
+  it('sorts by all eligible shown weeks and preserves the filtered weeks for each summary', () => {
+    const ps = plans([
+      week(0, { usd: 1000, usdPerPercent: 20 }),
+      ...[1, 2, 3, 4, 5].map((n) => week(n, { plans: [{ name: 'Team', at: 1 }], used: n === 5 ? 5 : 50, usd: n === 5 ? 50 : 250, usdPerPercent: n === 5 ? 10 : 5 })),
+      week(1, { login: 'other', account: 'different', usd: 500, usdPerPercent: 10 }),
+    ]);
+    const result = arrange(ps, { ...FILTERS, order: 'value', minUsed: 10 }, undefined, 60 * DAY);
+    expect(result.shown.map((s) => s.plan.login)).toEqual(['other', 'work']);
+    const latest = result.shown[1].periods[0];
+    expect(change(latest.weeks)).toBe(1);
+    expect(change(latest.plan.weeks)).toBe(2);
+  });
+
   it('arranges the logins left after the filters and names those it left out', () => {
     const logins: Record<string, Login> = {
       'd-work': { provider: 'codex', name: 'work' },

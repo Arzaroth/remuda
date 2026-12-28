@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HOUR, MIN } from './format';
-import { burn, capacity, hourAfter, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, shares, steady, usual, weekly, withHistory, type Login, type Point } from './quota';
+import { burn, capacity, hourAfter, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point } from './quota';
 import type { Combined, Window } from './types';
 
 const NOW = Date.UTC(2026, 10, 4, 12);
@@ -35,6 +35,12 @@ const combined = (title: string, parts: [string, Window, number][]): Combined =>
   parts: parts.map(([name, window, weight]) => ({ name, active: false, window, weight })),
   widths: [],
   leftOut: [],
+});
+
+it('does not silently retarget an explicitly selected reset after the CLI disappears', () => {
+  expect(resetProvider(['a', 'b'], '', 'b')).toBe('b');
+  expect(resetProvider(['a', 'b'], 'a', 'b')).toBe('a');
+  expect(resetProvider(['b'], 'a', 'b')).toBeUndefined();
 });
 
 describe('logins', () => {
