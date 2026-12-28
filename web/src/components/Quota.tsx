@@ -165,7 +165,6 @@ function PoolChart(props: {
         onFocus={() => select(reading().at)}
         onBlur={() => setSelected(null)}
         onInput={(e) => select(range().times[e.currentTarget.valueAsNumber])}
-        onKeyDown={(e) => e.key === 'Escape' && select(null)}
       />
       <svg
         ref={svg}

@@ -13,8 +13,15 @@ export function onChartDismiss(figure: HTMLElement, dismiss: () => void) {
   const outside = (e: PointerEvent) => {
     if (!figure.contains(e.target as Node)) dismiss();
   };
+  const escape = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') dismiss();
+  };
   document.addEventListener('pointerdown', outside);
-  onCleanup(() => document.removeEventListener('pointerdown', outside));
+  document.addEventListener('keydown', escape);
+  onCleanup(() => {
+    document.removeEventListener('pointerdown', outside);
+    document.removeEventListener('keydown', escape);
+  });
 }
 
 function Frame(props: {
@@ -91,7 +98,6 @@ function Frame(props: {
           onFocus={() => setPicked(day())}
           onBlur={() => setPicked(null)}
           onInput={(e) => setPicked(e.currentTarget.valueAsNumber)}
-          onKeyDown={(e) => e.key === 'Escape' && setPicked(null)}
         />
       </Show>
       <svg
