@@ -41,7 +41,10 @@ export function mixed(w: Week): boolean {
 }
 
 export function planLabel(p: Plan): string {
-  const w = p.weeks[0];
+  return weekPlan(p.weeks[0]);
+}
+
+export function weekPlan(w: Week): string {
   return w.plans?.map((t) => t.name).join(' → ') || 'Plan unrecorded';
 }
 
@@ -51,12 +54,14 @@ function samePlan(a: Week, b: Week): boolean {
   return !mixed(a) && !mixed(b) && x?.name === y?.name && x?.weight === y?.weight;
 }
 
+const accountKey = (p: Plan | Week) => JSON.stringify([p.provider, p.login, p.account]);
+
 export function plans(weeks: Week[], fable = false): Plan[] {
   const latest = new Map<string, Plan>();
   const out: Plan[] = [];
   for (const w of [...weeks].sort((a, b) => b.openedAt - a.openedAt)) {
     if (!w.login || !!w.fable !== fable) continue;
-    const key = JSON.stringify([w.provider, w.login, w.account]);
+    const key = accountKey(w);
     const current = latest.get(key);
     if (current && samePlan(current.weeks[0], w)) {
       current.weeks.unshift(w);
@@ -322,7 +327,8 @@ export function kept(w: Week, f: Filters, now: number): boolean {
   return true;
 }
 
-export type Shown = { plan: Plan; weeks: Week[]; hidden: number };
+type Period = { plan: Plan; weeks: Week[] };
+export type Shown = Period & { periods: Period[]; hidden: number };
 
 // The logins with a week left after the filters, in the order asked, and
 // those left with none or hidden as removed, so the page can name them.
@@ -332,19 +338,37 @@ export function arrange(
   logins: Record<string, Login> | undefined,
   now: number,
 ): { shown: Shown[]; empty: Plan[]; gone: Plan[] } {
-  const gone = f.removed ? ps.filter((p) => removed(p, logins)) : [];
-  const all = ps
-    .filter((p) => !gone.includes(p))
-    .map((plan) => {
-      const weeks = plan.weeks.filter((w) => kept(w, f, now));
-      return { plan, weeks, hidden: plan.weeks.length - weeks.length };
-    });
-  const shown = all.filter((s) => s.weeks.length);
+  const accounts = new Map<string, Plan[]>();
+  for (const p of ps) {
+    const key = accountKey(p);
+    const runs = accounts.get(key) ?? [];
+    runs.push(p);
+    accounts.set(key, runs);
+  }
+  const gone: Plan[] = [];
+  const empty: Plan[] = [];
+  const shown: Shown[] = [];
+  for (const runs of accounts.values()) {
+    const latest = runs[0];
+    if (f.removed && removed(latest, logins)) {
+      gone.push(latest);
+      continue;
+    }
+    const periods = runs.map((plan) => ({ plan, weeks: plan.weeks.filter((w) => kept(w, f, now)) }))
+      .filter((period) => period.weeks.length);
+    if (!periods.length) {
+      empty.push(latest);
+      continue;
+    }
+    const weeks = [...periods].reverse().flatMap((period) => period.weeks);
+    const hidden = runs.reduce((n, p) => n + p.weeks.length, 0) - weeks.length;
+    shown.push({ plan: periods[0].plan, periods, weeks, hidden });
+  }
   if (f.order === 'recent') shown.sort((a, b) => b.weeks[b.weeks.length - 1].openedAt - a.weeks[a.weeks.length - 1].openedAt);
   if (f.order === 'name') shown.sort((a, b) => a.plan.login.localeCompare(b.plan.login) || a.plan.provider.localeCompare(b.plan.provider));
   if (f.order === 'value') {
-    const per = new Map(shown.map((s) => [s, rate(s.weeks, s.weeks.length)]));
+    const per = new Map(shown.map((s) => [s, Math.max(...s.periods.map(({ weeks }) => rate(weeks, weeks.length) ?? -1))]));
     shown.sort((a, b) => (per.get(b) ?? -1) - (per.get(a) ?? -1));
   }
-  return { shown, empty: all.filter((s) => !s.weeks.length).map((s) => s.plan), gone };
+  return { shown, empty, gone };
 }
