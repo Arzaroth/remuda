@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Index, onMount, Show } from 'solid-js';
+import { batch, createEffect, createSignal, For, Index, onMount, Show } from 'solid-js';
 import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
 import { rename, type Rules, type Group } from '../routing';
 import { scopeLabel, setPicked } from '../proxy';
@@ -266,8 +266,10 @@ export function Routing() {
         '/api/routing',
         save ? { version: saved()!.version, routing: unwrap(rules()) } : undefined,
       );
-      setSaved(current);
-      setDraft('rules', reconcile(structuredClone(current.routing)));
+      batch(() => {
+        setDraft('rules', reconcile(structuredClone(current.routing)));
+        setSaved(current);
+      });
       setError('');
       if (save) toast('Routing saved');
     } catch (e) {
