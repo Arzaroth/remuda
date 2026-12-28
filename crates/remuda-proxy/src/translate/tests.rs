@@ -787,3 +787,26 @@ fn gemini_answers_keep_complete_calls_and_terminal_usage_without_foreign_signatu
     let (_, stream) = run(Format::Messages, ClientFormat::Gemini, true, "");
     assert_eq!(events(&stream)[0]["error"]["status"], "UNAVAILABLE");
 }
+
+#[test]
+fn gemini_only_includes_thoughts_when_requested() {
+    for include in [false, true] {
+        let v = json!({"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"includeThoughts":include}}});
+        let (_, names, c) = request(ClientFormat::Gemini, Format::Responses, &v).unwrap();
+        let mut out = Vec::new();
+        respond(
+            Format::Responses,
+            ClientFormat::Gemini,
+            &c,
+            &names,
+            CODEX_STREAM.as_bytes(),
+            &mut out,
+            |_, _, _, _| Ok(()),
+            &mut Seen::default(),
+        )
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text.contains("plan"), include);
+        assert!(text.contains("Hi"));
+    }
+}
