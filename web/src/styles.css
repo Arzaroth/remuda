@@ -1220,3 +1220,62 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   .u-rank li { transition: background-color .18s, box-shadow .18s; }
   .split-bar { transform-origin: left center; animation: extend .4s cubic-bezier(.22,.7,.25,1); }
 }
+
+.find { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 36px; border-radius: var(--r-s); background: var(--panel); box-shadow: inset 0 0 0 1px var(--rule-strong); min-width: 0; }
+.find:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.find svg { width: 17px; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; }
+.find input[type="search"] { flex: 1; min-width: 0; width: 148px; padding: 0; height: 100%; background: none; box-shadow: none; border: 0; outline: 0; font-size: 14px; }
+.find input::-webkit-search-cancel-button { display: none; }
+.find > span { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.find button { cursor: pointer; border: none; background: none; padding: 0 2px; font-size: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes reveal-section { from { opacity: 0; transform: translateY(5px); } }
+  .savebar, .login-detail, .auto-now, .pairing[open] > :not(summary), .signin, .proxy .keys, .vital ul:not([hidden]) { animation: reveal-section .22s ease-out; }
+  .switch i::after { transition: transform .24s cubic-bezier(.2,.8,.2,1.25); }
+}
+
+.list-tools { flex-wrap: wrap; justify-content: space-between; margin-block: 20px 12px; }
+.list-tools .find { flex: 1 1 200px; max-width: 320px; }
+.login .compact { grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr)); gap: 10px 16px; }
+.login.open .more { background: var(--sunk); color: var(--ink); }
+.login.active { box-shadow: inset 3px 0 var(--good); }
+.login.open .login-main { background: color-mix(in srgb, var(--focus) 5%, transparent); }
+.login .login-detail { padding-top: 16px; }
+.login .name-line, .login .pills, .login-detail, .order .spec, .config-path { overflow-wrap: anywhere; min-width: 0; }
+.priority-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.priority-title h3 { font-size: 15px; margin: 0; }
+.priority-title span { font-size: 13px; color: var(--muted); }
+.order .place { width: 24px; line-height: 24px; font-weight: 650; text-align: center; border-radius: 50%; }
+.order li:not(.off) .place { background: color-mix(in srgb, var(--brand) 13%, var(--panel)); }
+.order li { padding: 10px; }
+.order .order-tools { margin-left: auto; }
+.order .order-ceilings { flex-wrap: wrap; }
+.config-path { margin-top: 18px; }
+.auto-card, .auto-side, .auto-card > *, .auto-side > *, .order, .check, .pickable { min-width: 0; }
+.auto-card h2, .auto-card .aside { overflow-wrap: anywhere; }
+.auto-card .switch { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .list-tools .find { max-width: none; }
+  .list-tools .seg { width: 100%; }
+  .list-tools .seg button { padding: 0 5px; flex: auto; font-size: 12px; min-height: 32px; }
+  .login-main { padding: 14px 12px; column-gap: 8px; }
+  .login-main .use .btn { min-width: 54px; }
+  .login-detail { grid-template-columns: minmax(0, 1fr); padding: 14px; }
+  .auto-card { padding: 16px 14px; }
+  .auto-card .auto-card-head h2 { font-size: 16px; }
+  .order li { gap: 6px; }
+  .order .pick { min-width: 0; flex: 1; }
+  .order .order-ceilings { width: 100%; justify-content: flex-end; }
+  .savebar { flex-wrap: wrap; border-radius: var(--r-l); }
+}
+
+.time-band { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.time-band > div { width: 100%; background: var(--track); height: 7px; position: relative; border-radius: 4px; overflow: hidden; }
+.time-band i { position: absolute; inset-block: 0; background: var(--focus); }
+.schedule .days { display: grid; width: 100%; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.schedule .days button { padding: 0; font-size: 12px; }
+.schedule-head .name { max-width: calc(100% - 40px); }
+@media (prefers-reduced-motion: no-preference) {
+  .time-band i { transition: left .25s, right .25s, width .25s; }
+  .order li, .days button, .segmented button { transition: background-color .18s, color .18s, opacity .18s, box-shadow .18s; }
+}

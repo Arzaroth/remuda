@@ -9,6 +9,8 @@ import { carriedSince, dropping, dropsLive, liveOf, loginsOf, overwrite, planFor
 import { warmLine } from '../warm';
 import { remember, remembered } from '../storage';
 import { Icon } from './Icon';
+import { Find } from './Find';
+import { reorder } from '../motion';
 import { Meter } from './Meter';
 
 type Order = 'store' | 'headroom' | 'name';
@@ -28,23 +30,29 @@ const headroom = (c: Credential) => {
 
 export function Logins(props: { p: Provider }) {
   const s = () => store.s!;
+  const [query, setQuery] = createSignal('');
+  let list!: HTMLDivElement;
   const creds = () => {
     const all = loginsOf(s(), props.p.id);
     if (order() === 'name') return [...all].sort((a, b) => a.name.localeCompare(b.name));
     if (order() === 'headroom') return [...all].sort((a, b) => headroom(b) - headroom(a) || 0);
     return all;
   };
+  const visible = () => {
+    const term = query().trim().toLowerCase();
+    return creds().filter((c) => [c.name, c.label, c.email, planFor(s(), c)].some((v) => v?.toLowerCase().includes(term)));
+  };
   const live = () => liveOf(s(), props.p.id);
   const pick = (o: Order) => {
-    setOrder(o);
+    reorder(list, () => setOrder(o));
     remember('remuda-order', o);
   };
   return (
     <section class="logins">
       <Show when={live()}>{(l) => <LiveNote p={props.p} live={l()} />}</Show>
-      <Show when={creds().length > 1}>
+      <Show when={creds().length > 1 || query()}>
         <div class="list-tools">
-          <span class="aside">Order</span>
+          <Find label="Find a login" value={query()} change={setQuery} count={visible().length} />
           <div class="seg" role="group" aria-label="Order logins">
             <button aria-pressed={order() === 'store'} onClick={() => pick('store')}>
               As stored
@@ -58,12 +66,14 @@ export function Logins(props: { p: Provider }) {
           </div>
         </div>
       </Show>
-      <div class="list">
+      <div class="list" ref={list}>
         <For
-          each={creds()}
+          each={visible()}
           fallback={
             <div class="empty">
-              No stored {props.p.name} logins yet. Import the one in use above, or add one with Add a login.
+              <Show when={creds().length} fallback={<>No stored {props.p.name} logins yet. Import the one in use above, or add one with Add a login.</>}>
+                No matching login. <button class="linkish" onClick={() => setQuery('')}>Show all</button>
+              </Show>
             </div>
           }
         >
