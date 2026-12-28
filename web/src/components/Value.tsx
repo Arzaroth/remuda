@@ -170,15 +170,55 @@ function ModelValue(props: { weeks: Week[]; until?: number | null }) {
           <p class="v-note">A model needs two intervals, and enough spend of its own, apart from the models it runs beside, to move the week by two points.</p>
         </Show>
       </Show>
-      <Show when={waiting(props.weeks, props.until, now())}>
-        {(at) => (
-          <p class="v-note">
-            Hours after {moment(at())} are left out: one of your machines has not reported to TokenGauge since, and what it
-            spent then is not in the record. They come back once it reports, or after a week of silence.
-          </p>
-        )}
-      </Show>
+      <SyncLag weeks={props.weeks} until={props.until} />
     </div>
+  );
+}
+
+function SyncLag(props: { weeks: Week[]; until?: number | null }) {
+  return (
+    <Show when={waiting(props.weeks, props.until, now())}>
+      {(at) => (
+        <p class="v-note">
+          Hours after {moment(at())} are left out: one of your machines has not reported to TokenGauge since, and what it
+          spent then is not in the record. They come back once it reports, or after a week of silence.
+        </p>
+      )}
+    </Show>
+  );
+}
+
+function WeeklyTable(props: { weeks: Week[] }) {
+  return (
+    <table class="u-table">
+      <thead>
+        <tr>
+          <th>Week</th>
+          <th>Used</th>
+          <th>Spent</th>
+          <th>Per 1%</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        <For each={[...props.weeks].reverse()}>
+          {(w) => (
+            <tr>
+              <td title={`${new Date(w.openedAt).toLocaleString()} to ${w.open ? 'now' : new Date(w.endsAt).toLocaleString()}`}>
+                {day(w.openedAt)} to {w.open ? 'now' : day(w.endsAt)}
+              </td>
+              <td>
+                {w.missingBaseline ? '–' : `${w.used}%`}
+                <Show when={metered(w)}>{(n) => <small class="v-meter">{n()}% on the meter</small>}</Show>
+              </td>
+              <td>{money(w.usd)}</td>
+              <td>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
+              <td class="u-note">{flags(w)}</td>
+            </tr>
+          )}
+        </For>
+      </tbody>
+    </table>
   );
 }
 
@@ -326,35 +366,7 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                     label={`API dollars per percent of ${p.login}'s week`}
                   />
                 </Show>
-                <table class="u-table">
-                  <thead>
-                    <tr>
-                      <th>Week</th>
-                      <th>Used</th>
-                      <th>Spent</th>
-                      <th>Per 1%</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <For each={[...weeks].reverse()}>
-                      {(w) => (
-                        <tr>
-                          <td title={`${new Date(w.openedAt).toLocaleString()} to ${w.open ? 'now' : new Date(w.endsAt).toLocaleString()}`}>
-                            {day(w.openedAt)} to {w.open ? 'now' : day(w.endsAt)}
-                          </td>
-                          <td>
-                            {w.missingBaseline ? '–' : `${w.used}%`}
-                            <Show when={metered(w)}>{(n) => <small class="v-meter">{n()}% on the meter</small>}</Show>
-                          </td>
-                          <td>{money(w.usd)}</td>
-                          <td>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
-                          <td class="u-note">{flags(w)}</td>
-                        </tr>
-                      )}
-                    </For>
-                  </tbody>
-                </table>
+                <WeeklyTable weeks={weeks} />
                 <Show when={hidden}>
                   <p class="v-hidden">{weeksText(hidden)} hidden by the filters</p>
                 </Show>
