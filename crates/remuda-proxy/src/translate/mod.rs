@@ -131,6 +131,7 @@ pub struct Conversation {
     pub stream: bool,
     /// Chat clients ask for a usage chunk at the end of a stream.
     pub stream_usage: bool,
+    pub include_thoughts: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -368,7 +369,13 @@ fn answer<W: Write>(
     head: impl FnOnce(&mut W, u16, &str, Option<usize>) -> std::io::Result<()>,
     seen: &mut Seen,
 ) -> std::io::Result<()> {
-    let events = decode::decode(from, upstream).inspect(|e| seen.see(e));
+    let events = decode::decode(from, upstream)
+        .inspect(|e| seen.see(e))
+        .filter(|e| {
+            to != ClientFormat::Gemini
+                || conversation.include_thoughts
+                || !matches!(e, Event::Thinking(_) | Event::Signature(_))
+        });
     if conversation.stream {
         head(out, 200, "text/event-stream", None)?;
         return encode::stream(to, conversation, names, events, out);

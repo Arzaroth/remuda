@@ -285,11 +285,15 @@ fn send<B: Backend>(
         .and_then(Value::as_str)
         .filter(|m| !m.is_empty())
         .ok_or_else(|| refuse(400, "the request names no model"))?;
+    let requested = if call.count_tokens {
+        ClientFormat::Messages
+    } else {
+        call.format
+    };
     let (target, feedback) = if let Some(choice) = choice {
         let provider = choice.provider;
         let formats = provider.formats(&choice.model);
-        let format = call
-            .format
+        let format = requested
             .target(&formats)
             .ok_or_else(|| refuse(503, "unsupported route"))?;
         trace.provider = Some(provider.id());
@@ -305,7 +309,7 @@ fn send<B: Backend>(
             Some(choice.feedback),
         )
     } else {
-        (pick(backend, model, call.format, trace)?, None)
+        (pick(backend, model, requested, trace)?, None)
     };
     let result = exchange(call, out, trace, target, feedback.is_some());
     if let Some(report) = feedback {

@@ -160,7 +160,7 @@ export function Proxy() {
 
       <Show when={protocol() === 'gemini'}>
         <p class="hint">
-          Use API key mode and choose a model or alias served by this proxy.
+          Use API key mode and choose a model or alias served by this proxy. Check for an existing <code>GOOGLE_API_KEY</code> that could override the proxy key.
           <Show when={geminiNeedsHttps(p())}>{' '}Gemini CLI requires HTTPS on the LAN. Use the local loopback address on this machine or configure HTTPS.</Show>
         </p>
       </Show>

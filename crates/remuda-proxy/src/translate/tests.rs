@@ -16,6 +16,7 @@ fn run(from: Format, to: impl Into<ClientFormat>, stream: bool, upstream: &str) 
         model: "client-model".into(),
         stream,
         stream_usage: true,
+        include_thoughts: true,
         ..Conversation::default()
     };
     let mut out = Vec::new();

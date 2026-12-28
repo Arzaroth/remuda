@@ -498,6 +498,7 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
     c.max_tokens = field(config, "maxOutputTokens", "max_output_tokens").as_u64();
     c.stop = stops(Some(field(config, "stopSequences", "stop_sequences")));
     let thinking = field(config, "thinkingConfig", "thinking_config");
+    c.include_thoughts = field(thinking, "includeThoughts", "include_thoughts") == true;
     c.reasoning = field(thinking, "thinkingLevel", "thinking_level")
         .as_str()
         .and_then(|v| Effort::named(&v.to_ascii_lowercase()))
