@@ -14,7 +14,7 @@
 
 **Where** `web/src/App.tsx#App` `web/src/components/Glance.tsx#Tell` `web/src/components/Live.tsx#Live` `web/src/traffic.ts#trace` `web/src/components/Charts.tsx#Frame` `web/src/inspection.ts#createInspection` `web/src/components/Charts.tsx#Spark` `web/src/scale.ts#sparkline` `web/src/styles.css`
 
-**Tests** `web/src/traffic.test.ts` covers retries and grouped paths. `web/src/scale.test.ts` covers gaps and isolated values. `web/src/insight.test.ts` checks hidden series.
+**Tests** `web/src/traffic.test.ts` covers retries and grouped paths. `web/src/scale.test.ts` covers gaps and isolated values. `web/src/insight.test.ts` checks hidden series. `web/src/inspection.test.ts` checks date retention and focus after pointer inspection.
 
 **Evidence** Maintainer request on 2026-12-28 and the earlier dashboard brief. Tested the embedded build in Chromium with synthetic accounts, a refusal followed by an answer, keyboard and touch inspection, and reduced motion.
 
