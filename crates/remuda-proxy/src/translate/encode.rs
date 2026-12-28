@@ -6,7 +6,7 @@ use super::emit::{CLAUDE_SIGNATURE, SIGNATURE};
 use super::sse;
 use super::{Conversation, Event, Names, Stop, Usage};
 use crate::now_ms;
-use crate::provider::Format;
+use crate::provider::ClientFormat as Format;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Block {

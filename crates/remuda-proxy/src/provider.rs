@@ -1,7 +1,7 @@
 use anyhow::Result;
 use serde_json::Value;
 
-/// A wire format the proxy takes from clients and sends upstream.
+/// A wire format the proxy sends upstream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     /// OpenAI's `/v1/chat/completions`.
@@ -10,6 +10,33 @@ pub enum Format {
     Responses,
     /// Anthropic's `/v1/messages`.
     Messages,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClientFormat {
+    Chat,
+    Responses,
+    Messages,
+}
+
+impl From<Format> for ClientFormat {
+    fn from(format: Format) -> Self {
+        match format {
+            Format::Chat => Self::Chat,
+            Format::Responses => Self::Responses,
+            Format::Messages => Self::Messages,
+        }
+    }
+}
+
+impl ClientFormat {
+    pub fn target(self, formats: &[Format]) -> Option<Format> {
+        formats
+            .iter()
+            .find(|&&f| Self::from(f) == self)
+            .or_else(|| formats.first())
+            .copied()
+    }
 }
 
 impl Format {

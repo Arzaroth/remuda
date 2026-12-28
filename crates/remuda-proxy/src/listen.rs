@@ -12,7 +12,7 @@ use super::Backend;
 use super::forward;
 use crate::http::Response;
 use crate::http::{Connection, Head, LINGER, Slot, close_with, read_head, write_head};
-use crate::provider::Format;
+use crate::provider::ClientFormat as Format;
 
 /// Requests carry whole conversations, attachments included.
 const MAX_BODY: usize = 32 * 1024 * 1024;

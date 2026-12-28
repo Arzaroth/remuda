@@ -3,7 +3,7 @@ use serde_json::{Map, Value};
 
 use super::emit::{CLAUDE_SIGNATURE, SIGNATURE};
 use super::{Conversation, Effort, Image, Part, Role, Tool, ToolChoice, Turn, text_of};
-use crate::provider::Format;
+use crate::provider::ClientFormat as Format;
 
 pub fn parse(format: Format, body: &Value) -> Result<Conversation> {
     let Some(body) = body.as_object() else {

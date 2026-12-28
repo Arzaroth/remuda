@@ -14,12 +14,12 @@ use super::{Access, Attempt, Backend, Feedback, RouteRequest, Scope, Selection};
 use crate::http::Head;
 use crate::http::write_head;
 use crate::now_ms;
-use crate::provider::{Format, Provider};
+use crate::provider::{ClientFormat, Format, Provider};
 
 /// A request the proxy has read and accepted, about to be sent on.
 #[derive(Clone)]
 pub struct Call<'a> {
-    pub format: Format,
+    pub format: ClientFormat,
     pub count_tokens: bool,
     pub head: &'a Head,
     pub body: Value,
@@ -100,7 +100,7 @@ struct Target<'a, P: Provider + ?Sized> {
 fn pick<'b, B: Backend>(
     backend: &'b B,
     model: &str,
-    requested: Format,
+    requested: ClientFormat,
     trace: &mut Trace,
 ) -> Result<Target<'b, B::Provider>, Refusal> {
     let providers = backend.providers();
@@ -119,7 +119,7 @@ fn pick<'b, B: Backend>(
         .find(|p| p.id() == id)
         .ok_or_else(|| refuse(404, format!("no provider {id}")))?;
     let formats = p.formats(model);
-    let Some(&first) = formats.first() else {
+    let Some(format) = requested.target(&formats) else {
         return Err(refuse(
             400,
             format!("the proxy cannot spend {} logins", p.name()),
@@ -134,11 +134,7 @@ fn pick<'b, B: Backend>(
     Ok(Target {
         provider: p,
         model: model.to_owned(),
-        format: if formats.contains(&requested) {
-            requested
-        } else {
-            first
-        },
+        format,
         creds,
     })
 }
@@ -292,13 +288,10 @@ fn send<B: Backend>(
     let (target, feedback) = if let Some(choice) = choice {
         let provider = choice.provider;
         let formats = provider.formats(&choice.model);
-        let format = if formats.contains(&call.format) {
-            call.format
-        } else {
-            *formats
-                .first()
-                .ok_or_else(|| refuse(503, "unsupported route"))?
-        };
+        let format = call
+            .format
+            .target(&formats)
+            .ok_or_else(|| refuse(503, "unsupported route"))?;
         trace.provider = Some(provider.id());
         trace.model = choice.model.clone();
         trace.login = Some((choice.account_id, choice.name));
@@ -348,7 +341,7 @@ fn exchange<P: Provider + ?Sized>(
     } = target;
     let asked_stream = call.body.get("stream").and_then(Value::as_bool) == Some(true);
     trace.stream = asked_stream;
-    let translated = target != call.format;
+    let translated = ClientFormat::from(target) != call.format;
     let translation = if !translated {
         None
     } else {
