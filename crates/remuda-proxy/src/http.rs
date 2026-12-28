@@ -130,6 +130,17 @@ impl Head {
     }
 }
 
+pub(crate) fn model_path(path: &str) -> Option<&str> {
+    let path = path
+        .strip_prefix("/v1beta/models")
+        .or_else(|| path.strip_prefix("/v1/models"))?;
+    if path.is_empty() {
+        Some("")
+    } else {
+        path.strip_prefix('/')
+    }
+}
+
 pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
@@ -156,7 +167,7 @@ pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
         .collect();
-    if (path == "/v1beta/models" || path.starts_with("/v1beta/models/"))
+    if model_path(path).is_some()
         && let Some(key) = query.split('&').find_map(|s| s.strip_prefix("key="))
         && let Ok(key) = urlencoding::decode(key)
         && !key.contains(char::is_control)

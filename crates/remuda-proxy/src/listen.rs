@@ -104,14 +104,15 @@ fn format_of(path: &str) -> Option<Format> {
         "/v1/chat/completions" | "/chat/completions" => Some(Format::Chat),
         "/v1/responses" | "/responses" => Some(Format::Responses),
         "/v1/messages" | "/v1/messages/count_tokens" => Some(Format::Messages),
-        "/v1beta/models" => Some(Format::Gemini),
-        _ if path.starts_with("/v1beta/models/") => Some(Format::Gemini),
+        _ if path != "/v1/models" && crate::http::model_path(path).is_some() => {
+            Some(Format::Gemini)
+        }
         _ => None,
     }
 }
 
 fn gemini_method(path: &str, body: &mut Value) -> Option<bool> {
-    let (model, method) = path.strip_prefix("/v1beta/models/")?.rsplit_once(':')?;
+    let (model, method) = crate::http::model_path(path)?.rsplit_once(':')?;
     let model = urlencoding::decode(model).ok()?;
     if model.trim().is_empty() || model.contains(char::is_control) {
         return None;
@@ -192,7 +193,7 @@ pub(super) fn presented(head: &Head) -> Option<&str> {
         })
         .or_else(|| head.header("x-api-key"))
         .or_else(|| {
-            (format_of(&head.path) == Some(Format::Gemini))
+            (crate::http::model_path(&head.path).is_some())
                 .then(|| head.header("x-goog-api-key"))
                 .flatten()
         })
@@ -231,7 +232,13 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
     if !peer.is_loopback() && !stream.encrypted() && !matches!(backend.tls(peer), Ok(None)) {
         return refuse(stream, 400, None, "Use HTTPS on this proxy port");
     }
-    let format = format_of(&head.path);
+    let format = if head.path == "/v1/models"
+        && (head.header("x-goog-api-key").is_some() || head.header("x-goog-api-client").is_some())
+    {
+        Some(Format::Gemini)
+    } else {
+        format_of(&head.path)
+    };
     let Some((token, key)) =
         presented(&head).and_then(|k| backend.authorize(k).map(|key| (k, key)))
     else {
@@ -278,10 +285,13 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
         }
         ("GET", path, Some(Format::Gemini)) => {
             let list = forward::gemini_models(backend, key.scope.as_ref());
-            let body = if path == "/v1beta/models" || path == "/v1beta/models/" {
+            let model = crate::http::model_path(path).unwrap_or_default();
+            let body = if model.is_empty() {
                 json!({"models":list})
             } else {
-                let name = urlencoding::decode(&path["/v1beta/".len()..]).ok();
+                let name = urlencoding::decode(model)
+                    .ok()
+                    .map(|id| format!("models/{id}"));
                 let Some(model) = list
                     .into_iter()
                     .find(|m| m["name"].as_str() == name.as_deref())
