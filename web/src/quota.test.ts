@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HOUR, MIN } from './format';
-import { burn, capacity, hourAfter, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, shares, steady, usual, weekly, type Login, type Point } from './quota';
+import { burn, capacity, hourAfter, knownFrom, localReset, logins, pick, project, rateAt, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point } from './quota';
 import type { Combined, Window } from './types';
 
 const NOW = Date.UTC(2026, 10, 4, 12);
@@ -35,6 +35,15 @@ const combined = (title: string, parts: [string, Window, number][]): Combined =>
   parts: parts.map(([name, window, weight]) => ({ name, active: false, window, weight })),
   widths: [],
   leftOut: [],
+});
+
+it('does not silently retarget an explicitly selected reset after the CLI disappears', () => {
+  expect(resetProvider(['a', 'b'], '', 'b')).toBe('b');
+  expect(resetProvider(['a', 'b'], 'a', 'b')).toBe('a');
+  const lost = resetProvider(['b'], 'a', 'b');
+  expect(lost).toBeUndefined();
+  expect(resetProvider(['a', 'b'], lost, 'a')).toBeUndefined();
+  expect(resetProvider(['a', 'b'], 'a', 'a')).toBe('a');
 });
 
 describe('logins', () => {
@@ -80,6 +89,31 @@ describe('logins', () => {
 });
 
 describe('recorded', () => {
+  it('keeps readings through a reset and lets the newer window own overlapping timestamps', () => {
+    const w = win(1, null, [[NOW - 5 * MIN, 0]]);
+    w.past = [
+      { openedAt: NOW - WEEK, samples: [[NOW - HOUR, 90], [NOW - 6 * MIN, 96], [NOW - 4 * MIN, 99]] },
+      { openedAt: NOW - 5 * MIN, samples: [[NOW - 5 * MIN, 99], [NOW, 100]] },
+    ];
+    const ls = logins(combined('Weekly', [['work', w, 1]]), NOW);
+    const history = ls.map(withHistory);
+    expect(recorded(history)).toEqual({
+      points: [[NOW - HOUR, 10], [NOW - 6 * MIN, 4], [NOW - 5 * MIN, 100], [NOW, 99]],
+      refills: [{ at: NOW - 5 * MIN, name: 'work', gain: 96 }],
+    });
+    expect(burn(history, NOW, 3)).toBeCloseTo(7);
+    expect(shares(history, NOW, 3)[0].own).toBeCloseTo(7);
+    expect(ls[0].samples).toHaveLength(2);
+  });
+
+  it('does not count the gap between windows as a rise or backdate an unobserved login', () => {
+    const l = login('a', 30, HOUR, [[NOW - 15 * MIN, 25]]);
+    l.past = [{ opened: null, samples: [[NOW - HOUR, 5], [NOW - 30 * MIN, 10]] }];
+    expect(burn([withHistory(l)], NOW, 1)).toBeCloseTo(10);
+    const blind = { ...login('b', 0, null), past: l.past };
+    expect(recorded([withHistory(l), withHistory(blind)]).points).toEqual([[NOW, 170]]);
+  });
+
   it('starts once every login is known and marks a reset as a refill', () => {
     const ls = [
       login('a', 10, HOUR, [

@@ -18,6 +18,7 @@ import {
   modelRates,
   plans,
   waiting,
+  weekPlan,
   weights,
   type Filters,
   type ModelRate,
@@ -90,95 +91,130 @@ function rough(r: ModelRate): string | null {
 
 const moment = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-function ModelValue(props: { weeks: Week[]; until?: number | null }) {
-  const rows = createMemo(() => modelRates(props.weeks));
+function ModelValue(props: { weeks: Week[]; rows: ModelRate[] }) {
+  const rows = () => props.rows;
   const rated = createMemo(() => rows().filter((r) => r.perDollar != null));
   const reference = () => (rated().length > 1 ? rated().find((r) => r.perDollar! > 0) : undefined);
   const largest = () => Math.max(...rated().map((r) => r.perDollar!)) || 1;
   const moved = createMemo(() => drift(props.weeks));
   return (
     <div class="v-models">
-      <Show
-        when={rows().length}
-        fallback={<p class="v-note">Model estimates need hourly spend and matching shared weekly readings. None overlap in the weeks shown.</p>}
-      >
-        <div class="v-scroll">
-          <table class="u-table">
-            <caption>Estimated use of the shared weekly allowance</caption>
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>Week per $1</th>
-                <Show when={reference()}><th>Relative use</th></Show>
-                <th>Per 1%</th>
-                <th class="v-spend">Matched spend</th>
-              </tr>
-            </thead>
-            <tbody>
-              <For each={rows()}>
-                {(r) => (
-                  <tr>
+      <div class="v-scroll">
+        <table class="u-table">
+          <caption>Estimated use of the shared weekly allowance</caption>
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Week per $1</th>
+              <Show when={reference()}><th>Relative use</th></Show>
+              <th>Per 1%</th>
+              <th class="v-spend">Matched spend</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={rows()}>
+              {(r) => (
+                <tr>
+                  <td>
+                    {r.model}
+                    <small class="v-compact">{money(r.usd)} in {plural(r.count, 'interval')}</small>
+                    <Show when={rough(r)}>{(note) => <small>{note()}</small>}</Show>
+                  </td>
+                  <Show when={r.perDollar != null} fallback={<td class="u-note" colSpan={reference() ? 3 : 2}>Not enough data</td>}>
                     <td>
-                      {r.model}
-                      <small class="v-compact">{money(r.usd)} in {plural(r.count, 'interval')}</small>
-                      <Show when={rough(r)}>{(note) => <small>{note()}</small>}</Show>
+                      <div class="v-draw">
+                        <span class="v-track" aria-hidden="true"><i style={{ width: `${(100 * r.perDollar!) / largest()}%` }} /></span>
+                        <span class="v-pct">{share(r.perDollar!)}</span>
+                      </div>
                     </td>
-                    <Show when={r.perDollar != null} fallback={<td class="u-note" colSpan={reference() ? 3 : 2}>Not enough data</td>}>
-                      <td>
-                        <div class="v-draw">
-                          <span class="v-track" aria-hidden="true"><i style={{ width: `${(100 * r.perDollar!) / largest()}%` }} /></span>
-                          <span class="v-pct">{share(r.perDollar!)}</span>
-                        </div>
-                      </td>
-                      <Show when={reference()}>
-                        {(ref) => <td>{r === ref() ? 'Baseline' : factor(r.perDollar! / ref().perDollar!)}</td>}
-                      </Show>
-                      <td>{r.perDollar! > 0 ? money(1 / r.perDollar!) : '-'}</td>
+                    <Show when={reference()}>
+                      {(ref) => <td>{r === ref() ? 'Baseline' : factor(r.perDollar! / ref().perDollar!)}</td>}
                     </Show>
-                    <td class="v-spend">
-                      {money(r.usd)}
-                      <small>{plural(r.count, 'interval')}</small>
-                    </td>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </div>
-        <Show when={moved()}>
-          {(d) => (
-            <p class="v-note v-moved">
-              $1 of {d().model} used {share(d().earlier.perDollar)} of the week of {day(d().earlier.week.openedAt)} and{' '}
-              {share(d().later.perDollar)} of the week of {day(d().later.week.openedAt)}. Those weeks were not on one scale: the
-              allowance, the plan or the work may have changed, or the record missed activity. Models used in different weeks do
-              not compare here.
-            </p>
-          )}
-        </Show>
-        <Show when={rated().length}>
-          <p class="v-note">
-            Lower percentages mean $1 at API prices uses less of this login's week.{' '}
-            <Show when={reference()}>×2 means twice the baseline's weekly use for the same $1. </Show>
-            Workload and activity the record missed move the estimates
-            <Show when={!moved()}>
-              , and a plan or limit that changed between weeks reads as a difference between the models used in them
-            </Show>
-            . Separate model limits are excluded.
-          </p>
-        </Show>
-        <Show when={rows().some((r) => r.perDollar == null)}>
-          <p class="v-note">A model needs two intervals, and enough spend of its own, apart from the models it runs beside, to move the week by two points.</p>
-        </Show>
-      </Show>
-      <Show when={waiting(props.weeks, props.until, now())}>
-        {(at) => (
-          <p class="v-note">
-            Hours after {moment(at())} are left out: one of your machines has not reported to TokenGauge since, and what it
-            spent then is not in the record. They come back once it reports, or after a week of silence.
+                    <td>{r.perDollar! > 0 ? money(1 / r.perDollar!) : '-'}</td>
+                  </Show>
+                  <td class="v-spend">
+                    {money(r.usd)}
+                    <small>{plural(r.count, 'interval')}</small>
+                  </td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </div>
+      <Show when={moved()}>
+        {(d) => (
+          <p class="v-note v-moved">
+            $1 of {d().model} used {share(d().earlier.perDollar)} of the week of {day(d().earlier.week.openedAt)} and{' '}
+            {share(d().later.perDollar)} of the week of {day(d().later.week.openedAt)}. Those weeks were not on one scale: the
+            allowance, the plan or the work may have changed, or the record missed activity. Models used in different weeks do
+            not compare here.
           </p>
         )}
       </Show>
+      <Show when={rated().length}>
+        <p class="v-note">
+          Lower percentages mean $1 at API prices uses less of this login's week.{' '}
+          <Show when={reference()}>×2 means twice the baseline's weekly use for the same $1. </Show>
+          Workload and activity the record missed move the estimates
+          <Show when={!moved()}>
+            , and a plan or limit that changed between weeks reads as a difference between the models used in them
+          </Show>
+          . Separate model limits are excluded.
+        </p>
+      </Show>
+      <Show when={rows().some((r) => r.perDollar == null)}>
+        <p class="v-note">A model needs two intervals, and enough spend of its own, apart from the models it runs beside, to move the week by two points.</p>
+      </Show>
     </div>
+  );
+}
+
+function SyncLag(props: { weeks: Week[]; until?: number | null }) {
+  return (
+    <Show when={waiting(props.weeks, props.until, now())}>
+      {(at) => (
+        <p class="v-note">
+          Hours after {moment(at())} are left out: one of your machines has not reported to TokenGauge since, and what it
+          spent then is not in the record. They come back once it reports, or after a week of silence.
+        </p>
+      )}
+    </Show>
+  );
+}
+
+function WeeklyTable(props: { weeks: Week[]; showPlan: boolean }) {
+  return (
+    <table class="u-table">
+      <thead>
+        <tr>
+          <th>Week</th>
+          <th>Used</th>
+          <th>Spent</th>
+          <th>Per 1%</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        <For each={[...props.weeks].reverse()}>
+          {(w) => (
+            <tr>
+              <td title={`${new Date(w.openedAt).toLocaleString()} to ${w.open ? 'now' : new Date(w.endsAt).toLocaleString()}`}>
+                {day(w.openedAt)} to {w.open ? 'now' : day(w.endsAt)}
+                <Show when={props.showPlan}><small class="v-meter">{weekPlan(w)}</small></Show>
+              </td>
+              <td>
+                {w.missingBaseline ? '–' : `${w.used}%`}
+                <Show when={metered(w)}>{(n) => <small class="v-meter">{n()}% on the meter</small>}</Show>
+              </td>
+              <td>{money(w.usd)}</td>
+              <td>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
+              <td class="u-note">{flags(w)}</td>
+            </tr>
+          )}
+        </For>
+      </tbody>
+    </table>
   );
 }
 
@@ -205,8 +241,7 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
     remember('remuda-value-filters', next);
   };
   const view = createMemo(() => arrange(shown(), filters(), props.answer.logins, now()));
-  const hidden = () =>
-    [...view().shown.map((s) => s.hidden), ...[...view().empty, ...view().gone].map((p) => p.weeks.length)].reduce((a, n) => a + n, 0);
+  const hidden = () => shown().reduce((n, p) => n + p.weeks.length, 0) - view().shown.reduce((n, s) => n + s.weeks.length, 0);
   const active = () => changed(filters());
   return (
     <>
@@ -292,69 +327,62 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
           <p class="note">No week left with these filters.</p>
         </Show>
         <For each={view().shown}>
-          {({ plan: p, weeks, hidden }) => {
-            const ratio = () => change(p.weeks);
-            const charted = () => weeks.filter((w) => !w.open && !w.partial && !w.unpriced && w.usdPerPercent != null);
+          {({ plan: p, periods, weeks, hidden }) => {
+            const multiple = periods.length > 1;
+            const models = () => p.provider === 'claude' && !scoped() && periods.some((r) => !mixed(r.plan.weeks[0]));
+            const summaries = createMemo(() => periods.map(({ plan, weeks }) => ({
+              plan, weeks,
+              ratio: change(weeks),
+              rows: models() && !mixed(plan.weeks[0]) ? modelRates(weeks) : null,
+              charted: weeks.filter((w) => !w.open && !w.partial && !w.unpriced && w.usdPerPercent != null),
+            })));
             return (
               <section class="u-card">
                 <h3 class="u-plan">
                   <ProviderIcon provider={p.provider} size={20} />
                   <span>{p.login}</span>
                   <small class="u-sub">{planLabel(p)}</small>
-                  <Show when={ratio() != null}>
-                    <small class="u-sub">Last week: {changeText(ratio()!)}</small>
-                  </Show>
                   <Show when={measured().get(p)}>
                     {(w) => (
-                      <small
-                        class="u-sub"
-                        title="The plan weight TokenGauge gives this login, and the one its dollars per percent over its last four whole weeks on this plan say, against the largest plan's"
-                      >
+                      <small class="u-sub" title="The advertised weight and the weight measured over the last four whole weeks on this plan">
                         Weight {factor(w().advertised)} advertised, {factor(w().measured)} measured
                       </small>
                     )}
                   </Show>
                 </h3>
-                <Show when={p.provider === 'claude' && !scoped() && !mixed(p.weeks[0])}>
-                  <ModelValue weeks={weeks} until={props.answer.matchedUntil} />
+                <For each={summaries()}>
+                  {({ plan, weeks, ratio, rows, charted }) => (
+                    <Show when={ratio != null || rows !== null || charted.length > 1}>
+                      <Show when={multiple || ratio != null}>
+                        <p class="v-period">
+                          <Show when={multiple}>
+                            {planLabel(plan)} · {day(weeks[0].openedAt)} to {weeks.at(-1)!.open ? 'now' : day(weeks.at(-1)!.endsAt)}
+                          </Show>
+                          <Show when={ratio != null}><span>Last week: {changeText(ratio!)}</span></Show>
+                        </p>
+                      </Show>
+                      <Show when={rows}>
+                        {(rates) => (
+                          <Show when={rates().length} fallback={<p class="v-note">No matching hourly spend and weekly readings for this period.</p>}>
+                            <ModelValue weeks={weeks} rows={rates()} />
+                          </Show>
+                        )}
+                      </Show>
+                      <Show when={charted.length > 1}>
+                        <LineChart
+                          dates={charted.map((w) => iso(w.openedAt))}
+                          series={[{ id: p.login, label: 'Per 1%', color: brand(p.provider), values: charted.map((w) => w.usdPerPercent!) }]}
+                          format={money}
+                          label={`API dollars per percent of ${p.login}'s week on ${planLabel(plan)}`}
+                        />
+                      </Show>
+                    </Show>
+                  )}
+                </For>
+                <Show when={models()}>
+                  <SyncLag weeks={weeks} until={props.answer.matchedUntil} />
                 </Show>
-                <Show when={charted().length > 1}>
-                  <LineChart
-                    dates={charted().map((w) => iso(w.openedAt))}
-                    series={[{ id: p.login, label: 'Per 1%', color: brand(p.provider), values: charted().map((w) => w.usdPerPercent!) }]}
-                    format={money}
-                    label={`API dollars per percent of ${p.login}'s week`}
-                  />
-                </Show>
-                <table class="u-table">
-                  <thead>
-                    <tr>
-                      <th>Week</th>
-                      <th>Used</th>
-                      <th>Spent</th>
-                      <th>Per 1%</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <For each={[...weeks].reverse()}>
-                      {(w) => (
-                        <tr>
-                          <td title={`${new Date(w.openedAt).toLocaleString()} to ${w.open ? 'now' : new Date(w.endsAt).toLocaleString()}`}>
-                            {day(w.openedAt)} to {w.open ? 'now' : day(w.endsAt)}
-                          </td>
-                          <td>
-                            {w.missingBaseline ? '–' : `${w.used}%`}
-                            <Show when={metered(w)}>{(n) => <small class="v-meter">{n()}% on the meter</small>}</Show>
-                          </td>
-                          <td>{money(w.usd)}</td>
-                          <td>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
-                          <td class="u-note">{flags(w)}</td>
-                        </tr>
-                      )}
-                    </For>
-                  </tbody>
-                </table>
+                <div class="v-scroll"><WeeklyTable weeks={weeks} showPlan={multiple} /></div>
                 <Show when={hidden}>
                   <p class="v-hidden">{weeksText(hidden)} hidden by the filters</p>
                 </Show>

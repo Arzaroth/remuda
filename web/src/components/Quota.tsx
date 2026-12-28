@@ -1,10 +1,10 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { brand } from '../brand';
 import { DAY, HOUR } from '../format';
 import { act, now, store } from '../state';
 import { remember, remembered } from '../storage';
 import { go } from '../route';
-import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, shares, steady, usual, weekly, type Login, type Point, type Refill } from '../quota';
+import { burn, capacity, hourAfter, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
 import { Chips } from './Chips';
@@ -239,8 +239,14 @@ function Fig(props: { label: string; value: string; note: string; lead?: boolean
 }
 
 function PlannedResets(props: { id: string | null }) {
-  const [picked, setPicked] = createSignal('');
-  const provider = () => props.id || picked() || store.s?.providers.find((p) => windows(p.id).length)?.id || store.s?.providers[0]?.id;
+  const [picked, setPicked] = createSignal<string | undefined>('');
+  const providers = () => inUse(store.s!);
+  const provider = () => props.id || resetProvider(
+    providers().map((p) => p.id), picked(), providers().find((p) => windows(p.id).length)?.id,
+  );
+  createEffect(() => {
+    if (picked() && !provider()) setPicked(undefined);
+  });
   const [busy, setBusy] = createSignal(false);
   const plans = () => (store.s?.plannedResets ?? []).filter((p) => (!props.id || p.provider === props.id) && p.at > now() - HOUR);
   const logins = () => store.s?.credentials.filter((c) => c.provider === provider()) ?? [];
@@ -254,6 +260,7 @@ function PlannedResets(props: { id: string | null }) {
     }
   }
   async function save(form: HTMLFormElement) {
+    if (!provider()) return;
     const data = new FormData(form);
     const input = form.elements.namedItem('at') as HTMLInputElement;
     const at = localReset(input.value);
@@ -269,28 +276,35 @@ function PlannedResets(props: { id: string | null }) {
   return (
     <section class="reset-plans" aria-label="Planned resets">
       <details>
-        <summary>Plan a reset</summary>
-        <p class="note">Forecast an announced refill. Available quota changes only when the provider resets it.</p>
-        <form class="pool-tools" onSubmit={(e) => { e.preventDefault(); void save(e.currentTarget); }}>
+        <summary class="chip">Plan a reset</summary>
+        <form onSubmit={(e) => { e.preventDefault(); void save(e.currentTarget); }}>
           <Show when={!props.id}>
-            <label class="u-select">CLI
-              <select value={provider()} onChange={(e) => setPicked(e.currentTarget.value)}>
-                <For each={store.s?.providers}>{(p) => <option value={p.id} selected={p.id === provider()}>{p.name}</option>}</For>
+            <label>CLI
+              <select required value={provider() ?? ''} onChange={(e) => setPicked(e.currentTarget.value)}>
+                <Show when={!provider()}><option value="" selected disabled>Choose a CLI</option></Show>
+                <For each={providers()}>{(p) => <option value={p.id} selected={p.id === provider()}>{p.name}</option>}</For>
               </select>
             </label>
           </Show>
           <Show when={provider()} keyed>{(_id) => <>
-            <select name="login" aria-label="Login">
-              <option value="">All logins</option>
-              <For each={logins()}>{(c) => <option value={c.name}>{c.name}</option>}</For>
-            </select>
-            <select name="window" aria-label="Window">
-              <option value="">All windows</option>
-              <For each={durations()}>{(m) => <option value={m}>{m === 300 ? '5 hours' : m === 10080 ? 'Weekly' : m + ' minutes'}</option>}</For>
-            </select>
+            <label>Login
+              <select name="login">
+                <option value="">All logins</option>
+                <For each={logins()}>{(c) => <option value={c.name}>{c.name}</option>}</For>
+              </select>
+            </label>
+            <label>Window
+              <select name="window">
+                <option value="">All windows</option>
+                <For each={durations()}>{(m) => <option value={m}>{m === 300 ? '5 hours' : m === 10080 ? 'Weekly' : m + ' minutes'}</option>}</For>
+              </select>
+            </label>
           </>}</Show>
-          <label>Reset time ({Intl.DateTimeFormat().resolvedOptions().timeZone}) <input name="at" type="datetime-local" required onInput={(e) => e.currentTarget.setCustomValidity('')} /></label>
-          <button type="submit" class="btn" disabled={busy()}>Save reset</button>
+          <label class="reset-time">Reset time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+            <input name="at" type="datetime-local" required onInput={(e) => e.currentTarget.setCustomValidity('')} />
+          </label>
+          <button type="submit" class="btn go" disabled={busy() || !provider()}>Save reset</button>
+          <p>Changes the forecast only. Available quota updates when the provider resets it.</p>
         </form>
       </details>
       <Show when={store.s?.planError}><p role="alert">{store.s?.planError}</p></Show>
@@ -315,7 +329,8 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
   const to = () => dayFrom(from(), SPAN);
   const isUsual = () => props.prefs.pace === 'usual';
   const hours = () => (props.prefs.pace === 'usual' ? RECENT : props.prefs.pace);
-  const spent = () => burn(ls(), t(), hours(), offers());
+  const history = createMemo(() => ls().map(withHistory));
+  const spent = () => burn(history(), t(), hours(), offers());
   const offers = () => store.s?.shown?.[props.id]?.offers ?? [];
   const week = createMemo(() => usual(ls(), t(), offers()));
   const horizon = () => Math.max(to(), t() + 7 * DAY);
@@ -340,21 +355,21 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
     }
     return out;
   });
-  const was = createMemo(() => recorded(ls()));
+  const was = createMemo(() => recorded(history()));
   const drain = createMemo((): Point[] => {
     if (!ls().length) return [];
     const out: Point[] = [];
-    for (let at = Math.max(knownFrom(ls()), from()); at <= t(); at += HOUR) {
-      const r = burn(ls(), at, hours(), offers());
+    for (let at = Math.max(knownFrom(history()), from()); at <= t(); at += HOUR) {
+      const r = burn(history(), at, hours(), offers());
       if (r !== null) out.push([at, r]);
     }
-    const last = burn(ls(), t(), hours(), offers());
+    const last = burn(history(), t(), hours(), offers());
     if (last !== null) out.push([t(), last]);
     return out;
   });
   const next = () => ahead().refills.find((r) => r.at > t());
   const each = createMemo(() => {
-    const all = shares(ls(), t(), hours(), isUsual() ? week() : null, offers());
+    const all = shares(history(), t(), hours(), isUsual() ? week() : null, offers());
     return isUsual() && !week() ? all.map((s) => ({ ...s, own: null, pooled: null, empty: null })) : all;
   });
   const noPace = () => (isUsual() ? 'under a day on record' : 'no burn yet');

@@ -342,13 +342,15 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   new period, including those before the first new sample. A later reset
   confirmation can move intervening observations back.
   See [plan history across devices](../decisions/DEC-20261223-c0c773-value-fleet-plans.md).
-  Each card covers one consecutive run of the same observed plan name
-  and weight. TokenGauge supplies dated `plans` on closed windows and
+  Each card covers one provider, login and account, with one weekly table.
+  Within it, comparisons, model estimates and charts cover consecutive runs
+  of the same observed plan name and weight. When several runs are visible,
+  each row names its plan and each estimate identifies its period. TokenGauge supplies dated `plans` on closed windows and
   trails. Older windows without those observations stay together under
   **Plan unrecorded**. A change within one week leaves spend and usage
   visible but gives no rate or model estimate. A reset can separate the
   periods. Filtering out a change never joins the two sides. Historical
-  cards compare their own weeks. Only the newest period can supply
+  periods compare their own weeks. Only the newest period can supply
   measured weight. A recorded weight must agree with the current one
   when available. Without a recorded weight the comparison uses the
   current advertised weight.
@@ -412,16 +414,17 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   stored login, not itself removed, has its provider and name), weeks with spend no login claims, the open
   week, weeks marked incomplete, weeks with no spend and weeks a reset cut
   short, plus the cards' order (latest week, best dollars per percent over
-  the shown weeks, name). They change the tables and charts only: the
-  comparison with the weeks before and the measured weight read every week in their period.
+  all eligible shown weeks, name). The comparison with earlier weeks
+  uses the visible weeks of its period. The measured weight still reads
+  the whole period. Each eligible period reports missing model data separately.
   A card says how many of its weeks are hidden, and a login left with none
   is named under the cards.
 - **Claude model value** appears under **All models**. It estimates, for each exact model name, the
   percentage points of the shared week one API dollar uses, and its
   inverse. Within one login and account, the baseline is the model with the
-  most matched spend among those rated above zero. Unlike the comparison
-  with the weeks before, the model table follows the filters: it fits the
-  weeks shown. It reads TokenGauge's existing readings and hourly export,
+  most matched spend among those rated above zero. The model table fits
+  the weeks shown after filtering, separately for each plan period.
+  It reads TokenGauge's existing readings and hourly export,
   so no request goes to Claude, and it reaches back about five weeks, since
   TokenGauge rolls hours into days after 35 days. The five-hour and
   model-specific windows stay out.
@@ -479,6 +482,9 @@ legend or labelled values.
 ## Planned resets
 
 In Quota, Plan a reset schedules an announced refill in browser local time.
+The form lists CLIs in use and labels each field above its control.
+If a selected CLI disappears, the form requires a fresh choice before
+saving, even if the same CLI returns.
 The form rejects times skipped by a clock change. The Usual pace estimate
 looks at most fourteen days ahead. When several logins refill together,
 the Next reset label describes the login displayed.
@@ -512,13 +518,13 @@ what a usual week needs of it, when the pool runs dry or that it does not over
 the projection, the first login to run dry and when, the next reset with what
 it gives back and whose it is, and the burn.
 
-- **Recorded** is the pool from TokenGauge's trails (the samples of each
-  login's current window, [architecture/web.md](../architecture/web.md)),
-  up to the snapshot's time, from the latest of the logins' first samples,
-  since before that one of them is unknown; a login's figure falling is a
-  reset, labelled with what it gave back. A closed window keeps no trail, so
-  the record reaches back to when the window shown opened at most, and the
-  range two weeks earlier than the default at most.
+- **Recorded** includes the closed samples TokenGauge retained before
+  each current trail ([architecture/web.md](../architecture/web.md)).
+  Newer windows take precedence from their first sample. A login without
+  a current trail still starts with the snapshot. The pool starts when
+  every login has a reading. A drop in usage marks a refill, and burn
+  ignores any rise across a window boundary. The range goes back two
+  weeks before the default. See [the history decision](../decisions/DEC-20261228-b843b3-quota-and-value-history.md).
 - **Burn** is what the logins' figures rose by over the last 1, 3 or 6 hours
   (no less than a quarter hour on record), a fall from a reset not counted and
   a rise sampled across the start counted for the part inside it. The Usual

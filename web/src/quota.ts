@@ -9,6 +9,7 @@ export type Login = {
   plans?: number[];
   length: number | null;
   samples: [number, number][];
+  starts?: Set<number>;
   trailed: boolean;
   seenUntil: number;
   past: Instance[];
@@ -18,6 +19,10 @@ export type Instance = { opened: number | null; samples: Point[] };
 
 export type Point = [number, number];
 export type Refill = { at: number; gain: number; name: string; planned?: boolean };
+
+export function resetProvider(ids: string[], picked: string | undefined, preferred?: string) {
+  return picked === '' ? preferred ?? ids[0] : ids.find((id) => id === picked);
+}
 
 export function localReset(value: string): string | null {
   const d = new Date(value);
@@ -46,6 +51,21 @@ export function logins(c: Combined, now: number, written: number | null = null):
       past: (p.window.past ?? []).map((i) => ({ opened: i.openedAt, samples: i.samples })),
     };
   });
+}
+
+export function withHistory(l: Login): Login {
+  if (!l.trailed || !l.past.length) return l;
+  const segments = [l.samples];
+  const starts = new Set<number>();
+  let before = l.samples[0][0];
+  for (let i = l.past.length - 1; i >= 0; i--) {
+    const earlier = l.past[i].samples.filter(([at]) => at < before);
+    if (!earlier.length) continue;
+    starts.add(before);
+    segments.push(earlier);
+    before = earlier[0][0];
+  }
+  return { ...l, samples: segments.reverse().flat(), starts };
 }
 
 export const capacity = (ls: Login[]) => ls.reduce((a, l) => a + l.weight * 100, 0);
@@ -94,7 +114,7 @@ function rise(l: Login, from: number, at: number, offers: Offer[]): number {
   let [was, held] = l.samples[0];
   for (const [t, u] of l.samples) {
     if (t > at) break;
-    if (t > from && t > was && u > held) spent += ((u - held) * (t - Math.max(from, was))) / metered(offers, was, t);
+    if (t > from && t > was && u > held && !l.starts?.has(t)) spent += ((u - held) * (t - Math.max(from, was))) / metered(offers, was, t);
     [was, held] = [t, u];
   }
   return spent;

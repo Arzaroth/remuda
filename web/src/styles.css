@@ -708,6 +708,9 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .u-table th:not(:first-child), .u-table td:not(:first-child) { text-align: right; }
 .u-link { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; color: var(--ink); font: inherit; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
 .u-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.v-period { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; margin: 14px 0 10px; }
+.v-period span { margin-left: auto; }
+.v-note + .v-scroll { margin-top: 14px; }
 .v-models { container-type: inline-size; margin-bottom: 18px; }
 .v-scroll { overflow-x: auto; }
 .v-models small { display: block; color: var(--muted); font-size: 12.5px; }
@@ -788,10 +791,25 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .pool-head h3 { margin: 0; }
 .pool-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .reset-plans { margin: 14px 0; font-size: 14px; }
-.reset-plans summary { cursor: pointer; font-weight: 650; width: fit-content; }
+.reset-plans summary { list-style: none; width: fit-content; }
+.reset-plans summary::-webkit-details-marker { display: none; }
+.reset-plans summary::before { content: '+'; font-size: 18px; line-height: 1; }
+.reset-plans details[open] summary::before { content: '−'; }
+.reset-plans form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 14px 0 20px; }
+.reset-plans label { display: grid; gap: 5px; flex: 1 1 142px; min-width: 0; color: var(--muted); font-size: 13px; }
+.reset-plans label.reset-time { flex: 1.5 1 240px; overflow-wrap: anywhere; }
+.reset-plans :is(input, select) { width: 100%; color: var(--ink); font-size: 14px; }
+.reset-plans form .btn { height: 34px; }
+.reset-plans form p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 13px; }
+@supports (appearance: base-select) {
+  .reset-plans select, .reset-plans select::picker(select) { appearance: base-select; }
+  .reset-plans select { align-items: center; padding-right: 10px; background-image: none; }
+  .reset-plans select::picker(select) { background: var(--panel); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--r-s); padding: 4px; }
+  .reset-plans option { padding: 6px 10px; border-radius: var(--r-s); }
+  .reset-plans option:is(:hover, :focus, :checked) { background: var(--sunk); }
+}
 .reset-plans .pool-tools { margin-top: 10px; }
 .reset-plans strong { color: var(--muted); }
-.reset-plans input, .reset-plans select { max-width: 100%; padding: 6px; }
 .pool-logins { margin: 0 0 20px; overflow-x: auto; }
 .pool-logins td { white-space: nowrap; }
 .pool-logins td small { font-size: 12px; }
