@@ -6,6 +6,7 @@ import { remember, remembered } from '../storage';
 import {
   LEGS,
   RECENT,
+  TALL,
   WORDS,
   asks,
   cast,
@@ -24,6 +25,7 @@ import {
   stale,
   tally,
   took,
+  trace,
   way,
   type Ask,
   type Link,
@@ -57,24 +59,27 @@ function Mark(props: { outcome: Try['outcome'] }) {
 
 function Account(props: { ask: Ask }) {
   return (
-    <li>
+    <>
       <time>{clock(props.ask.last.at)}</time>
-      <span>
+      <span class="live-route">
         <b>{props.ask.key ?? 'A removed key'}</b>
         <For each={props.ask.tries}>
           {(t, i) => (
             <>
-              {i() ? ', then ' : ' to '}
-              {t.model} {t.login ? `on ${t.login}` : 'with no stored login'}:{' '}
-              <span class="live-went">
+              <span class="sr">{i() ? 'then' : 'to'}</span>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12m-5-5 5 5-5 5" /></svg>
+              <span>{t.model} <span class="live-on">on</span> {t.login ?? 'no stored login'}</span>
+              <span class={`live-went ${t.outcome}`}>
                 <Mark outcome={t.outcome} /> {WORDS[t.outcome]}
               </span>
             </>
           )}
         </For>
-        {props.ask.last.movedOn ? ', trying another target' : ` after ${took(props.ask.tries.reduce((ms, t) => ms + t.ms, 0))}`}
       </span>
-    </li>
+      <span class="live-duration">
+        {props.ask.last.movedOn ? 'Trying another target' : took(props.ask.tries.reduce((ms, t) => ms + t.ms, 0))}
+      </span>
+    </>
   );
 }
 
@@ -86,6 +91,7 @@ type Air = { stop: () => void; next: (tries: Try[]) => void; place: () => void }
 export function Live() {
   let map: HTMLDivElement | undefined;
   let sky: HTMLDivElement | undefined;
+  let trails: SVGGElement | undefined;
   let root: HTMLDivElement | undefined;
   const [tries, setTries] = createSignal<Try[]>([]);
   const [rests, setRests] = createSignal<(Rest & { until: number })[]>([]);
@@ -118,9 +124,20 @@ export function Live() {
   const people = createMemo(() => (room() ? cast(recent(), sleepers(), JSON.parse(room())) : null));
   const stops = createMemo(() => new Map([people()].flatMap((c) => (c ? [...c.keys, ...c.models, ...c.logins] : [])).map((s) => [s.id, s])));
   const calls = createMemo(() => new Map(all().map((a) => [a.call, a])));
+  const inset = 18;
+  const mapWidth = () => width() - inset * 2;
   const ground = createMemo(() => {
     const c = people();
-    return c && plan(c, width());
+    return c && plan(c, mapWidth());
+  });
+  const [picked, setPicked] = createSignal<number | null>(null);
+  const [hovered, setHovered] = createSignal<number | null>(null);
+  const latest = createMemo(() => [...calls().keys()].slice(ground() ? -2 : -3).reverse());
+  const traced = createMemo(() => {
+    const call = hovered() ?? picked();
+    const a = call !== null && calls().get(call);
+    const c = people();
+    return a && c ? trace(c, a) : null;
   });
   const shown = () => busy() && !folded() && !!ground();
 
@@ -149,6 +166,9 @@ export function Live() {
     const light = document.createElement('div');
     light.className = 'live-light';
     sky!.append(light);
+    const trail = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    trail.setAttribute('pathLength', '100');
+    trails!.append(trail);
     const queue = [...first];
     const moves = new Set<Animation>();
     let current: Try | undefined;
@@ -161,23 +181,38 @@ export function Live() {
     const shine = (id: string, tone: string, delay: number) => void play(glow(id, tone, delay)).catch(() => {});
     const place = () => {
       const [c, p] = [people(), ground()];
-      if (current && c && p) light.style.offsetPath = `path("${way(p, c.at(current))}")`;
+      if (!current || !c || !p) return;
+      const path = way(p, c.at(current));
+      light.style.offsetPath = `path("${path}")`;
+      trail.setAttribute('d', path);
     };
-    const stop = () => {
+    const stop = (cancel = true) => {
+      if (over) return;
       over = true;
-      for (const a of moves) a.cancel();
+      if (cancel) for (const a of moves) a.cancel();
+      trail.remove();
       light.remove();
       air.delete(call);
     };
-    const leg = (back: boolean, delay = 0) =>
-      play(
-        light.animate(
-          back
-            ? [{ offsetDistance: '100%', opacity: 1 }, { offsetDistance: '6%', opacity: 1, offset: 0.92 }, { offsetDistance: '0%', opacity: 0 }]
-            : [{ offsetDistance: '0%', opacity: 0 }, { offsetDistance: '6%', opacity: 1, offset: 0.12 }, { offsetDistance: '100%', opacity: 1 }],
-          { duration: back ? 1300 : 1500, delay, easing: 'cubic-bezier(.45,.05,.35,1)', fill: 'both' },
-        ),
+    const leg = (back: boolean, delay = 0) => {
+      const timing: KeyframeAnimationOptions = {
+        duration: back ? 1300 : 1500, delay, easing: 'cubic-bezier(.38,.12,.42,1)', fill: 'both',
+      };
+      trail.setAttribute('class', back ? current!.outcome : 'out');
+      const tail = trail.animate([
+        { strokeDashoffset: back ? -100 : 16, opacity: 0 },
+        { opacity: 1, offset: .18 },
+        { opacity: 1, offset: .8 },
+        { strokeDashoffset: back ? 0 : -84, opacity: 0 },
+      ], timing);
+      const head = light.animate(
+        back
+          ? [{ offsetDistance: '100%', opacity: 1 }, { offsetDistance: '6%', opacity: 1, offset: 0.94 }, { offsetDistance: '0%', opacity: 0 }]
+          : [{ offsetDistance: '0%', opacity: 0 }, { offsetDistance: '6%', opacity: 1, offset: 0.06 }, { offsetDistance: '100%', opacity: 1 }],
+        timing,
       );
+      return Promise.all([play(head), play(tail)]);
+    };
     const run = async () => {
       for (let delay = wait; (current = queue.shift()); delay = 0) {
         const c = people();
@@ -198,15 +233,13 @@ export function Live() {
         if (!current.movedOn) shine(h.key, current.outcome, 1150);
         await leg(true, 180);
       }
-      light.remove();
-      air.delete(call);
     };
     air.set(call, { stop, next: (more) => void queue.splice(0, queue.length, ...[...queue, ...more].slice(-LEGS)), place });
-    run().catch(() => {});
+    run().then(() => stop(false), () => stop());
   }
 
   function draw(news: Try[]) {
-    if (!shown() || !sky || calm.matches) return;
+    if (!shown() || !sky || !trails || calm.matches) return;
     flights(news, new Set(air.keys())).forEach((f, i) => {
       const flying = air.get(f.call);
       if (flying) flying.next(f.tries);
@@ -230,6 +263,11 @@ export function Live() {
       if (!same && last) answer = await api<TrafficAnswer>('/api/proxy/traffic', { after: 0 });
       const at = performance.now();
       const live = fresh(answer.tries, same ? last : 0, answer.now, mine.draws() && !document.hidden);
+      if (!same) {
+        land();
+        setPicked(null);
+        setHovered(null);
+      }
       setBegan(answer.since);
       setAhead(answer.now - Date.now());
       setRests(answer.rests.map((r) => ({ ...r, until: at + r.ms })));
@@ -250,7 +288,12 @@ export function Live() {
   createEffect(on(gaps, sight.lose, { defer: true }));
   createEffect(on([changes, running], () => void look()));
   createEffect(on(ground, () => air.forEach((a) => a.place()), { defer: true }));
-  createEffect(on(shown, (s) => s || land(), { defer: true }));
+  createEffect(() => {
+    if (!shown()) land();
+    const visible = shown() ? latest() : [];
+    setPicked((id) => id !== null && visible.includes(id) ? id : null);
+    setHovered((id) => id !== null && visible.includes(id) ? id : null);
+  });
   onMount(() => {
     const seen = () => {
       if (document.hidden) {
@@ -274,13 +317,6 @@ export function Live() {
     });
   });
 
-  const said = () => {
-    const c = counts();
-    const parts = (['ok', 'refused', 'failed', 'canceled'] as const).filter((o) => c[o]).map((o) => `${c[o]} ${WORDS[o]}`);
-    if (c.moving) parts.push(`${c.moving} trying another target`);
-    const more = c.elsewhere ? ` ${c.elsewhere} ${c.elsewhere === 1 ? 'was' : 'were'} sent to another target after a refusal.` : '';
-    return `${c.asks} ${c.asks === 1 ? 'request' : 'requests'} ${reach(tries(), began(), serverNow(), clock)}: ${parts.join(', ')}.${more}`;
-  };
   const quota = (s: Stop) => {
     const c = store.s!.credentials.find((c) => c.provider === s.provider && c.name === s.login && (c.accountId ?? null) === s.account);
     return c ? tightest(store.s!, c) : null;
@@ -297,7 +333,7 @@ export function Live() {
   return (
     <div ref={root}>
       <Show when={running() && began()}>
-        <section class="live" aria-label="Requests through the API proxy">
+        <section class="live" classList={{ busy: busy() }} aria-label="Requests through the API proxy">
         <Show
           when={busy()}
           fallback={
@@ -308,9 +344,20 @@ export function Live() {
             <h2>
               <a href={href({ page: 'proxy' })}>API proxy</a>
             </h2>
-            <p>{said()}</p>
+            <p><b>{counts().asks}</b> {counts().asks === 1 ? 'request' : 'requests'} {reach(tries(), began(), serverNow(), clock)}</p>
+            <div class="live-counts">
+              <For each={['ok', 'refused', 'failed', 'canceled'] as const}>
+                {(o) => (
+                  <Show when={counts()[o]}>
+                    <span><Mark outcome={o} /> {counts()[o]} {WORDS[o]}</span>
+                  </Show>
+                )}
+              </For>
+              <Show when={counts().moving}><span>{counts().moving} trying another target</span></Show>
+              <Show when={counts().elsewhere}><span>{counts().elsewhere} rerouted after refusal</span></Show>
+            </div>
             <button
-              class="linkish"
+              class="live-fold"
               aria-expanded={!folded()}
               aria-controls="live-body"
               onClick={() => {
@@ -319,47 +366,89 @@ export function Live() {
               }}
             >
               {folded() ? 'Show' : 'Hide'}
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" /></svg>
             </button>
           </header>
           <div id="live-body" hidden={folded()}>
             <Show when={shown() && ground()}>
               {(p) => (
-                <div class="live-map" ref={map} style={{ height: `${p().height}px` }} aria-hidden="true">
-                  <svg class="live-lines" width={width()} height={p().height}>
-                    <For each={[...people()!.links, ...people()!.hops]}>
-                      {(l) => <path d={line(p(), l)} classList={{ asleep: asleep(l) }} />}
+                <div class="live-field" aria-hidden="true" style={{ padding: `14px ${inset}px 20px` }}>
+                  <div class="live-columns" style={{ 'grid-template-columns': `repeat(3, ${p().width}px)` }}>
+                    <span>API key</span><span>Model</span><span>Login</span>
+                  </div>
+                  <div class="live-map" classList={{ tracing: !!traced() }} ref={map} style={{ height: `${p().height}px`, '--stop-height': `${TALL}px` }}>
+                    <svg class="live-lines" width={mapWidth()} height={p().height}>
+                      <For each={[...people()!.links, ...people()!.hops]}>
+                        {(l) => <path d={line(p(), l)} classList={{ asleep: asleep(l), traced: traced()?.includes(l) }} />}
+                      </For>
+                      <g class="live-trails" ref={trails} />
+                    </svg>
+                    <div class="live-sky" ref={sky} />
+                    <For each={[...stops().keys()]}>
+                      {(id) => {
+                        const s = () => stops().get(id) ?? gone;
+                        const box = () => p().boxes.get(id) ?? nowhere;
+                        return (
+                          <div
+                            class="live-stop"
+                            classList={{ lump: s().others > 0, resting: restOf(s()).length > 0, traced: traced()?.stops.has(id) }}
+                            data-stop={id}
+                            title={s().name}
+                            style={{ transform: `translate(${box().x}px, ${box().y}px)`, width: `${box().w}px` }}
+                          >
+                            <i />
+                            <Show when={id.startsWith('k')}>
+                              <svg class="live-key" viewBox="0 0 20 20">
+                                <path d="M9 10a5 5 0 1 1 2 2l-2 2H7v2H5v2H2v-3z" />
+                                <circle cx="14" cy="6" r="1" />
+                              </svg>
+                            </Show>
+                            <Show when={s().provider}>{(provider) => <ProviderIcon provider={provider()} />}</Show>
+                            <span>
+                              <b>{s().name}</b>
+                              <Show when={quota(s())}>{(w) => <em>{Math.round(w().usedPercent)}%</em>}</Show>
+                              <small>{under(s())}</small>
+                            </span>
+                          </div>
+                        );
+                      }}
                     </For>
-                  </svg>
-                  <div class="live-sky" ref={sky} />
-                  <For each={[...stops().keys()]}>
-                    {(id) => {
-                      const s = () => stops().get(id) ?? gone;
-                      const box = () => p().boxes.get(id) ?? nowhere;
-                      return (
-                        <div
-                          class="live-stop"
-                          classList={{ lump: s().others > 0, resting: restOf(s()).length > 0 }}
-                          data-stop={id}
-                          title={s().name}
-                          style={{ transform: `translate(${box().x}px, ${box().y}px)`, width: `${box().w}px` }}
-                        >
-                          <i />
-                          <Show when={s().provider}>{(provider) => <ProviderIcon provider={provider()} />}</Show>
-                          <span>
-                            <b>{s().name}</b>
-                            <Show when={quota(s())}>{(w) => <em>{Math.round(w().usedPercent)}%</em>}</Show>
-                            <small>{under(s())}</small>
-                          </span>
-                        </div>
-                      );
-                    }}
-                  </For>
+                  </div>
                 </div>
               )}
             </Show>
             <ol class="live-latest" classList={{ alone: !ground() }}>
-              <For each={[...calls().keys()].slice(ground() ? -2 : -3).reverse()}>
-                {(call) => <Show when={calls().get(call)}>{(a) => <Account ask={a()} />}</Show>}
+              <For each={latest()}>
+                {(call) => (
+                  <li>
+                    <Show when={calls().get(call)}>
+                      {(a) => (
+                        <Show when={ground()} fallback={<div class="live-row"><Account ask={a()} /></div>}>
+                          <button
+                            class="live-row"
+                            aria-pressed={picked() === call}
+                            title="Highlight this route"
+                            onPointerEnter={(e) => e.pointerType === 'mouse' && setHovered(call)}
+                            onPointerLeave={() => setHovered(null)}
+                            onClick={() => {
+                              setHovered(null);
+                              setPicked(picked() === call ? null : call);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                setHovered(null);
+                                setPicked(null);
+                              }
+                            }}
+                          >
+                            <span class="sr">Highlight route</span>
+                            <Account ask={a()} />
+                          </button>
+                        </Show>
+                      )}
+                    </Show>
+                  </li>
+                )}
               </For>
             </ol>
           </div>
@@ -374,9 +463,10 @@ export function Live() {
               )}
             </For>
             {resting().length > 3 ? `So are ${resting().length - 3} more. ` : ''}
-            {busy()
-              ? 'Requests show here once they have ended, and only those sent through the API proxy. A CLI that talks to its provider itself does not.'
-              : ''}
+            <Show when={busy()}>
+              Routes appear after each attempt ends. Direct CLI traffic is excluded.
+              <Show when={ground()}> Select a request to highlight its route.</Show>
+            </Show>
           </p>
         </Show>
         </section>
