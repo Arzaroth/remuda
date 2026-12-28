@@ -103,7 +103,10 @@ Add a login.
   its Automation tab.
   It has two tabs. Logins shows the CLI's tile, then its logins as a list
   that can be ordered as stored, by most headroom or by name (kept in
-  `localStorage`). Automation holds the CLI's auto mode and keep-warm
+  `localStorage`). Find a login matches the name, label, email or plan when
+  there are several logins. Hiding a row leaves its open editor intact.
+  Sorting and priority changes move the affected rows in place unless the
+  browser requests reduced motion. Automation holds the CLI's auto mode and keep-warm
   settings (below); its tab says "unsaved" while edits wait for Save.
 - **One row per stored login**: a state dot, the name, label and email,
   the plan and state pills (the plan is TokenGauge's when the credential
@@ -148,7 +151,11 @@ Add a login.
   cancels, asking for a second click ("Discard?") when the value was changed.
   An open editor, and what was typed in it, survives the list being
   redrawn after another action.
-- **API proxy** ([proxy.md](proxy.md)): an on/off switch and whether it
+- **Routing** shows counts from the draft. Jump to account groups,
+  policies, project rules or the launch preview. The API aliases tab links
+  to its aliases and scoped key form. See [routing.md](routing.md).
+- **API proxy** ([proxy.md](proxy.md)) separates network controls and
+  routed models from client setup. It shows an on/off switch and whether it
   listens, an OpenAI / Claude / Gemini switch that shows that protocol's base URL with
   a copy button, the access key masked with show and copy buttons (a picker
   when there are several), the two shell `export` lines that protocol's
@@ -160,8 +167,12 @@ Add a login.
   the formats its endpoint speaks. The protocol last picked is remembered.
   Gemini uses the root URL. The page warns when Gemini CLI needs HTTPS
   on the LAN ([tests](../../web/src/proxy.test.ts)).
+- **Log** groups events by day and combines search with CLI, event type
+  and failures-only filters. See [log.md](log.md).
 - **Status**: the vitals `remuda doctor` checks ([doctor.md](doctor.md)),
-  one row each with a dot for its level, its fix and, behind a toggle, its
+  with counts and proportions by level. Selecting a level filters only the
+  local checks. Watched machines remain visible. Each row has a level label,
+  its fix and, behind a toggle, its
   items (what the last refresh skipped or failed on, TokenGauge's errors, the
   logins to sign in again); and the store's path.
 - **Versions**: a card each for remuda and TokenGauge with the version
@@ -175,7 +186,9 @@ Add a login.
   latest when none is, for the tool picked: the CHANGELOG section GitHub's
   release carries, its `###` headings as labels, up to the first `##`
   (GitHub's generated list of pull requests), with bold, code and `http(s)`
-  links rendered and anything else as text (`notes.ts`). GitHub is asked
+  links rendered and anything else as text (`notes.ts`). Each tool has a
+  direct button to its notes. The first release starts open and the others
+  expand individually. GitHub is asked
   when the page opens, at most every 15 minutes, and on Check for updates.
   Updating remuda is selvedge's `apply`, as `remuda --update`, then `remuda
   sync-units` a second after the answer; under the service that restarts
@@ -635,6 +648,9 @@ The view, the pace, the future usage and each CLI's window are kept in
 
 ## Auto mode
 
+The editor numbers selected logins in priority order. A timed schedule shows
+its hours on a 24-hour scale. Overnight ranges wrap around midnight.
+
 While auto mode is on, the Automation tab opens with what its last round decided
 ([auto-mode.md](auto-mode.md)): the rule in force, every login weighed with
 its place, its window closest to its ceiling (and its score, with `balance`)
@@ -694,7 +710,7 @@ machine's addresses to tick, `0.0.0.0` last. It says there that plain http
 outside Tailscale carries the password in clear. A change that would cut off
 the browser making it asks for a second click (`remote.ts` `cutsOff`).
 
-Opened from another machine, the page first shows a password form. The sidebar then has Sign out,
+Opened from another machine, the page first shows the host and a password form. The sidebar then has Sign out,
 and Add a login says the sign-in ends with a code, for Claude and Codex, since
 the browser is not on remuda's machine.
 
@@ -740,6 +756,10 @@ the switch updates only that key and never starts a sign-in. The server
 checks its current value before storing a login.
 
 ## Sources
+
+- [Login search](../../web/src/components/Find.tsx), [row movement](../../web/src/motion.ts), [priority and schedules](../../web/src/components/AutoMode.tsx) and [config tests](../../web/src/config.test.ts)
+- [Activity filters](../../web/src/log.ts) and [log tests](../../web/src/log.test.ts)
+- [Diagnostic filters](../../web/src/components/Health.tsx), [level tests](../../web/src/vitals.test.ts), [release navigation](../../web/src/components/Versions.tsx) and [notes tests](../../web/src/notes.test.ts)
 
 - [Certificate and watch controls](../../web/src/components/Pairing.tsx), [pairing details tests](../../web/src/proxy.test.ts) and [local session tests](../../src/serve.rs) `watched_logins_are_local_and_never_include_keys`
 

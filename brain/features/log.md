@@ -42,8 +42,11 @@ first, in local time. `NAME` narrows to a provider (`claude`), a login
 the name the login had at the time.
 
 The page's Log, in the sidebar, shows the latest 500 (`GET /api/log`), newest
-first and grouped by day, narrowed by CLI or to failures. A new line wakes the
-page as a store change does.
+first and grouped by local day. Combine CLI, event type and failures-only
+filters with a case-insensitive search of the login, provider, event type,
+message or source label. The timeline counts matching events and failures
+in each day. These filters stay on the page. A new line wakes the page as
+a store change does.
 
 ## Where it is
 
