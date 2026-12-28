@@ -16,8 +16,9 @@ export function createInspection<T extends string | number = string>() {
     setSelected(null);
     preview(null);
   };
-  const retain = (keys: T[]) => {
-    const visible = (key: T | null) => (key !== null && keys.includes(key) ? key : null);
+  const retain = (keys: T[] | ((key: T) => boolean)) => {
+    const matches = typeof keys === 'function' ? keys : (key: T) => keys.includes(key);
+    const visible = (key: T | null) => (key !== null && matches(key) ? key : null);
     setPinned(visible);
     setSelected(visible);
     preview(visible);

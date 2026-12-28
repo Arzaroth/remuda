@@ -91,6 +91,10 @@ function PoolChart(props: {
 }) {
   const [w, setW] = createSignal(720);
   const picked = createInspection<number>();
+  createEffect(() => {
+    const { from, to } = props;
+    picked.retain((at) => at >= from && at <= to);
+  });
   let figure!: HTMLElement;
   let svg!: SVGSVGElement;
   onMount(() => {
