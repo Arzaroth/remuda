@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Quota keeps recorded readings across resets when TokenGauge has saved them.
+  The reset form labels each field and lists the CLIs in use.
+- Value shows one weekly table per account, including weeks without a
+  recorded plan. Estimates still compare weeks within each plan period.
+
 ## [0.58.0] - 2026-12-27
 
 ### Added

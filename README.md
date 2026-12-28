@@ -449,7 +449,7 @@ again), and, when
 usage, read from TokenGauge's snapshot (only the login in use before
 TokenGauge 0.37). A Quota view pools every login of a CLI into one
 allowance and charts it over two weeks: what was left as TokenGauge recorded
-it (0.54 or later), and where it heads at the burn of the last 1, 3 or 6
+it (0.54 or later, with closed windows from 0.61), and where it heads at the burn of the last 1, 3 or 6
 hours, each reset filling its login back up, with each login's own burn
 and when it runs dry beside it. A Versions view sets the installed remuda and
 TokenGauge beside their latest releases and updates either. It keeps itself current: a change made from the CLI, by the
@@ -475,7 +475,8 @@ CLIs, so it starts from when you install this version.
 Its Value view turns that into what a week of each login bought: API dollars
 per percent of the weekly allowance, week by week, so a plan whose limits were
 raised or cut shows as a step (TokenGauge 0.56 or later, which records each
-week as it closes). Choose **Fable only** to measure Fable spend against its
+week as it closes). One account keeps a single table across plan changes.
+Estimates stay within each plan period. Choose **Fable only** to measure Fable spend against its
 own limit. When you reset Fable, Value starts that meter at zero. The weekly
 meter retains other models' usage, so Value measures weekly changes from
 the first reading after the reset and shows any spend excluded before it.
