@@ -397,6 +397,23 @@ describe('value', () => {
     expect(removed(old, undefined)).toBe(false);
   });
 
+  it('shows one history per account while preserving plan boundaries, filters and account reuse', () => {
+    const team = [{ name: 'Team', at: 2, weight: 6.25 }];
+    const ps = plans([
+      week(0, { account: 'different' }), week(1), week(2),
+      week(3, { plans: team, open: true }), week(4, { provider: 'claude' }),
+    ]);
+    const result = arrange(ps, FILTERS, undefined, 40 * DAY);
+    expect(result.shown).toHaveLength(3);
+    const card = result.shown[1];
+    expect(card.weeks.map((w) => w.openedAt)).toEqual([7 * DAY, 14 * DAY, 21 * DAY]);
+    expect(card.periods.map((r) => [planLabel(r.plan), r.weeks.length])).toEqual([['Team', 1], ['Plan unrecorded', 2]]);
+    const closed = arrange(ps, { ...FILTERS, open: true }, undefined, 40 * DAY);
+    expect(closed.shown[1].hidden).toBe(1);
+    expect(closed.empty).toHaveLength(0);
+    expect(planLabel(closed.shown[1].plan)).toBe('Plan unrecorded');
+  });
+
   it('arranges the logins left after the filters and names those it left out', () => {
     const logins: Record<string, Login> = {
       'd-work': { provider: 'codex', name: 'work' },
