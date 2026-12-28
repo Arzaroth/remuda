@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { brand } from '../brand';
 import { DAY, HOUR } from '../format';
 import { act, now, store } from '../state';
@@ -239,11 +239,14 @@ function Fig(props: { label: string; value: string; note: string; lead?: boolean
 }
 
 function PlannedResets(props: { id: string | null }) {
-  const [picked, setPicked] = createSignal('');
+  const [picked, setPicked] = createSignal<string | undefined>('');
   const providers = () => inUse(store.s!);
   const provider = () => props.id || resetProvider(
     providers().map((p) => p.id), picked(), providers().find((p) => windows(p.id).length)?.id,
   );
+  createEffect(() => {
+    if (picked() && !provider()) setPicked(undefined);
+  });
   const [busy, setBusy] = createSignal(false);
   const plans = () => (store.s?.plannedResets ?? []).filter((p) => (!props.id || p.provider === props.id) && p.at > now() - HOUR);
   const logins = () => store.s?.credentials.filter((c) => c.provider === provider()) ?? [];

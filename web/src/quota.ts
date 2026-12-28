@@ -20,8 +20,8 @@ export type Instance = { opened: number | null; samples: Point[] };
 export type Point = [number, number];
 export type Refill = { at: number; gain: number; name: string; planned?: boolean };
 
-export function resetProvider(ids: string[], picked: string, preferred?: string) {
-  return picked ? ids.find((id) => id === picked) : preferred ?? ids[0];
+export function resetProvider(ids: string[], picked: string | undefined, preferred?: string) {
+  return picked === '' ? preferred ?? ids[0] : ids.find((id) => id === picked);
 }
 
 export function localReset(value: string): string | null {
