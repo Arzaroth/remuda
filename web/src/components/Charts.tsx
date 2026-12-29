@@ -12,7 +12,7 @@ export const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString
 
 export function onChartDismiss(figure: HTMLElement, dismiss: () => void) {
   const outside = (e: PointerEvent) => {
-    if (!figure.contains(e.target as Node)) dismiss();
+    if (e.isPrimary && !figure.contains(e.target as Node)) dismiss();
   };
   const escape = (e: KeyboardEvent) => {
     if (e.key === 'Escape') dismiss();
