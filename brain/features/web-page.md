@@ -155,7 +155,8 @@ Add a login.
   redrawn after another action.
 - **Routing** shows counts from the draft. Jump to account groups,
   policies, project rules or the launch preview. The API aliases tab links
-  to its aliases and scoped key form. See [routing.md](routing.md).
+  to its aliases and scoped key form. The jumps are disabled while Save
+  or Revert makes the forms unavailable. See [routing.md](routing.md).
 - **API proxy** ([proxy.md](proxy.md)) separates network controls and
   routed models from client setup. It shows an on/off switch and whether it
   listens, an OpenAI / Claude / Gemini switch that shows that protocol's base URL with
@@ -652,6 +653,8 @@ The view, the pace, the future usage and each CLI's window are kept in
 
 The editor numbers selected logins in priority order. A timed schedule shows
 its hours on a 24-hour scale. Overnight ranges wrap around midnight.
+`00:00-24:00` fills the whole band. Only the time input displays the end
+as `00:00` ([schedule tests](../../web/src/config.test.ts)).
 
 While auto mode is on, the Automation tab opens with what its last round decided
 ([auto-mode.md](auto-mode.md)): the rule in force, every login weighed with
