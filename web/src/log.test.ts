@@ -28,6 +28,19 @@ describe('the log', () => {
     ]);
   });
 
+  it('combines search with the event type, CLI and outcome before grouping days', () => {
+    const sample: LogEvent[] = [...events, { ...events[2], by: 'auto', kind: 'refresh', message: 'Session ended' }];
+    const filter = { provider: 'claude', failures: true, kind: 'refresh' } as const;
+    for (const query of ['  PERso ', 'by auto mode', 'ended', 'refresh', ' ']) {
+      expect(days(sample, { ...filter, query })).toEqual([
+        { key: '2026-10-22', at: events[2].at, events: [sample[4]] },
+      ]);
+    }
+    expect(days(sample, { ...filter, query: 'work' })).toEqual([]);
+    expect(days(sample, { ...filter, provider: 'codex' })).toEqual([]);
+    expect(days(sample, { ...filter, kind: 'proxy' })).toEqual([]);
+  });
+
   it('narrows to a CLI and to failures', () => {
     expect(days(events, { provider: 'claude', failures: false }).flatMap((d) => d.events)).toHaveLength(2);
     const failed = days(events, { provider: null, failures: true }).flatMap((d) => d.events.map(subject));

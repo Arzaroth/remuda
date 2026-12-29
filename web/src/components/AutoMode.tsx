@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
 import { api } from '../api';
+import { reorder } from '../motion';
 import { brand } from '../brand';
 import {
   advancedOnly,
@@ -308,6 +309,7 @@ function Order(props: { p: Provider; simple: boolean }) {
   const a = () => draft.c.auto?.[props.p.id] ?? {};
   const set = (fn: (a: ReturnType<typeof auto>) => void) => edit((c) => fn(auto(c, props.p.id)));
   const picked = () => a().logins ?? [];
+  let list!: HTMLOListElement;
   const rows = () => ordered(a(), namesOf(props.p.id));
   const cred = (name: string) => loginsOf(store.s!, props.p.id).find((c) => c.name === name);
   const placeholder = () => a().ceiling ?? 100;
@@ -316,7 +318,7 @@ function Order(props: { p: Provider; simple: boolean }) {
     return c ? ownWindows(store.s!, c) : null;
   };
   return (
-    <ol class="order">
+    <ol class="order" ref={list}>
       <For each={rows()} fallback={<li class="aside">No stored logins</li>}>
         {(name) => {
           const i = () => picked().indexOf(name);
@@ -327,7 +329,7 @@ function Order(props: { p: Provider; simple: boolean }) {
                 <input
                   type="checkbox"
                   checked={i() >= 0}
-                  onChange={() => set((x) => toggleLogin(x, name, !!cred(name)))}
+                  onChange={() => reorder(list, () => set((x) => toggleLogin(x, name, !!cred(name))))}
                 />
                 <span class="spec">{name}</span>
                 <Show when={!cred(name)}>
@@ -339,7 +341,7 @@ function Order(props: { p: Provider; simple: boolean }) {
                   class="btn icon"
                   title={`Use ${name} earlier`}
                   disabled={i() <= 0}
-                  onClick={() => set((x) => moveLogin(x, name, -1))}
+                  onClick={() => reorder(list, () => set((x) => moveLogin(x, name, -1)))}
                 >
                   &uarr;
                 </button>
@@ -347,7 +349,7 @@ function Order(props: { p: Provider; simple: boolean }) {
                   class="btn icon"
                   title={`Use ${name} later`}
                   disabled={i() < 0 || i() === picked().length - 1}
-                  onClick={() => set((x) => moveLogin(x, name, 1))}
+                  onClick={() => reorder(list, () => set((x) => moveLogin(x, name, 1)))}
                 >
                   &darr;
                 </button>
@@ -437,8 +439,7 @@ function ProviderCard(props: { p: Provider; problems: Problem[] }) {
         </button>
       </div>
       <p class="aside">
-        remuda uses the first login of the list that is under its ceiling, and moves down the list when one fills up. Once
-        an earlier login has room again, it goes back to it.
+        Remuda picks the first login below its ceiling and returns to it when it has room again.
         <Show when={!simple() && a().balance}> Within a tier, it spends first the headroom a reset is about to wipe.</Show>
       </p>
       <Show when={status()}>{(s) => <Now s={s()} provider={props.p.id} />}</Show>
@@ -467,8 +468,12 @@ function ProviderCard(props: { p: Provider; problems: Problem[] }) {
         </div>
       </Show>
       <div class="pickable">
+        <div class="priority-title">
+          <h3>Login priority</h3>
+          <span>{a().logins?.length ?? 0} selected</span>
+        </div>
         <span class="aside">
-          {simple() && !hidden().length ? 'Logins, in the order it uses them' : 'Logins it may pick when no rule is in force, in order'}
+          {simple() && !hidden().length ? 'Use the arrows to change the order.' : 'This order applies when no rule is in force.'}
         </span>
         <Order p={props.p} simple={simple() && !hidden().length} />
       </div>
@@ -644,6 +649,26 @@ function KeepWarm(props: { p: Provider; problems: Problem[] }) {
 
 const warmProblems = (problems: Problem[], id: string) => problems.filter((p) => p.at === `warm.${id}`);
 
+function TimeBand(props: { start: string; end: string }) {
+  const position = (time: string) => {
+    const [hour, minute] = time.split(':').map(Number);
+    return 100 * (hour * 60 + minute) / 1440;
+  };
+  const start = () => position(props.start);
+  const end = () => position(props.end);
+  return (
+    <Show when={start() !== end()}>
+      <div class="time-band" aria-hidden="true">
+        <div>
+          <i style={{ left: start() + '%', right: (start() > end() ? 0 : 100 - end()) + '%' }} />
+          <Show when={start() > end() && end() > 0}><i style={{ left: '0', width: end() + '%' }} /></Show>
+        </div>
+        <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
+      </div>
+    </Show>
+  );
+}
+
 function ScheduleRow(props: { name: string }) {
   const s = () => draft.c.schedules![props.name];
   const h = () => hours(s().hours);
@@ -723,13 +748,14 @@ function ScheduleRow(props: { name: string }) {
               <input
                 type="time"
                 aria-label="To"
-                value={hh().end}
+                value={hh().end === '24:00' ? '00:00' : hh().end}
                 onChange={(e) => set((x) => (x.hours = `${hh().start}-${e.currentTarget.value}`))}
               />
             </>
           )}
         </Show>
       </div>
+      <Show when={h()}>{(span) => <TimeBand start={span().start} end={span().end} />}</Show>
     </div>
   );
 }
@@ -815,11 +841,6 @@ export function AutoMode(props: { providers: Provider[] }) {
 
   return (
     <section class="auto">
-      <Show when={saved()}>
-        <p class="aside">
-          Saved in <code>{saved()!.path}</code>
-        </p>
-      </Show>
       <Show when={typeof store.s!.auto?.error === 'string'}>
         <div class="note">Auto mode is stopped: {store.s!.auto!.error as string}</div>
       </Show>
@@ -855,6 +876,7 @@ export function AutoMode(props: { providers: Provider[] }) {
           </div>
         </div>
         <Problems list={elsewhere()} />
+        <p class="aside config-path">Configuration file <code>{saved()!.path}</code></p>
       </Show>
       <Show when={dirty()}>
         <div class="savebar">

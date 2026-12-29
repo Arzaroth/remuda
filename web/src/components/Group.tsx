@@ -1,4 +1,4 @@
-import { createSignal, For, Match, onMount, Show, Switch } from 'solid-js';
+import { createMemo, createSignal, For, Match, onMount, Show, Switch } from 'solid-js';
 import { createConfirm } from '../confirm';
 import { bankedRows, type BankedRow } from '../banked';
 import { ago, date, DAY, HOUR, span, until, usedTone } from '../format';
@@ -9,6 +9,8 @@ import { carriedSince, dropping, dropsLive, liveOf, loginsOf, overwrite, planFor
 import { warmLine } from '../warm';
 import { remember, remembered } from '../storage';
 import { Icon } from './Icon';
+import { Find } from './Find';
+import { reorder } from '../motion';
 import { Meter } from './Meter';
 
 type Order = 'store' | 'headroom' | 'name';
@@ -28,23 +30,30 @@ const headroom = (c: Credential) => {
 
 export function Logins(props: { p: Provider }) {
   const s = () => store.s!;
+  const [query, setQuery] = createSignal('');
+  let list!: HTMLDivElement;
   const creds = () => {
     const all = loginsOf(s(), props.p.id);
     if (order() === 'name') return [...all].sort((a, b) => a.name.localeCompare(b.name));
     if (order() === 'headroom') return [...all].sort((a, b) => headroom(b) - headroom(a) || 0);
     return all;
   };
+  const visible = createMemo(() => {
+    const term = query().trim().toLowerCase();
+    return new Set(creds().filter((c) => !term || [c.name, c.label, c.email, planFor(s(), c)]
+      .some((v) => v?.toLowerCase().includes(term))));
+  });
   const live = () => liveOf(s(), props.p.id);
   const pick = (o: Order) => {
-    setOrder(o);
+    reorder(list, () => setOrder(o));
     remember('remuda-order', o);
   };
   return (
     <section class="logins">
       <Show when={live()}>{(l) => <LiveNote p={props.p} live={l()} />}</Show>
-      <Show when={creds().length > 1}>
+      <Show when={creds().length > 1 || query()}>
         <div class="list-tools">
-          <span class="aside">Order</span>
+          <Find label="Find a login" value={query()} change={setQuery} count={visible().size} />
           <div class="seg" role="group" aria-label="Order logins">
             <button aria-pressed={order() === 'store'} onClick={() => pick('store')}>
               As stored
@@ -58,16 +67,16 @@ export function Logins(props: { p: Provider }) {
           </div>
         </div>
       </Show>
-      <div class="list">
-        <For
-          each={creds()}
-          fallback={
-            <div class="empty">
-              No stored {props.p.name} logins yet. Import the one in use above, or add one with Add a login.
-            </div>
-          }
-        >
-          {(c) => <Row c={c} live={live()} />}
+      <div class="list" ref={list}>
+        <Show when={!visible().size}>
+          <div class="empty">
+            <Show when={creds().length} fallback={<>No stored {props.p.name} logins yet. Import the one in use above, or add one with Add a login.</>}>
+              No matching login. <button class="linkish" onClick={() => setQuery('')}>Show all</button>
+            </Show>
+          </div>
+        </Show>
+        <For each={creds()}>
+          {(c) => <Row c={c} live={live()} hidden={!visible().has(c)} />}
         </For>
       </div>
     </section>
@@ -282,7 +291,7 @@ function Editor(props: {
   );
 }
 
-function Row(props: { c: Credential; live: Live | undefined }) {
+function Row(props: { c: Credential; live: Live | undefined; hidden: boolean }) {
   const c = () => props.c;
   const unverified = () => c().verified === false;
   const spec = () => `${c().provider}/${c().name}`;
@@ -382,7 +391,7 @@ function Row(props: { c: Credential; live: Live | undefined }) {
   const tokenLeft = () => (c().expiresAt == null ? null : c().expiresAt! - now());
 
   return (
-    <article class="login" classList={{ active: c().active, open: expanded() }}>
+    <article class="login" hidden={props.hidden} classList={{ active: c().active, open: expanded() }}>
       <div class="login-main">
         <span class="state" classList={{ on: c().active }} aria-hidden="true" />
         <div class="who">

@@ -1,8 +1,9 @@
-import { createEffect, createSignal, For, Index, onMount, Show } from 'solid-js';
+import { batch, createEffect, createSignal, For, Index, onMount, Show } from 'solid-js';
 import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
 import { rename, type Rules, type Group } from '../routing';
 import { scopeLabel, setPicked } from '../proxy';
 import { canonical } from '../config';
+import { jump } from '../motion';
 import { api } from '../api';
 import { load, store, toast } from '../state';
 import { AutoMode } from './AutoMode';
@@ -111,7 +112,7 @@ function Preview() {
     }
   };
   return (
-    <form class="auto-card routing-preview" onSubmit={check}>
+    <form class="auto-card routing-preview" id="route-preview" tabIndex={-1} onSubmit={check}>
       <h2>Preview a launch</h2>
       <div class="route-row">
         <select aria-label="CLI" onChange={(e) => setProvider(e.currentTarget.value)}>
@@ -146,12 +147,12 @@ function Preview() {
       </Show>
       <Show when={result()?.decision}>
         {(d) => (
-          <div class="auto-now" aria-live="polite">
+          <div class="auto-now route-result" aria-live="polite">
             <For each={d().matched}>
               {(match, i) => (
-                <span>
-                  {match} → <b>{d().policies[i()]}</b>
-                </span>
+                <div class="route-path">
+                  <span>{match}</span><b>{d().policies[i()]}</b>
+                </div>
               )}
             </For>
             <Show when={d().requested}>Requested {d().requested}</Show>
@@ -208,7 +209,7 @@ function ScopedKey() {
     }
   };
   return (
-    <div class="auto-card">
+    <div class="auto-card" id="route-key" tabIndex={-1}>
       <h2>Scoped access key</h2>
       <p class="aside">
         Each request must name one of its aliases and satisfy both policies. A fallback answers any other model instead
@@ -265,8 +266,10 @@ export function Routing() {
         '/api/routing',
         save ? { version: saved()!.version, routing: unwrap(rules()) } : undefined,
       );
-      setSaved(current);
-      setDraft('rules', reconcile(structuredClone(current.routing)));
+      batch(() => {
+        setDraft('rules', reconcile(structuredClone(current.routing)));
+        setSaved(current);
+      });
       setError('');
       if (save) toast('Routing saved');
     } catch (e) {
@@ -279,6 +282,10 @@ export function Routing() {
     if (!dirty()) void fetchRules();
   });
   const policy = () => rules().policies[0]?.name ?? '';
+  const sections = () => tab() === 'Projects'
+    ? [['groups', 'Account groups', rules().groups.length], ['policies', 'Policies', rules().policies.length],
+       ['projects', 'Project rules', rules().projects.length], ['preview', 'Preview', null]] as const
+    : [['aliases', 'Model aliases', rules().aliases.length], ['key', 'Scoped key', null]] as const;
   return (
     <div class="page routing">
       <header class="page-head">
@@ -296,6 +303,9 @@ export function Routing() {
           )}
         </For>
       </div>
+      <Show when={busy() && !saved() && tab() !== 'Global auto mode'}>
+        <p class="aside" role="status">Loading routing settings…</p>
+      </Show>
       <Show when={error()}>
         <div role="alert" class="note">
           {error()}{' '}
@@ -315,12 +325,23 @@ export function Routing() {
                   : 'Routing is off until you save. Strict mode will refuse unmatched launches through Remuda.'}
               </div>
             </Show>
+            <nav class="route-jumps" aria-label="Jump to routing section">
+              <For each={sections()}>
+                {([id, label, count]) => (
+                  <button type="button" disabled={busy()} onClick={() => jump(document.getElementById('route-' + id)!)}>
+                    <Show when={count !== null}><b>{count}</b></Show>
+                    {label}
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10m-5-5 5 5 5-5" /></svg>
+                  </button>
+                )}
+              </For>
+            </nav>
             <div class="auto-grid" inert={busy()}>
               <div class="auto-side">
                 <Show
                   when={tab() === 'Projects'}
                   fallback={
-                    <div class="auto-card">
+                    <div class="auto-card" id="route-aliases" tabIndex={-1}>
                       <div class="auto-card-head">
                         <h2>Model aliases</h2>
                         <button
@@ -388,7 +409,7 @@ export function Routing() {
                     </div>
                   }
                 >
-                  <div class="auto-card">
+                  <div class="auto-card" id="route-groups" tabIndex={-1}>
                     <div class="auto-card-head">
                       <h2>Account groups</h2>
                       <button class="btn" onClick={() => edit((r) => r.groups.push({ name: '', accounts: [] }))}>
@@ -421,7 +442,7 @@ export function Routing() {
                       )}
                     </Index>
                   </div>
-                  <div class="auto-card">
+                  <div class="auto-card" id="route-policies" tabIndex={-1}>
                     <div class="auto-card-head">
                       <h2>Policies</h2>
                       <button
@@ -499,7 +520,7 @@ export function Routing() {
                       )}
                     </Index>
                   </div>
-                  <div class="auto-card">
+                  <div class="auto-card" id="route-projects" tabIndex={-1}>
                     <div class="auto-card-head">
                       <h2>Project rules</h2>
                       <button

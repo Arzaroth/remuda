@@ -75,7 +75,7 @@ export function span(mins: number): string {
 
 export function hours(h: string | undefined): { start: string; end: string } | null {
   const m = h?.match(/^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/);
-  return m ? { start: m[1].padStart(5, '0'), end: m[2] === '24:00' ? '00:00' : m[2].padStart(5, '0') } : null;
+  return m ? { start: m[1].padStart(5, '0'), end: m[2].padStart(5, '0') } : null;
 }
 
 export function auto(c: Config, provider: string): Auto {
