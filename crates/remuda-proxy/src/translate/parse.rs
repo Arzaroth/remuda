@@ -525,11 +525,8 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
     {
         bail!("Gemini output schemas and non-text response formats are unsupported");
     }
-    if field(config, "candidateCount", "candidate_count")
-        .as_u64()
-        .unwrap_or(1)
-        != 1
-    {
+    let candidates = field(config, "candidateCount", "candidate_count");
+    if !candidates.is_null() && candidates.as_u64() != Some(1) {
         bail!("only one candidate is supported");
     }
     c.temperature = config["temperature"].as_f64();
