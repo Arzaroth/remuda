@@ -889,6 +889,110 @@ fn gemini_structured_output_is_not_silently_discarded() {
     }
 }
 
+fn gemini_frames(from: Format, upstream: &str, json_stream: bool) -> Vec<Value> {
+    if !json_stream {
+        return events(&run(from, ClientFormat::Gemini, true, upstream).1);
+    }
+    let c = Conversation {
+        stream: true,
+        json_stream: true,
+        include_thoughts: true,
+        ..Default::default()
+    };
+    let mut out = Vec::new();
+    respond(
+        from,
+        ClientFormat::Gemini,
+        &c,
+        &Names::default(),
+        upstream.as_bytes(),
+        &mut out,
+        |_, status, mime, _| {
+            assert_eq!(status, 200);
+            assert_eq!(mime, "application/json");
+            Ok(())
+        },
+        &mut Seen::default(),
+    )
+    .unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+#[test]
+fn gemini_null_chat_fragment_precedes_real_arguments() {
+    let upstream = r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"lookup","arguments":null}}]}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"x\":1}"}}]},"finish_reason":"tool_calls"}]}
+
+data: [DONE]
+
+"#;
+    let (status, body) = run(Format::Chat, ClientFormat::Gemini, false, upstream);
+    assert_eq!(status, 200, "{body}");
+    let whole: Value = serde_json::from_str(&body).unwrap();
+    let expected = json!([{"functionCall":{"id":"a","name":"lookup","args":{"x":1}}}]);
+    assert_eq!(whole["candidates"][0]["content"]["parts"], expected);
+    for json_stream in [false, true] {
+        let frames = gemini_frames(Format::Chat, upstream, json_stream);
+        assert_eq!(frames[0]["candidates"][0]["content"]["parts"], expected);
+    }
+}
+
+#[test]
+fn gemini_mixed_blocks_preserve_order_and_validate_before_delivery() {
+    let upstream = r#"data: {"type":"message_start","message":{"id":"m1"}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"First"}}
+
+data: {"type":"content_block_stop","index":0}
+
+data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"a","name":"lookup","input":{}}}
+
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}
+
+data: {"type":"content_block_stop","index":1}
+
+data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}
+
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Next"}}
+
+data: {"type":"content_block_stop","index":2}
+
+data: {"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"b","name":"read","input":{}}}
+
+data: {"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"k\":2}"}}
+
+data: {"type":"content_block_stop","index":3}
+
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+
+data: {"type":"message_stop"}
+
+"#;
+    let (status, body) = run(Format::Messages, ClientFormat::Gemini, false, upstream);
+    assert_eq!(status, 200);
+    let whole: Value = serde_json::from_str(&body).unwrap();
+    let expected = &whole["candidates"][0]["content"]["parts"];
+    assert_eq!(expected[1]["functionCall"]["name"], "lookup");
+    assert_eq!(expected[2]["text"], "Next");
+    for json_stream in [false, true] {
+        let frames = gemini_frames(Format::Messages, upstream, json_stream);
+        assert_eq!(
+            frames[0]["candidates"][0]["content"]["parts"],
+            json!([{"text":"First"}])
+        );
+        let parts: Vec<_> = frames
+            .iter()
+            .flat_map(|f| f["candidates"][0]["content"]["parts"].as_array().unwrap())
+            .collect();
+        assert_eq!(json!(parts), *expected);
+        let invalid = upstream.replace(r#"{\"k\":2}"#, "{");
+        let frames = gemini_frames(Format::Messages, &invalid, json_stream);
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[1]["error"]["code"], 502);
+    }
+}
+
 #[test]
 fn gemini_json_stream_closes_on_interruption_and_invalid_tool_arguments() {
     for input in [
@@ -903,30 +1007,9 @@ fn gemini_json_stream_closes_on_interruption_and_invalid_tool_arguments() {
 
 "#,
     ] {
-        let c = Conversation {
-            stream: true,
-            json_stream: true,
-            ..Default::default()
-        };
-        let mut out = Vec::new();
-        respond(
-            Format::Chat,
-            ClientFormat::Gemini,
-            &c,
-            &Names::default(),
-            input.as_bytes(),
-            &mut out,
-            |_, status, mime, _| {
-                assert_eq!(status, 200);
-                assert_eq!(mime, "application/json");
-                Ok(())
-            },
-            &mut Seen::default(),
-        )
-        .unwrap();
-        let frames: Vec<Value> = serde_json::from_slice(&out).unwrap();
+        let frames = gemini_frames(Format::Chat, input, true);
         assert_eq!(frames.last().unwrap()["error"]["code"], 502);
-        assert!(!String::from_utf8(out).unwrap().contains("functionCall"));
+        assert!(!json!(frames).to_string().contains("functionCall"));
     }
 }
 
