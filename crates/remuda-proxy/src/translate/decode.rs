@@ -241,7 +241,7 @@ impl<R> Decoder<R> {
                 {
                     entry.name = name.to_owned();
                 }
-                if let Some(args) = call.pointer("/function/arguments") {
+                if let Some(args) = call.pointer("/function/arguments").filter(|v| !v.is_null()) {
                     let Some(fragment) = args.as_str() else {
                         self.push(Event::Error {
                             kind: "api_error".into(),
