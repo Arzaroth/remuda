@@ -14,11 +14,13 @@
 
 **Where** `crates/remuda-proxy/src/provider.rs#ClientFormat` `crates/remuda-proxy/src/listen.rs#gemini_method` `crates/remuda-proxy/src/http.rs#read_proxy_head` `crates/remuda-proxy/src/forward.rs#exchange` `crates/remuda-proxy/src/journal.rs#format_name` `crates/remuda-proxy/src/translate/mod.rs#answer` `crates/remuda-proxy/src/translate/parse.rs#gemini` `crates/remuda-proxy/src/translate/decode.rs#decode_with_tools` `crates/remuda-proxy/src/translate/encode.rs#gemini` `crates/remuda-proxy/Cargo.toml` `Cargo.lock` `web/src/proxy.ts#geminiNeedsHttps` `web/src/components/Proxy.tsx#Proxy` `web/src/styles.css` `brain/impact.json`
 
-**Tests** `crates/remuda-proxy/src/translate/tests.rs` `crates/remuda-proxy/tests/host.rs#gemini_routes_by_path_and_keeps_keys_local` `src/proxy/mod.rs#gemini_uses_the_upstream_token_counter_without_generating` `web/src/proxy.test.ts`
+**Tests** `crates/remuda-proxy/src/translate/tests.rs` `crates/remuda-proxy/tests/attempts.rs#gemini_stream_errors_fail_accounting_without_accepting_the_route` `crates/remuda-proxy/tests/host.rs#gemini_routes_by_path_and_keeps_keys_local` `src/proxy/mod.rs#gemini_uses_the_upstream_token_counter_without_generating` `web/src/proxy.test.ts`
 
 **Evidence** Maintainer request on 2026-12-28. [GenerateContent](https://ai.google.dev/api/generate-content), [models](https://ai.google.dev/api/models), [Gemini CLI configuration](https://geminicli.com/docs/reference/configuration/). A separate agent reported observable compatibility with CLIProxyAPI. The implementation uses Remuda’s own translation code. An isolated smoke test using @google/genai 3.12.0 with a mock backend exercised both versions.
 
 **Clarification (2026-12-29)** The implementing agent reproduced the [review findings](https://github.com/Arzaroth/remuda/pull/155#issuecomment-8189173276) with mock traffic. Preserve requested framing and tool identities, reject unsupported structured output and validate complete argument objects before exposing calls to clients.
+
+**Function calling (2026-12-29)** Following the [compatibility review](https://github.com/Arzaroth/remuda/pull/155#discussion_r5087903411), the implementing agent chose to reject `VALIDATED` requests. None of the three translations guarantees adherence to a declared argument schema. Silently using `AUTO` would also lose the allowed function list.
 
 **Revisit** When a native Gemini upstream or more than one candidate is required.
 

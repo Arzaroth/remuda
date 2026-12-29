@@ -38,6 +38,9 @@ declarations, calls and results, sampling controls and optional thought
 summaries. Use one candidate. `streamGenerateContent` streams a JSON array
 by default. Use `?alt=sse` for server-sent events. Requests for an output
 schema or a MIME type other than `text/plain` return 400 before generation.
+For function calling, use `AUTO`, `NONE` or `ANY`. In `ANY` mode,
+`allowedFunctionNames` restricts the available functions. `VALIDATED`
+returns 400 because these routes cannot guarantee schema enforcement.
 Hosted tools, uploaded files and embeddings are outside this subset.
 Counts accept either `generateContentRequest` or `generate_content_request`
 and use the provider's Messages endpoint when available. Other routes return 501. See [the decision](../decisions/DEC-20261228-b90069-gemini-client.md).
@@ -49,7 +52,7 @@ and use the provider's Messages endpoint when available. Other routes return 501
 | `POST /v1/messages`, `/v1/messages/count_tokens` | Anthropic messages |
 | `GET /v1beta/models`, `GET /v1beta/models/{model}` | Gemini list and lookup |
 | `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens` | Gemini generation, streaming and counting |
-| `GET /v1/models` | Anthropic's list shape when `anthropic-version` is sent, else OpenAI's |
+| `GET /v1/models` | Anthropic with `anthropic-version`, otherwise Gemini with `x-goog-api-key` or `x-goog-api-client`, otherwise OpenAI |
 | `GET /remuda/v1/logins` | Read-only sign-in status for the logins this key can use |
 
 Each entry in `logins` contains `provider`, `name`, `state`, `canRelogin`

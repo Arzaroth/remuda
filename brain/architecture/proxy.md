@@ -273,7 +273,14 @@ The [Gemini parser](../../crates/remuda-proxy/src/translate/parse.rs)
 matches function results by name and explicit ID, or in call order for
 that name when the result omits the ID. Each result consumes one call.
 Nullable function parameters keep their null alternative in JSON Schema,
-including nested items and enums.
+including nested items and enums. Array bounds become nonnegative integers.
+The proxy rejects `VALIDATED` before forwarding because no translator
+enforces the complete function schema.
+If the encoder sends a terminal error after the HTTP 200 header,
+[request accounting](../../crates/remuda-proxy/src/translate/mod.rs) marks
+the stream as failed and [routing](../../crates/remuda-proxy/src/forward.rs)
+withholds acceptance. The [attempt tests](../../crates/remuda-proxy/tests/attempts.rs)
+verify both stream formats.
 Only requested thought summaries are returned. Counts prefer a Messages
 target and never fall back to generation. Model discovery reuses the
 scoped catalogue. See [the decision](../decisions/DEC-20261228-b90069-gemini-client.md),
