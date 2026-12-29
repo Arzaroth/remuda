@@ -695,25 +695,47 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
 }
 
 fn schema_types(value: &mut Value) {
-    if let Some(Value::String(kind)) = value.get_mut("type") {
-        kind.make_ascii_lowercase();
-    }
-    if let Some(props) = value.get_mut("properties").and_then(Value::as_object_mut) {
-        for schema in props.values_mut() {
-            schema_types(schema);
+    let Some(schema) = value.as_object_mut() else {
+        return;
+    };
+    let nullable = schema.remove("nullable") == Some(Value::Bool(true));
+    if let Some(kind) = schema.get_mut("type") {
+        if let Value::String(name) = kind {
+            name.make_ascii_lowercase();
+        }
+        if nullable {
+            match kind {
+                Value::String(name) if name != "null" => *kind = serde_json::json!([name, "null"]),
+                Value::Array(types) if !types.iter().any(|t| t == "null") => {
+                    types.push(Value::String("null".into()))
+                }
+                _ => {}
+            }
         }
     }
-    if let Some(items) = value.get_mut("items") {
+    if nullable
+        && let Some(values) = schema.get_mut("enum").and_then(Value::as_array_mut)
+        && !values.contains(&Value::Null)
+    {
+        values.push(Value::Null);
+    }
+    if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        for property in props.values_mut() {
+            schema_types(property);
+        }
+    }
+    if let Some(items) = schema.get_mut("items") {
         schema_types(items);
     }
-    if let Some(obj) = value.as_object_mut()
-        && let Some(choices) = obj.remove("any_of")
-    {
-        obj.entry("anyOf").or_insert(choices);
+    if let Some(choices) = schema.remove("any_of") {
+        schema.entry("anyOf").or_insert(choices);
     }
-    if let Some(choices) = value.get_mut("anyOf").and_then(Value::as_array_mut) {
-        for schema in choices {
-            schema_types(schema);
+    if let Some(choices) = schema.get_mut("anyOf").and_then(Value::as_array_mut) {
+        for choice in choices.iter_mut() {
+            schema_types(choice);
+        }
+        if nullable && !choices.iter().any(|choice| choice["type"] == "null") {
+            choices.push(serde_json::json!({"type":"null"}));
         }
     }
 }
