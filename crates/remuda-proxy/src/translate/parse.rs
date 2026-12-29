@@ -694,6 +694,32 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
     Ok(())
 }
 
+fn array_bound(bound: &Value) -> Option<u64> {
+    let number = match bound {
+        Value::String(text) => return text.parse().ok(),
+        Value::Number(number) => number,
+        _ => return None,
+    };
+    if let Some(count) = number.as_u64() {
+        return Some(count);
+    }
+    let raw = number.as_str();
+    let (mantissa, exponent) = raw.split_once(['e', 'E']).unwrap_or((raw, "0"));
+    if mantissa.bytes().all(|b| matches!(b, b'0' | b'.' | b'-')) {
+        return Some(0);
+    }
+    let decimals = mantissa.split_once('.').map_or(0, |(_, frac)| frac.len());
+    let digits = mantissa.replace('.', "");
+    let significant = digits.trim_end_matches('0');
+    let trailing = digits.len() - significant.len();
+    let power = exponent
+        .parse::<i64>()
+        .ok()?
+        .checked_add(trailing as i64 - decimals as i64)?;
+    let scale = 10_u64.checked_pow(u32::try_from(power).ok()?)?;
+    significant.parse::<u64>().ok()?.checked_mul(scale)
+}
+
 fn schema_types(value: &mut Value) -> Result<()> {
     let Some(schema) = value.as_object_mut() else {
         return Ok(());
@@ -703,18 +729,8 @@ fn schema_types(value: &mut Value) -> Result<()> {
             schema.entry(name).or_insert(bound);
         }
         if let Some(bound) = schema.get_mut(name) {
-            let count = match bound.as_str() {
-                Some(text) => text.parse::<u64>().ok(),
-                None => bound.as_u64().or_else(|| {
-                    let n = bound.as_f64()?;
-                    if (0.0..2_f64.powi(64)).contains(&n) && n.fract() == 0.0 {
-                        Some(n as u64)
-                    } else {
-                        None
-                    }
-                }),
-            }
-            .with_context(|| format!("{name} must be a nonnegative integer"))?;
+            let count = array_bound(bound)
+                .with_context(|| format!("{name} must be a nonnegative integer"))?;
             *bound = Value::from(count);
         }
     }
