@@ -227,25 +227,37 @@ fn responses_item(b: &Block, index: usize, done: bool) -> Value {
     }
 }
 
-fn gemini_part(b: &Block) -> Option<Value> {
-    match b {
-        Block::Text(text) => Some(json!({"text": text})),
-        Block::Thinking { text, .. } if !text.is_empty() => {
-            Some(json!({"text": text, "thought": true}))
-        }
-        Block::Thinking { .. } => None,
-        Block::Tool {
-            id,
-            name,
-            arguments,
-        } => {
-            let mut call = json!({"name": name, "args": super::arguments(arguments)});
-            if !id.is_empty() {
-                call["id"] = json!(id);
+fn gemini_parts(a: &Answer, tools_only: bool) -> Result<Vec<Value>, &'static str> {
+    let mut parts = Vec::new();
+    for block in &a.blocks {
+        match block {
+            Block::Text(text) if !tools_only => parts.push(json!({"text": text})),
+            Block::Thinking { text, .. } if !tools_only && !text.is_empty() => {
+                parts.push(json!({"text": text, "thought": true}));
             }
-            Some(json!({"functionCall": call}))
+            Block::Tool {
+                id,
+                name,
+                arguments,
+            } => {
+                let args = if arguments.is_empty() {
+                    json!({})
+                } else {
+                    serde_json::from_str::<Value>(arguments)
+                        .ok()
+                        .filter(Value::is_object)
+                        .ok_or("invalid function arguments from provider")?
+                };
+                let mut call = json!({"name": name, "args": args});
+                if !id.is_empty() {
+                    call["id"] = json!(id);
+                }
+                parts.push(json!({"functionCall": call}));
+            }
+            _ => {}
         }
     }
+    Ok(parts)
 }
 
 fn gemini(c: &Conversation, a: &Answer, parts: Vec<Value>, done: bool) -> Value {
@@ -274,14 +286,9 @@ fn gemini(c: &Conversation, a: &Answer, parts: Vec<Value>, done: bool) -> Value 
     body
 }
 
-fn whole_value(to: Format, c: &Conversation, a: &Answer) -> Value {
-    match to {
-        Format::Gemini => gemini(
-            c,
-            a,
-            a.blocks.iter().filter_map(gemini_part).collect(),
-            true,
-        ),
+fn whole_value(to: Format, c: &Conversation, a: &Answer) -> Result<Value, &'static str> {
+    Ok(match to {
+        Format::Gemini => gemini(c, a, gemini_parts(a, false)?, true),
         Format::Messages => {
             let content: Vec<Value> = a
                 .blocks
@@ -378,7 +385,7 @@ fn whole_value(to: Format, c: &Conversation, a: &Answer) -> Value {
                 "usage": responses_usage(&a.usage),
             })
         }
-    }
+    })
 }
 
 /// The whole answer as one body, or the error that ended it.
@@ -394,7 +401,7 @@ pub fn whole(
     }
     match a.cut() {
         Some(e) => Err(e),
-        None => Ok(whole_value(to, c, &a)),
+        None => whole_value(to, c, &a).map_err(|msg| ("api_error".into(), msg.into())),
     }
 }
 
@@ -644,21 +651,11 @@ impl<W: Write> Writer<'_, W> {
     fn close(&mut self, a: &Answer, i: usize) -> std::io::Result<()> {
         let b = &a.blocks[i];
         match self.to {
-            Format::Gemini => {
-                if matches!(b, Block::Tool { .. }) {
-                    self.send(
-                        None,
-                        gemini(self.c, a, gemini_part(b).into_iter().collect(), false),
-                    )
-                } else {
-                    Ok(())
-                }
-            }
             Format::Messages => self.send(
                 Some("content_block_stop"),
                 json!({"type": "content_block_stop", "index": i}),
             ),
-            Format::Chat => Ok(()),
+            Format::Gemini | Format::Chat => Ok(()),
             Format::Responses => {
                 match b {
                     Block::Text(t) => {
@@ -700,7 +697,18 @@ impl<W: Write> Writer<'_, W> {
 
     fn finish(&mut self, a: &Answer) -> std::io::Result<()> {
         match self.to {
-            Format::Gemini => self.send(None, gemini(self.c, a, Vec::new(), true)),
+            Format::Gemini => match gemini_parts(a, true) {
+                Ok(parts) => {
+                    if !parts.is_empty() {
+                        self.send(None, gemini(self.c, a, parts, false))?;
+                    }
+                    self.send(None, gemini(self.c, a, Vec::new(), true))
+                }
+                Err(message) => {
+                    let (event, data) = error_event(self.to, "api_error", message);
+                    self.send(event, data)
+                }
+            },
             Format::Messages => {
                 self.send(
                     Some("message_delta"),
@@ -725,7 +733,8 @@ impl<W: Write> Writer<'_, W> {
                 sse::write(self.out, None, "[DONE]")
             }
             Format::Responses => {
-                let full = whole_value(Format::Responses, self.c, a);
+                let full =
+                    whole_value(Format::Responses, self.c, a).map_err(std::io::Error::other)?;
                 let kind = if full["status"] == "incomplete" {
                     "response.incomplete"
                 } else {

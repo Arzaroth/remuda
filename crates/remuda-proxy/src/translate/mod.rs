@@ -369,7 +369,7 @@ fn answer<W: Write>(
     head: impl FnOnce(&mut W, u16, &str, Option<usize>) -> std::io::Result<()>,
     seen: &mut Seen,
 ) -> std::io::Result<()> {
-    let events = decode::decode(from, upstream)
+    let events = decode::decode_with_tools(from, upstream, to == ClientFormat::Gemini)
         .inspect(|e| seen.see(e))
         .filter(|e| {
             to != ClientFormat::Gemini
