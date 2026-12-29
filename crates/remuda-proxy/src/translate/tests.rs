@@ -789,6 +789,19 @@ fn gemini_candidate_count_defaults_only_when_absent_or_null() {
 }
 
 #[test]
+fn gemini_checks_both_candidate_count_spellings() {
+    for accepted in [json!(null), json!(1)] {
+        let mut v = json!({"contents":[{"parts":[{"text":"hi"}]}],
+            "generationConfig":{"candidateCount":accepted,"candidate_count":2}});
+        assert!(request(ClientFormat::Gemini, Format::Chat, &v).is_err());
+        v["generationConfig"]["candidate_count"] = json!(1);
+        request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+        v["generation_config"] = json!({"candidateCount":2});
+        assert!(request(ClientFormat::Gemini, Format::Chat, &v).is_err());
+    }
+}
+
+#[test]
 fn gemini_answers_keep_complete_calls_and_terminal_usage_without_foreign_signatures() {
     for (from, upstream, id, total) in [
         (Format::Messages, CLAUDE_STREAM, "m1", 22),
@@ -1165,6 +1178,23 @@ fn gemini_array_bounds_are_integers_in_nested_tool_parameters() {
         bad_request["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["items"]["minItems"] =
             bad;
         assert!(request(ClientFormat::Gemini, Format::Chat, &bad_request).is_err());
+    }
+}
+
+#[test]
+fn gemini_checks_both_array_bound_spellings() {
+    for (name, alias) in [("minItems", "min_items"), ("maxItems", "max_items")] {
+        let mut v = json!({"contents":[{"parts":[{"text":"check"}]}],
+            "tools":[{"functionDeclarations":[{"name":"read","parameters":{"type":"OBJECT",
+                "properties":{"xs":{"type":"ARRAY",name:2,alias:-1}}}}]}]});
+        assert!(request(ClientFormat::Gemini, Format::Chat, &v).is_err());
+        for valid in [json!("2"), json!(3)] {
+            v["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["xs"][alias] =
+                valid;
+            let (body, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+            let xs = &body["tools"][0]["function"]["parameters"]["properties"]["xs"];
+            assert_eq!(xs, &json!({"type":"array",name:2}));
+        }
     }
 }
 
