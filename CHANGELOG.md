@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-29
+
 ### Added
 
 - Choose Gemini on the API proxy page to connect Gemini CLI and other
