@@ -453,6 +453,10 @@ pub fn stream(
     }
     if let Some((kind, message)) = a.cut() {
         let (event, data) = error_event(to, &kind, &message);
+        if c.json_stream {
+            w.send(event, data)?;
+            return w.end_array();
+        }
         sse::write(w.out, event, &data.to_string())?;
         if to == Format::Chat {
             sse::write(w.out, None, "[DONE]")?;
@@ -462,7 +466,11 @@ pub fn stream(
     if !a.blocks.is_empty() {
         w.close(&a, a.blocks.len() - 1)?;
     }
-    w.finish(&a)
+    w.finish(&a)?;
+    if c.json_stream {
+        w.end_array()?;
+    }
+    Ok(())
 }
 
 enum Delta<'a> {
@@ -481,7 +489,19 @@ struct Writer<'a, W> {
 }
 
 impl<W: Write> Writer<'_, W> {
+    fn end_array(&mut self) -> std::io::Result<()> {
+        self.out.write_all(b"]")?;
+        self.out.flush()
+    }
+
     fn send(&mut self, event: Option<&str>, mut data: Value) -> std::io::Result<()> {
+        if self.c.json_stream {
+            self.out
+                .write_all(if self.seq == 0 { b"[" } else { b"," })?;
+            self.seq += 1;
+            serde_json::to_writer(&mut *self.out, &data)?;
+            return self.out.flush();
+        }
         if self.to == Format::Responses {
             data["sequence_number"] = json!(self.seq);
             self.seq += 1;

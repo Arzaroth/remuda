@@ -132,6 +132,7 @@ pub struct Conversation {
     /// Chat clients ask for a usage chunk at the end of a stream.
     pub stream_usage: bool,
     pub include_thoughts: bool,
+    pub json_stream: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -377,7 +378,12 @@ fn answer<W: Write>(
                 || !matches!(e, Event::Thinking(_) | Event::Signature(_))
         });
     if conversation.stream {
-        head(out, 200, "text/event-stream", None)?;
+        let mime = if conversation.json_stream {
+            "application/json"
+        } else {
+            "text/event-stream"
+        };
+        head(out, 200, mime, None)?;
         return encode::stream(to, conversation, names, events, out);
     }
     let (status, body) = match encode::whole(to, conversation, names, events) {

@@ -142,6 +142,13 @@ pub(crate) fn model_path(path: &str) -> Option<&str> {
 }
 
 pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head> {
+    read_proxy_head(stream, deadline).map(|(head, _)| head)
+}
+
+pub(crate) fn read_proxy_head(
+    stream: &mut impl Connection,
+    deadline: Instant,
+) -> Option<(Head, bool)> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     let end = loop {
@@ -174,12 +181,20 @@ pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head
     {
         headers.push(("x-goog-api-key".to_owned(), key.into_owned()));
     }
-    Some(Head {
-        method,
-        path: path.to_owned(),
-        headers,
-        rest: buf[end + 4..].to_vec(),
-    })
+    let sse = query
+        .split('&')
+        .find_map(|s| s.strip_prefix("alt="))
+        .and_then(|alt| urlencoding::decode(alt).ok())
+        .is_some_and(|alt| alt == "sse");
+    Some((
+        Head {
+            method,
+            path: path.to_owned(),
+            headers,
+            rest: buf[end + 4..].to_vec(),
+        },
+        sse,
+    ))
 }
 
 fn reason(status: u16) -> &'static str {

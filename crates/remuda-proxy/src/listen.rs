@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::Backend;
 use super::forward;
 use crate::http::Response;
-use crate::http::{Connection, Head, LINGER, Slot, close_with, read_head, write_head};
+use crate::http::{Connection, Head, LINGER, Slot, close_with, read_proxy_head, write_head};
 use crate::provider::ClientFormat as Format;
 
 /// Requests carry whole conversations, attachments included.
@@ -120,11 +120,15 @@ fn gemini_method(path: &str, body: &mut Value) -> Option<bool> {
     match method {
         "generateContent" | "streamGenerateContent" => {}
         "countTokens" => {
-            if let Some(request) = body.get_mut("generateContentRequest") {
+            let fields = body.as_object_mut()?;
+            if let Some(request) = fields
+                .remove("generateContentRequest")
+                .or_else(|| fields.remove("generate_content_request"))
+            {
                 if !request.is_object() {
                     return None;
                 }
-                *body = request.take();
+                *body = request;
             }
         }
         _ => return None,
@@ -225,7 +229,7 @@ fn connect(backend: &impl Backend, stream: TcpStream, peer: IpAddr) -> Result<()
 fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, deadline: Instant) {
     let started = Instant::now();
     let at = crate::now_ms();
-    let Some(head) = read_head(&mut stream, deadline) else {
+    let Some((head, sse)) = read_proxy_head(&mut stream, deadline) else {
         refuse(stream, 400, None, "bad request");
         return;
     };
@@ -233,6 +237,7 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
         return refuse(stream, 400, None, "Use HTTPS on this proxy port");
     }
     let format = if head.path == "/v1/models"
+        && head.header("anthropic-version").is_none()
         && (head.header("x-goog-api-key").is_some() || head.header("x-goog-api-client").is_some())
     {
         Some(Format::Gemini)
@@ -343,6 +348,7 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
                 format,
                 count_tokens,
                 head: &head,
+                json_stream: format == Format::Gemini && body["stream"] == true && !sse,
                 body,
                 at,
                 started,

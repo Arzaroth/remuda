@@ -21,6 +21,7 @@ use crate::provider::{ClientFormat, Format, Provider};
 pub struct Call<'a> {
     pub format: ClientFormat,
     pub count_tokens: bool,
+    pub json_stream: bool,
     pub head: &'a Head,
     pub body: Value,
     /// When the request arrived, and the id of the key it came with.
@@ -352,8 +353,9 @@ fn exchange<P: Provider + ?Sized>(
         if call.count_tokens && target != Format::Messages {
             return Err(refuse(501, format!("{} cannot count tokens", p.name())));
         }
-        let (body, names, conversation) = translate::request(call.format, target, &call.body)
+        let (body, names, mut conversation) = translate::request(call.format, target, &call.body)
             .map_err(|e| refuse(400, format!("{e:#}")))?;
+        conversation.json_stream = call.json_stream;
         call.body = body;
         Some((names, conversation))
     };
