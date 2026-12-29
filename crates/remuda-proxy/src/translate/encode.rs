@@ -405,14 +405,19 @@ pub fn whole(
     }
 }
 
+pub(super) enum StreamOutcome {
+    Complete,
+    Failed,
+}
+
 /// Writes the answer as the client's stream, event by event.
-pub fn stream(
+pub(super) fn stream(
     to: Format,
     c: &Conversation,
     names: &Names,
     events: impl Iterator<Item = Event>,
     out: &mut impl Write,
-) -> std::io::Result<()> {
+) -> std::io::Result<StreamOutcome> {
     let mut w = Writer {
         to,
         c,
@@ -452,26 +457,27 @@ pub fn stream(
     if !w.started {
         w.start(&a)?;
     }
-    if let Some((kind, message)) = a.cut() {
+    let outcome = if let Some((kind, message)) = a.cut() {
         let (event, data) = error_event(to, &kind, &message);
         if c.json_stream {
             w.send(event, data)?;
-            return w.end_array();
+        } else {
+            sse::write(w.out, event, &data.to_string())?;
+            if to == Format::Chat {
+                sse::write(w.out, None, "[DONE]")?;
+            }
         }
-        sse::write(w.out, event, &data.to_string())?;
-        if to == Format::Chat {
-            sse::write(w.out, None, "[DONE]")?;
+        StreamOutcome::Failed
+    } else {
+        if !a.blocks.is_empty() {
+            w.close(&a, a.blocks.len() - 1)?;
         }
-        return Ok(());
-    }
-    if !a.blocks.is_empty() {
-        w.close(&a, a.blocks.len() - 1)?;
-    }
-    w.finish(&a)?;
+        w.finish(&a)?
+    };
     if c.json_stream {
         w.end_array()?;
     }
-    Ok(())
+    Ok(outcome)
 }
 
 enum Delta<'a> {
@@ -723,7 +729,7 @@ impl<W: Write> Writer<'_, W> {
         }
     }
 
-    fn finish(&mut self, a: &Answer) -> std::io::Result<()> {
+    fn finish(&mut self, a: &Answer) -> std::io::Result<StreamOutcome> {
         match self.to {
             Format::Gemini => {
                 if let Some(first) = self.gemini_pending {
@@ -731,7 +737,8 @@ impl<W: Write> Writer<'_, W> {
                         Ok(parts) => self.send(None, gemini(self.c, a, parts, false))?,
                         Err(message) => {
                             let (event, data) = error_event(self.to, "api_error", message);
-                            return self.send(event, data);
+                            self.send(event, data)?;
+                            return Ok(StreamOutcome::Failed);
                         }
                     }
                 }
@@ -770,6 +777,7 @@ impl<W: Write> Writer<'_, W> {
                 };
                 self.send(Some(kind), json!({"type": kind, "response": full}))
             }
-        }
+        }?;
+        Ok(StreamOutcome::Complete)
     }
 }

@@ -384,7 +384,11 @@ fn answer<W: Write>(
             "text/event-stream"
         };
         head(out, 200, mime, None)?;
-        return encode::stream(to, conversation, names, events, out);
+        let outcome = encode::stream(to, conversation, names, events, out)?;
+        if matches!(outcome, encode::StreamOutcome::Failed) {
+            seen.failed = true;
+        }
+        return Ok(());
     }
     let (status, body) = match encode::whole(to, conversation, names, events) {
         Ok(body) => (200, body),
