@@ -939,6 +939,48 @@ data: [DONE]
 }
 
 #[test]
+fn gemini_chat_parts_follow_the_first_fragment_of_each_call() {
+    let upstream = r#"data: {"choices":[{"delta":{"content":"First"}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"a","function":{"name":"lookup","arguments":"{\"x\":"}}]}}]}
+
+data: {"choices":[{"delta":{"content":"Next"}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"b","function":{"name":"read","arguments":"{}"}}]}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"1}"}}]}}]}
+
+data: {"choices":[{"delta":{"content":"Last"},"finish_reason":"tool_calls"}]}
+
+data: [DONE]
+
+"#;
+    let (status, body) = run(Format::Chat, ClientFormat::Gemini, false, upstream);
+    assert_eq!(status, 200, "{body}");
+    let whole: Value = serde_json::from_str(&body).unwrap();
+    let expected = json!([
+        {"text":"First"},
+        {"functionCall":{"id":"a","name":"lookup","args":{"x":1}}},
+        {"text":"Next"},
+        {"functionCall":{"id":"b","name":"read","args":{}}},
+        {"text":"Last"}
+    ]);
+    assert_eq!(whole["candidates"][0]["content"]["parts"], expected);
+    for json_stream in [false, true] {
+        let frames = gemini_frames(Format::Chat, upstream, json_stream);
+        assert_eq!(
+            frames[0]["candidates"][0]["content"]["parts"],
+            json!([{"text":"First"}])
+        );
+        let parts: Vec<_> = frames
+            .iter()
+            .flat_map(|f| f["candidates"][0]["content"]["parts"].as_array().unwrap())
+            .collect();
+        assert_eq!(json!(parts), expected);
+    }
+}
+
+#[test]
 fn gemini_mixed_blocks_preserve_order_and_validate_before_delivery() {
     let upstream = r#"data: {"type":"message_start","message":{"id":"m1"}}
 
@@ -1083,12 +1125,29 @@ fn gemini_array_bounds_are_integers_in_nested_tool_parameters() {
         json!({"type":"array","minItems":1,"maxItems":4,"items":{"type":"array","minItems":0,"maxItems":2}})
     );
     assert_eq!(props["choice"]["anyOf"][0]["maxItems"], 3);
-    for bad in [json!("-1"), json!(1.5), json!("invalid")] {
+    for bad in [
+        json!("-1"),
+        json!(-1),
+        json!(1.5),
+        json!("invalid"),
+        json!(2_f64.powi(64)),
+    ] {
         let mut bad_request = v.clone();
         bad_request["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["items"]["minItems"] =
             bad;
         assert!(request(ClientFormat::Gemini, Format::Chat, &bad_request).is_err());
     }
+}
+
+#[test]
+fn gemini_json_schema_accepts_integer_valued_floats() {
+    let v = json!({"contents":[{"parts":[{"text":"check"}]}],
+    "tools":[{"functionDeclarations":[{"name":"read","parametersJsonSchema":{
+        "type":"object","properties":{"xs":{"type":"array","minItems":1.0,"maxItems":4.0}}
+    }}]}]});
+    let (b, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+    let xs = &b["tools"][0]["function"]["parameters"]["properties"]["xs"];
+    assert_eq!(xs, &json!({"type":"array","minItems":1,"maxItems":4}));
 }
 
 #[test]
