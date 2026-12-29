@@ -18,7 +18,7 @@
 
 ### Changed
 
-- Find a login by name, label, email or plan. Follow priority changes as rows move and see schedule hours across midnight.
+- Find a login by name, label, email or plan. Login actions stay visible as the window narrows. Follow priority changes as rows move and see schedule hours across midnight.
 - Jump between Routing sections and trace a preview to its policy. API proxy and Remote access group network controls separately from client setup and sign-in.
 - Search the activity timeline, narrow Status to one level and open release notes directly from each tool.
 

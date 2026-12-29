@@ -105,6 +105,8 @@ Add a login.
   that can be ordered as stored, by most headroom or by name (kept in
   `localStorage`). Find a login matches the name, label, email or plan when
   there are several logins. Hiding a row leaves its open editor intact.
+  When the list has less than 824px for a row, the meters move below the
+  name so Use and the details button stay in view (`styles.css`, `.login-main`).
   Sorting and priority changes move the affected rows in place unless the
   browser requests reduced motion. Automation holds the CLI's auto mode and keep-warm
   settings (below); its tab says "unsaved" while edits wait for Save.
