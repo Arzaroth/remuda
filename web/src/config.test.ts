@@ -54,6 +54,12 @@ describe('hours', () => {
     expect(hours('18:00-24:00')).toEqual({ start: '18:00', end: '24:00' });
     expect(hours(undefined)).toBeNull();
   });
+
+  it('keeps distinct endpoints for full-day and overnight bands', () => {
+    expect(hours('00:00-24:00')).toEqual({ start: '00:00', end: '24:00' });
+    expect(hours('18:00-00:00')).toEqual({ start: '18:00', end: '00:00' });
+    expect(hours('22:15-4:30')).toEqual({ start: '22:15', end: '04:30' });
+  });
 });
 
 describe('canonical', () => {
