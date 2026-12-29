@@ -122,10 +122,14 @@ export function changeText(ratio: number): string {
   return 'about the same as the weeks before';
 }
 
+export function ratedWeeks(weeks: Week[]): Week[] {
+  return weeks.filter((w) =>
+    usual(w) && !mixed(w) && !w.open && !w.partial && !w.unpriced && w.used > 0 &&
+    !w.unattributedUnpriced && w.unattributedUsd <= w.usd / 100);
+}
+
 export function rate(weeks: Week[], last = 4): number | null {
-  const closed = weeks
-    .filter((w) => usual(w) && !mixed(w) && !w.open && !w.partial && !w.unpriced && w.used > 0 && !w.unattributedUnpriced && w.unattributedUsd <= w.usd / 100)
-    .slice(-last);
+  const closed = ratedWeeks(weeks).slice(-last);
   const used = closed.reduce((a, w) => a + w.used, 0);
   return used > 0 ? closed.reduce((a, w) => a + w.usd, 0) / used : null;
 }

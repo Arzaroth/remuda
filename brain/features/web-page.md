@@ -35,9 +35,10 @@ Add a login.
 
 - **Overview** opens with four figures for the last 7, 30 or 90 days, today
   included: spend, tokens, the share of input tokens read from cache and
-  requests through the API proxy (`Glance.tsx`). Each has a small line, dashed
-  for today, and leads to the Usage tab that explains it, with the same range
-  and figure picked. Its change is over full days only: those of the range,
+  requests through the API proxy (`Glance.tsx`). Each figure links to its Usage tab with
+  the range and measure selected. The trend below it has a dotted segment
+  for today. A missing value leaves a gap in both the line and its shading
+  (`Charts.tsx`, `scale.ts`). Its change is over full days only: those of the range,
   without today, against the same days one range earlier (`compare.ts`), as a
   percentage, or in points for the cache share. The page writes both periods
   out. It says so instead of giving a change when the earlier days are not all
@@ -62,7 +63,11 @@ Add a login.
   is known by its account and its name, since a name can pass to another
   account. It shows its window closest to full, and while at rest the model it rests for
   and the time left. Counts and the last two requests are written out, which
-  is also what a screen reader gets. Under 520 pixels of width the last three
+  is also what a screen reader gets. Hover over either request to trace
+  its attempts across the map. Click it or press Enter to keep the route
+  highlighted until you select it again, press Escape, fold the map or
+  the request leaves the list. Tracing works with reduced motion and sends
+  no request. Under 520 pixels of width the last three
   requests take the place of the map, and under reduced motion no light moves.
   With the proxy off the panel takes no room, and without recent requests it is
   one line. The fold is kept in `localStorage`.
@@ -268,10 +273,12 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   daily chart and the ranked list under it. Both split by model, CLI or login,
   and sessions by CLI only, since the export does not say how it counts one
   that used two models or logins. The first six entries by spend have a colour
-  each, kept whatever is picked, and the rest are one series (`insight.ts`). A
-  legend entry switches its series off: it leaves the bars and the scale, still
-  counts in the figures and the list, and the page says how much is hidden
-  beside Show all. Tokens and cost by kind (new input, cache write, cache read,
+  each, kept whatever is picked, and the rest are one series (`insight.ts`).
+  Hover or focus a legend entry to follow its colour through the bars and
+  the corresponding rows in the ranking. Moving the pointer away restores
+  the highlight on the entry with keyboard focus. Switching a series off
+  removes it from the bars and the scale. The figures and the list still
+  count it. The hidden amount appears beside Show all. Tokens and cost by kind (new input, cache write, cache read,
   output) have their own card, and a model its own view. The figure and the
   split are kept in `localStorage` (`usageView.ts`). remuda prices nothing: every dollar is TokenGauge's, at
   each month's prices, so the page and the panel agree. A row TokenGauge has
@@ -289,6 +296,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   tokens, the success rate (canceled requests aside), cache hit, latency,
   requests per minute, tokens per day per model, outcomes and the models that
   failed most, requests per day by outcome, and the split by login.
+  The ring counts every request, including cancellations. Pick an outcome
+  beside it to rescale the daily bars to that outcome alone. The ring and
+  totals keep the full breakdown for the current filters.
 - **Value** is what a week of each login bought: the API dollars it spent per
   percent of its weekly allowance, week by week, with a chart of the whole,
   priced closed weeks that saw use once there are two and how the last such
@@ -413,10 +423,17 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   store no longer holds counts, and so does one with no account when no
   stored login, not itself removed, has its provider and name), weeks with spend no login claims, the open
   week, weeks marked incomplete, weeks with no spend and weeks a reset cut
-  short, plus the cards' order (latest week, best dollars per percent over
-  all eligible shown weeks, name). The comparison with earlier weeks
+  short. The comparison above the histories orders accounts by latest week,
+  best dollars per percent across all eligible shown weeks, or name.
+  Each row plots those weeks (`value.ts` `ratedWeeks`) on a shared scale
+  and marks total dollars divided by total quota used. A row with several
+  visible plan periods shows the number of periods. An account with no
+  eligible week says "No rate". Select a row to jump to its history and
+  use the return link to compare again. The comparison with earlier weeks
   uses the visible weeks of its period. The measured weight still reads
   the whole period. Each eligible period reports missing model data separately.
+  On narrow screens each week groups usage, spend and the rate below its
+  dates, followed by any notes.
   A card says how many of its weeks are hidden, and a login left with none
   is named under the cards.
 - **Claude model value** appears under **All models**. It estimates, for each exact model name, the
@@ -474,8 +491,21 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
     both sides of the change. A machine that spends for over a week without
     reporting is trusted to be off.
 
-Charts are inline SVG (`Charts.tsx`) with a hover readout; models and token
-rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
+Usage charts are inline SVG (`Charts.tsx`). Hover or tap to inspect a date,
+or Tab to the chart and use the arrow keys, Home and End. Moving the mouse
+away restores the keyboard selection or the last tapped date. Only a
+completed tap replaces a pin. On both Usage and Quota, the first finger
+controls the reading until it lifts or the gesture is cancelled. A second
+finger cannot move or pin the reading. Cancellation preserves the last pin.
+The date stays pinned across midnight and range changes until it leaves
+the visible range
+(`inspection.ts` `createInspection`, tested in `inspection.test.ts`).
+Escape dismisses Usage and Quota readouts even when focus is elsewhere
+(`Charts.tsx` `onChartDismiss`). A stack shows the sum of the visible
+series for that day.
+Hiding a series changes that sum while the figures above still include it.
+Under reduced motion the charts appear without a transition.
+Models and token rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
 themes), CLIs their brand colour, outcomes the status colours, each with a
 legend or labelled values.
 
@@ -516,7 +546,18 @@ tile does, weighted or absolute by the same switch (which the card repeats), in 
 plan (`quota.ts`). The card says what is left of how much ("85% of 161%"),
 what a usual week needs of it, when the pool runs dry or that it does not over
 the projection, the first login to run dry and when, the next reset with what
-it gives back and whose it is, and the burn.
+it gives back and whose it is, and the burn. The dial shows the fraction
+of the full pool left, even when the pool has more than 100 points.
+Inspect the forecast with a pointer, touch or the keyboard. Arrow keys
+stop at the edges, local hours, the snapshot and exact refills
+(`quota.ts` `inspectionTimes`). Hovering temporarily adds the exact pointer
+time to those stops. An arrow key moves to the adjacent stop. Moving the
+mouse away restores the keyboard selection or the tapped time. A pin
+expires when it leaves the forecast window (`inspectionRange` and
+`createInspection`, tested in `quota.test.ts` and `inspection.test.ts`).
+The readout distinguishes recorded and
+projected values, includes the dotted pace when available and marks gaps
+as missing data. Escape dismisses it.
 
 - **Recorded** includes the closed samples TokenGauge retained before
   each current trail ([architecture/web.md](../architecture/web.md)).
@@ -570,7 +611,7 @@ it gives back and whose it is, and the burn.
   for a day that is not going the usual way.
 - **Drain rate** charts the burn instead, hour by hour over the record, and
   the pace ahead: hour by hour on Usual week, flat otherwise.
-- **Each login** gets a row under the figures (`shares`): what it has left
+- **Each login** gets a row and remaining bar below the chart (`shares`): what it has left
   of its own window, its burn over the same hours in its own percent, and,
   weighted, that burn in the pool's units ("Of the pool"), so the rows add up
   to the card's burn and a login on a smaller plan shows its meter's real

@@ -172,10 +172,18 @@ export function cast(tries: Try[], rests: Rest[], room: Room): Cast {
   return { ...shown, links: [...links.values()], hops: [...hops.values()], at };
 }
 
-export const TALL = 38;
-const PITCH = 46;
+export function trace(c: Cast, a: Ask) {
+  const paths = a.tries.map(c.at);
+  const stops = new Set(paths.flatMap((p) => [p.key, p.model, p.login]));
+  const includes = (l: Link) => paths.some((p) =>
+    (p.key === l.from && p.model === l.to) || (p.model === l.from && p.login === l.to));
+  return { stops, includes };
+}
+
+export const TALL = 46;
+const PITCH = 56;
 export type Box = { x: number; y: number; w: number };
-export type Plan = { height: number; boxes: Map<string, Box> };
+export type Plan = { width: number; height: number; boxes: Map<string, Box> };
 
 /** Where each stop stands, every column centred on the longest. */
 export function plan(c: Cast, width: number): Plan {
@@ -188,7 +196,7 @@ export function plan(c: Cast, width: number): Plan {
     const top = (height - (stops.length * PITCH - (PITCH - TALL))) / 2;
     stops.forEach((s, j) => boxes.set(s.id, { x, y: Math.round(top + j * PITCH), w }));
   });
-  return { height, boxes };
+  return { width: w, height, boxes };
 }
 
 function bend(a: Box, b: Box): string {

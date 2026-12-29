@@ -15,6 +15,7 @@ import {
   type Measure,
   type SplitBy,
 } from '../insight';
+import { createInspection } from '../inspection';
 import { now, store } from '../state';
 import { href } from '../route';
 import { RANGES, days, measure, setDays, setMeasure, setSplit, splitBy } from '../usageView';
@@ -42,6 +43,7 @@ import {
   tally,
   tallyBy,
   tps,
+  type Outcome,
   type RequestRow,
   type RequestsAnswer,
 } from '../requests';
@@ -211,7 +213,11 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
   const left = createMemo(() => sift(series(), hidden()));
   const written = (v: number) => (shows() === 'spend' ? money(v) : compact(v));
   const label = () => MEASURES.find(([m]) => m === shows())![1];
-  const off = (id: string) => hidden().has(order().has(id) && order().get(id)! >= COLOURS ? OTHER : id);
+  const keyOf = (id: string) => (order().get(id) ?? 0) >= COLOURS ? OTHER : id;
+  const off = (id: string) => hidden().has(keyOf(id));
+  const highlight = createInspection();
+  createEffect(() => highlight.retain(series().map((s) => s.id)));
+  const lit = createMemo(() => left().shown.find((s) => s.id === highlight.current())?.id);
   const ranked = createMemo(() => ranking(rows(), split(), shows()));
   const entries = createMemo(() => new Map(ranked().map((e) => [e.id, e])));
   const proxied = createMemo(() => sum(rows().filter((r) => r.source === 'proxy')));
@@ -252,13 +258,14 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
             <StackedBars
               dates={range()}
               series={left().shown}
+              highlight={lit()}
               format={written}
               label={`${label()} per day by ${NOUN[split()]}`}
               axis={shows() === 'spend' ? axisMoney : undefined}
               whole={shows() !== 'spend'}
             />
           </Show>
-          <Toggles ref={toggles} label={`${NOUN[split()]}s on the chart`} series={series()} hidden={hidden()} onToggle={(id) => setHidden(toggled(hidden(), id))} />
+          <Toggles ref={toggles} label={`${NOUN[split()]}s on the chart`} series={series()} hidden={hidden()} highlight={highlight} onToggle={(id) => setHidden(toggled(hidden(), id))} />
           <div class="u-hidden" role="status">
             <Show when={left().off > 0}>
               <span>
@@ -284,7 +291,7 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
                   const icon = () => (split() === 'cli' ? id : split() === 'login' ? props.answer.logins?.[id]?.provider : undefined);
                   return (
                     <Show when={entries().has(id)}>
-                      <li>
+                      <li classList={{ highlighted: lit() === keyOf(id) }}>
                         <i class="u-key" style={{ background: colour(id) }} />
                         <span class="u-name">
                           <Show when={icon()}>{(p) => <ProviderIcon provider={p()} size={16} />}</Show>
@@ -385,7 +392,8 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
     const per = perDay((r) => total({ input: r.tokens.i ?? 0, output: r.tokens.o ?? 0, cacheWrite: (r.tokens.cw5 ?? 0) + (r.tokens.cw1h ?? 0), cacheRead: r.tokens.cr ?? 0 }), (r) => r.model);
     return models().map(([m]) => ({ id: m, label: m, color: color()(m), values: per.get(m) ?? zeros(range().length) }));
   });
-  const activity = createMemo((): Series[] => {
+  const [selected, setSelected] = createSignal<Outcome | null>(null);
+  const activity = createMemo((): (Series & { id: Outcome })[] => {
     const per = perDay((r) => r.requests, (r) => r.outcome);
     return [
       { id: 'ok', label: 'Success', color: 'var(--good)', values: per.get('ok') ?? zeros(range().length) },
@@ -393,6 +401,11 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
       { id: 'canceled', label: 'Canceled', color: 'var(--c-rest)', values: per.get('canceled') ?? zeros(range().length) },
     ];
   });
+  const dailyOutcomes = createMemo(() => activity().filter((s) => !selected() || s.id === selected()));
+  const outcomeLabel = () => {
+    const id = selected();
+    return id ? `${id === 'ok' ? 'Successful' : dailyOutcomes()[0].label} requests per day` : 'Requests per day';
+  };
   const minutes = () => props.days * 24 * 60;
   const rate = () => successRate(t());
   const hit = () => cacheHit(t().tokens);
@@ -409,15 +422,62 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
         </p>
       }
     >
-      <section class="u-card">
+      <section class="u-card u-performance">
         <div class="u-stats">
-          <Stat label="Requests" value={compact(t().requests)} />
           <Stat label="Output tokens/s" value={speed() === null ? '-' : speed()!.toFixed(1)} />
           <Stat label="Tokens" value={compact(total(t().tokens))} />
-          <Stat label="Success rate" value={rate() === null ? '-' : percent(rate()!)} note="canceled ones aside" />
+          <Stat label="Success rate" value={rate() === null ? '-' : percent(rate()!)} note="Excludes cancellations" />
           <Stat label="Cache hit" value={hit() === null ? '-' : percent(hit()!)} />
           <Stat label="Average latency" value={latency() === null ? '-' : `${(latency()! / 1000).toFixed(2)} s`} />
-          <Stat label="Per minute" value={(t().requests / minutes()).toFixed(2)} />
+          <Stat label="Requests/min" value={(t().requests / minutes()).toFixed(2)} />
+        </div>
+      </section>
+      <section class="u-card u-activity">
+        <div class="u-outcomes">
+          <h3>Request outcomes</h3>
+          <div class="u-ring">
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="44" stroke="var(--track)" />
+              <For each={activity().map((s) => s.id)}>
+                {(id, i) => {
+                  const share = (n: number) => t().requests ? 100 * n / t().requests : 0;
+                  const offset = () => activity().slice(0, i()).reduce((v, s) => v + share(t()[s.id]), 0);
+                  return (
+                    <circle
+                      cx="50" cy="50" r="44" pathLength="100" stroke={activity()[i()].color}
+                      stroke-dasharray={`${share(t()[id])} 100`} stroke-dashoffset={-offset()}
+                      classList={{ faded: !!selected() && id !== selected() }}
+                    />
+                  );
+                }}
+              </For>
+            </svg>
+            <strong>{compact(t().requests)}</strong>
+            <span>Requests</span>
+          </div>
+          <div role="group" aria-label="Isolate an outcome on the daily chart">
+            <For each={activity().map((s) => s.id)}>
+              {(id, i) => (
+                <button
+                  type="button" aria-pressed={selected() === id}
+                  onClick={() => setSelected(selected() === id ? null : id)}
+                >
+                  <i class="u-key" style={{ background: activity()[i()].color }} />
+                  {activity()[i()].label}
+                  <b>{compact(t()[id])}</b>
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+        <div class="u-activity-chart">
+          <header class="u-chart-head">
+            <h3>{outcomeLabel()}</h3>
+            <Show when={selected()}>
+              <button type="button" class="u-link" onClick={() => setSelected(null)}>Show all outcomes</button>
+            </Show>
+          </header>
+          <StackedBars dates={range()} series={dailyOutcomes()} format={compact} label={outcomeLabel()} whole />
         </div>
       </section>
       <div class="u-two">
@@ -432,15 +492,6 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
           <p class="page-sub">
             {t().reasoning > 0 ? `${compact(t().reasoning)} of the output was reasoning.` : ''}
           </p>
-          <h3>Request outcomes</h3>
-          <SplitBar
-            label="Request outcomes"
-            parts={[
-              { label: 'Success', color: 'var(--good)', value: t().ok, shown: compact(t().ok) },
-              { label: 'Failed', color: 'var(--bad)', value: t().failed, shown: compact(t().failed) },
-              { label: 'Canceled', color: 'var(--c-rest)', value: t().canceled, shown: compact(t().canceled) },
-            ]}
-          />
           <Show when={failing().length > 0}>
             <table class="u-table u-gap">
               <thead>
@@ -465,11 +516,6 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
           </Show>
         </section>
       </div>
-      <section class="u-card">
-        <h3>Request activity</h3>
-        <StackedBars dates={range()} series={activity()} format={compact} label="Requests per day by outcome" whole />
-        <Legend series={activity()} />
-      </section>
       <div class="u-two">
         <section class="u-card">
           <h3>Model consumption</h3>
@@ -559,7 +605,11 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
       <header class="page-head">
         <div>
           <h1>Usage</h1>
-          <p class="page-sub">What each login spent, priced by TokenGauge, and what the API proxy answered</p>
+          <p class="page-sub">
+            {props.tab === 'value' ? 'Compare how much each weekly allowance buys at API prices.'
+              : props.tab === 'requests' ? 'Traffic, response times and tokens recorded by the API proxy.'
+              : 'Spend at API prices, estimated by TokenGauge.'}
+          </p>
         </div>
       </header>
       <nav class="page-tabs" aria-label="Usage">

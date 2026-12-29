@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, createUniqueId, For, Show } from 'solid-js';
 import { brand } from '../brand';
 import { plural } from '../format';
 import { money } from '../spend';
@@ -17,12 +17,15 @@ import {
   planLabel,
   modelRates,
   plans,
+  rate,
+  ratedWeeks,
   waiting,
   weekPlan,
   weights,
   type Filters,
   type ModelRate,
   type Order,
+  type Shown,
   type Plan,
   type ValueAnswer,
   type Week,
@@ -170,6 +173,75 @@ function ModelValue(props: { weeks: Week[]; rows: ModelRate[] }) {
   );
 }
 
+function jump(id: string) {
+  const el = document.getElementById(id);
+  el?.focus({ preventScroll: true });
+  el?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+}
+
+function Comparison(props: { rows: Shown[]; id: string; order: Order; onOrder: (order: Order) => void }) {
+  const rows = createMemo(() => props.rows.map(({ plan, periods, weeks }) => {
+    const eligible = ratedWeeks(weeks);
+    return {
+      plan,
+      label: periods.length > 1 ? `${periods.length} plan periods` : planLabel(plan),
+      weeks,
+      points: eligible.map((w) => ({ at: w.openedAt, value: w.usd / w.used })),
+      value: rate(weeks, weeks.length),
+    };
+  }));
+  const max = createMemo(() => Math.max(0, ...rows().flatMap((r) => r.points.map((p) => p.value))) || 1);
+  const position = (v: number) => `${100 * v / max()}%`;
+  return (
+    <section class="u-card v-compare" id={props.id} tabIndex={-1} aria-label="Account comparison">
+      <header>
+        <h3>API value per 1% of weekly quota</h3>
+        <label class="u-select">
+          <span class="sr">Order</span>
+          <select value={props.order} onChange={(e) => props.onOrder(e.currentTarget.value as Order)}>
+            <For each={ORDERS}>{([id, label]) => <option value={id} selected={id === props.order}>{label}</option>}</For>
+          </select>
+        </label>
+      </header>
+      <p class="v-key">
+        <span><i />Individual week</span>
+        <span><i />Average weighted by quota used</span>
+      </p>
+      <For each={rows()}>
+        {(r, i) => (
+          <button type="button" class="v-compare-row" onClick={() => jump(`${props.id}-${i()}`)} aria-controls={`${props.id}-${i()}`}>
+            <ProviderIcon provider={r.plan.provider} size={22} />
+            <span class="v-identity">
+              <strong><span class="sr">{r.plan.provider} </span>{r.plan.login}</strong>
+              <small>{r.label} · {day(r.weeks[0].openedAt)} to {r.weeks.at(-1)!.open ? 'now' : day(r.weeks.at(-1)!.endsAt)}</small>
+            </span>
+            <span class="v-scale" aria-hidden="true">
+              <Show when={r.value !== null}>
+                <span class="v-fill" style={{ width: position(r.value!) }} />
+                <For each={r.points}>
+                  {(p) => <i style={{ left: position(p.value) }} title={`${day(p.at)} · ${money(p.value)} per 1%`} />}
+                </For>
+                <i class="v-average" style={{ left: position(r.value!) }} />
+              </Show>
+            </span>
+            <span class="v-amount">
+              <strong>{r.value === null ? 'No rate' : money(r.value)}</strong>
+              <small>{weeksText(r.points.length)}</small>
+            </span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+          </button>
+        )}
+      </For>
+      <p class="v-note">Higher values mean more API spend for the same share of quota. Select a row for its history.</p>
+      <details class="v-method">
+        <summary>Which weeks count?</summary>
+        <p>Each account’s rate divides total API spend by total quota used across closed, priced weeks with usage. It excludes partial records, missing final readings, weeks spanning a plan change, offers and weeks with unpriced unclaimed use or more than 1% of the attributed spend unclaimed.</p>
+        <p>Usage outside the machines TokenGauge syncs can make the rate look lower. Spend within a reset hour is prorated.</p>
+      </details>
+    </section>
+  );
+}
+
 function SyncLag(props: { weeks: Week[]; until?: number | null }) {
   return (
     <Show when={waiting(props.weeks, props.until, now())}>
@@ -185,7 +257,7 @@ function SyncLag(props: { weeks: Week[]; until?: number | null }) {
 
 function WeeklyTable(props: { weeks: Week[]; showPlan: boolean }) {
   return (
-    <table class="u-table">
+    <table class="u-table v-weeks">
       <thead>
         <tr>
           <th>Week</th>
@@ -204,11 +276,12 @@ function WeeklyTable(props: { weeks: Week[]; showPlan: boolean }) {
                 <Show when={props.showPlan}><small class="v-meter">{weekPlan(w)}</small></Show>
               </td>
               <td>
+                <span aria-hidden="true">Used</span>
                 {w.missingBaseline ? '–' : `${w.used}%`}
                 <Show when={metered(w)}>{(n) => <small class="v-meter">{n()}% on the meter</small>}</Show>
               </td>
-              <td>{money(w.usd)}</td>
-              <td>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
+              <td><span aria-hidden="true">Spent</span>{money(w.usd)}</td>
+              <td><span aria-hidden="true">Per 1%</span>{w.usdPerPercent == null ? '-' : money(w.usdPerPercent)}</td>
               <td class="u-note">{flags(w)}</td>
             </tr>
           )}
@@ -219,6 +292,7 @@ function WeeklyTable(props: { weeks: Week[]; showPlan: boolean }) {
 }
 
 export function Value(props: { answer: ValueAnswer; provider: string | null; login: string | null }) {
+  const comparison = createUniqueId();
   const [onlyFable, setOnlyFable] = createSignal(false);
   const matches = (p: Plan) => (!props.provider || p.provider === props.provider) && (!props.login || p.login === props.login);
   const weekly = createMemo(() => plans(props.answer.weeks ?? []));
@@ -251,12 +325,9 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
           <button type="button" class="chip" aria-pressed={scoped()} onClick={() => setOnlyFable(true)}>Fable only</button>
         </div>
       </Show>
-      <p class="page-sub">
-        {scoped()
-          ? 'Fable API dollars per percent of the Fable limit. A Fable reset starts this meter at 0%.'
-          : 'API dollars per percent of the weekly allowance across all models.'}
-        {' '}Usage outside the machines TokenGauge syncs can make the rate look lower. Spend within a reset hour is prorated.
-      </p>
+      <Show when={scoped()}>
+        <p class="page-sub">Only Fable spend and its own weekly limit count here. A Fable reset starts this meter at 0%.</p>
+      </Show>
       <Show
         when={shown().length}
         fallback={
@@ -306,16 +377,6 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                 )}
               </For>
             </div>
-            <div class="chips" role="group" aria-label="Order">
-              <span class="v-label">Order</span>
-              <For each={ORDERS}>
-                {([order, text]) => (
-                  <button type="button" class="chip" aria-pressed={filters().order === order} onClick={() => set({ order })}>
-                    {text}
-                  </button>
-                )}
-              </For>
-            </div>
             <Show when={active()}>
               <button type="button" class="u-link v-reset" onClick={() => set({ ...FILTERS, order: filters().order })}>
                 Reset filters
@@ -323,11 +384,14 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
             </Show>
           </div>
         </details>
+        <Show when={view().shown.length}>
+          <Comparison rows={view().shown} id={comparison} order={filters().order} onOrder={(order) => set({ order })} />
+        </Show>
         <Show when={!view().shown.length}>
           <p class="note">No week left with these filters.</p>
         </Show>
         <For each={view().shown}>
-          {({ plan: p, periods, weeks, hidden }) => {
+          {({ plan: p, periods, weeks, hidden }, i) => {
             const multiple = periods.length > 1;
             const models = () => p.provider === 'claude' && !scoped() && periods.some((r) => !mixed(r.plan.weeks[0]));
             const summaries = createMemo(() => periods.map(({ plan, weeks }) => ({
@@ -337,7 +401,7 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
               charted: weeks.filter((w) => !w.open && !w.partial && !w.unpriced && w.usdPerPercent != null),
             })));
             return (
-              <section class="u-card">
+              <section class="u-card v-history" tabIndex={-1} id={`${comparison}-${i()}`}>
                 <h3 class="u-plan">
                   <ProviderIcon provider={p.provider} size={20} />
                   <span>{p.login}</span>
@@ -383,6 +447,7 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                   <SyncLag weeks={weeks} until={props.answer.matchedUntil} />
                 </Show>
                 <div class="v-scroll"><WeeklyTable weeks={weeks} showPlan={multiple} /></div>
+                <button class="u-link v-return" onClick={() => jump(comparison)}>Back to comparison</button>
                 <Show when={hidden}>
                   <p class="v-hidden">{weeksText(hidden)} hidden by the filters</p>
                 </Show>

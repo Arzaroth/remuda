@@ -30,12 +30,17 @@ describe('a chart scale', () => {
 
 describe('a small line', () => {
   it('starts at zero, with today apart', () => {
-    expect(sparkline([0, 10, 5], 104, 24)).toEqual({ past: 'M2.0 22.0L52.0 2.0', today: 'M52.0 2.0L102.0 12.0' });
+    expect(sparkline([0, 10, 5], 104, 24)).toEqual({ area: 'M2.0 22.0L52.0 2.0L102.0 12.0V24H2.0Z', past: 'M2.0 22.0L52.0 2.0', today: 'M52.0 2.0L102.0 12.0' });
   });
 
   it('leaves a gap for a day without a value, and a dot for one alone', () => {
-    expect(sparkline([4, null, 4, 4, null], 104, 24)).toEqual({ past: 'M2.0 2.0h0M52.0 2.0L77.0 2.0', today: '' });
+    expect(sparkline([4, null, 4, 4, null], 104, 24)).toEqual({ area: 'M52.0 2.0L77.0 2.0V24H52.0Z', past: 'M2.0 2.0h0M52.0 2.0L77.0 2.0', today: '' });
     expect(sparkline([4, null, 4], 104, 24).today).toBe('M102.0 2.0h0');
+  });
+
+  it('closes each shaded run separately, even across a gap just before today', () => {
+    expect(sparkline([0, 4, null, 2, 4], 104, 24).area).toBe('M2.0 22.0L27.0 2.0V24H2.0ZM77.0 12.0L102.0 2.0V24H77.0Z');
+    expect(sparkline([4, null, 4], 104, 24).area).toBe('');
   });
 
   it('keeps a share that barely moves from looking like a swing', () => {
@@ -44,8 +49,8 @@ describe('a small line', () => {
   });
 
   it('draws nothing out of nothing, and a flat line out of zeros', () => {
-    expect(sparkline([], 104, 24)).toEqual({ past: '', today: '' });
-    expect(sparkline([null, null], 104, 24)).toEqual({ past: '', today: '' });
+    expect(sparkline([], 104, 24)).toEqual({ area: '', past: '', today: '' });
+    expect(sparkline([null, null], 104, 24)).toEqual({ area: '', past: '', today: '' });
     expect(sparkline([0, 0], 104, 24).today).toBe('M2.0 22.0L102.0 22.0');
     expect(sparkline([3], 104, 24).today).toBe('M52.0 2.0h0');
   });

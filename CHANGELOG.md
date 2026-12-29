@@ -9,6 +9,20 @@
 - Value shows one weekly table per account, including weeks without a
   recorded plan. Estimates still compare weeks within each plan period.
 
+### Changed
+
+- Overview gives each trend more room and marks today's partial figures with a dotted line.
+- Follow new proxy attempts along the map, or select a recent request to highlight its full route, including retries.
+- Inspect Usage charts by touch or keyboard. A pinned date stays selected while it remains in view.
+  Moving the mouse away restores the keyboard selection in the chart or legend.
+  Each stack shows the total for the visible series. Charts and controls respect reduced motion.
+- Trace a series from the Spend legend to its ranking, or isolate failed, canceled or successful proxy requests in the daily chart.
+- Compare API value per 1% of weekly quota across accounts and jump from each average to the weeks behind it. Each week fits on a phone without sideways scrolling.
+- Quota shows remaining capacity and reset risk above the forecast. Inspect recorded usage and projected refills by touch, pointer or keyboard.
+  Move the mouse away to return to the time you selected with the keyboard.
+- Tap a Usage or Quota chart to pin a reading. A second finger won’t move the selection.
+  Move the mouse away to return to the pinned reading, or press Escape to dismiss it.
+
 ## [0.58.0] - 2026-12-27
 
 ### Added
