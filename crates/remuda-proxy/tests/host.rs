@@ -393,7 +393,7 @@ fn gemini_routes_by_path_and_keeps_keys_local() {
         .with_body(concat!(
             "data: {\"id\":\"abc\",\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"length\"}]}\n\n",
             "data: [DONE]\n\n"
-        )).expect(2).create();
+        )).expect(4).create();
     let (journal, records) = mpsc::channel();
     let host = Arc::new(Host {
         provider: Local { url: server.url() },
@@ -478,6 +478,20 @@ fn gemini_routes_by_path_and_keeps_keys_local() {
         assert_eq!(record.format, "gemini");
         assert_eq!(record.stream, stream);
         assert_eq!(record.message_id.as_deref(), Some("abc"));
+    }
+    for suffix in ["", "?alt=json"] {
+        let response = request(&format!("streamGenerateContent{suffix}"), "synthetic");
+        assert_eq!(response.headers()["content-type"], "application/json");
+        let frames: Vec<serde_json::Value> =
+            serde_json::from_str(&response.text().unwrap()).unwrap();
+        assert_eq!(
+            frames[0]["candidates"][0]["content"]["parts"][0]["text"],
+            "hello"
+        );
+        assert_eq!(
+            frames.last().unwrap()["candidates"][0]["finishReason"],
+            "MAX_TOKENS"
+        );
     }
     upstream.assert();
     assert_eq!(request("countTokens", "synthetic").status(), 501);

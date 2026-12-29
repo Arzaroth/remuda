@@ -900,17 +900,19 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         let upstream = server.mock("POST","/v1/messages/count_tokens")
             .match_query(Matcher::UrlEncoded("beta".into(),"true".into()))
             .match_body(Matcher::PartialJson(json!({"model":"claude-x","messages":[{"role":"user","content":[{"type":"text","text":"test"}]}]})))
-            .with_body(r#"{"input_tokens":13}"#).create();
+            .with_body(r#"{"input_tokens":13}"#).expect(2).create();
         let (_tmp, claude) = signed_in_claude(&server, HOUR);
         let p = run(vec![Box::new(claude)]);
-        let (status, _, body) = post(
-            p.port,
-            "/v1beta/models/claude-x:countTokens",
-            &format!("x-goog-api-key: {KEY}\r\n"),
-            &json!({"generateContentRequest":{"contents":[{"parts":[{"text":"test"}]}]}}),
-        );
-        assert_eq!(status, 200, "{body}");
-        assert_eq!(body, r#"{"totalTokens":13}"#);
+        for field in ["generateContentRequest", "generate_content_request"] {
+            let (status, _, body) = post(
+                p.port,
+                "/v1beta/models/claude-x:countTokens",
+                &format!("x-goog-api-key: {KEY}\r\n"),
+                &json!({(field):{"contents":[{"parts":[{"text":"test"}]}]}}),
+            );
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body, r#"{"totalTokens":13}"#);
+        }
         upstream.assert();
         assert!(p.backend.recorded.lock().unwrap().is_empty());
     }
@@ -942,6 +944,16 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         let (_tmp, claude) = signed_in_claude(&server, HOUR);
         let (_ctmp, codex) = signed_in_codex(&server);
         let p = run(vec![Box::new(claude), Box::new(codex)]);
+        let (_, _, mixed) = send(
+            p.port,
+            &format!(
+                "GET /v1/models HTTP/1.1\r\nx-api-key: {KEY}\r\nanthropic-version: 2023-06-01\r\nx-goog-api-client: gl-python/3.12\r\n\r\n"
+            ),
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&mixed).unwrap()["has_more"],
+            false
+        );
         let get = |extra: &str| {
             let (_, _, body) = send(
                 p.port,
