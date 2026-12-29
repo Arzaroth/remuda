@@ -485,6 +485,13 @@ fn field<'a>(v: &'a Value, camel: &str, snake: &str) -> &'a Value {
 
 fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
     let config = field(body, "generationConfig", "generation_config");
+    let mime = field(config, "responseMimeType", "response_mime_type");
+    if (!mime.is_null() && mime != "text/plain")
+        || !field(config, "responseSchema", "response_schema").is_null()
+        || !field(config, "responseJsonSchema", "response_json_schema").is_null()
+    {
+        bail!("Gemini output schemas and non-text response formats are unsupported");
+    }
     if field(config, "candidateCount", "candidate_count")
         .as_u64()
         .unwrap_or(1)
@@ -520,12 +527,14 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
         }
     }
     let mut pending = Vec::<(String, String)>::new();
-    for (turn, content) in body["contents"]
-        .as_array()
-        .context("missing contents")?
+    let contents = body["contents"].as_array().context("missing contents")?;
+    let explicit_ids: std::collections::HashSet<_> = contents
         .iter()
-        .enumerate()
-    {
+        .filter_map(|turn| turn["parts"].as_array())
+        .flatten()
+        .filter_map(|p| field(p, "functionCall", "function_call")["id"].as_str())
+        .collect();
+    for (turn, content) in contents.iter().enumerate() {
         let role = match content["role"].as_str().unwrap_or("user") {
             "user" | "function" => Role::User,
             "model" => Role::Assistant,
@@ -566,7 +575,13 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
                     .as_str()
                     .filter(|v| !v.is_empty())
                     .map(str::to_owned)
-                    .unwrap_or_else(|| format!("call_{turn}_{i}"));
+                    .unwrap_or_else(|| {
+                        let mut id = format!("call_{turn}_{i}");
+                        while explicit_ids.contains(id.as_str()) {
+                            id.push('_');
+                        }
+                        id
+                    });
                 let args = call
                     .get("args")
                     .cloned()
@@ -665,6 +680,11 @@ fn schema_types(value: &mut Value) {
     }
     if let Some(items) = value.get_mut("items") {
         schema_types(items);
+    }
+    if let Some(obj) = value.as_object_mut()
+        && let Some(choices) = obj.remove("any_of")
+    {
+        obj.entry("anyOf").or_insert(choices);
     }
     if let Some(choices) = value.get_mut("anyOf").and_then(Value::as_array_mut) {
         for schema in choices {
