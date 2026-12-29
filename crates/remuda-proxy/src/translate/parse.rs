@@ -525,9 +525,12 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
     {
         bail!("Gemini output schemas and non-text response formats are unsupported");
     }
-    let candidates = field(config, "candidateCount", "candidate_count");
-    if !candidates.is_null() && candidates.as_u64() != Some(1) {
-        bail!("only one candidate is supported");
+    for settings in [&body["generationConfig"], &body["generation_config"]] {
+        for count in [&settings["candidateCount"], &settings["candidate_count"]] {
+            if !count.is_null() && count.as_u64() != Some(1) {
+                bail!("only one candidate is supported");
+            }
+        }
     }
     c.temperature = config["temperature"].as_f64();
     c.top_p = field(config, "topP", "top_p").as_f64();
@@ -725,13 +728,15 @@ fn schema_types(value: &mut Value) -> Result<()> {
         return Ok(());
     };
     for (name, alias) in [("minItems", "min_items"), ("maxItems", "max_items")] {
+        for key in [name, alias] {
+            if let Some(bound) = schema.get_mut(key) {
+                let count = array_bound(bound)
+                    .with_context(|| format!("{key} must be a nonnegative integer"))?;
+                *bound = Value::from(count);
+            }
+        }
         if let Some(bound) = schema.remove(alias) {
             schema.entry(name).or_insert(bound);
-        }
-        if let Some(bound) = schema.get_mut(name) {
-            let count = array_bound(bound)
-                .with_context(|| format!("{name} must be a nonnegative integer"))?;
-            *bound = Value::from(count);
         }
     }
     let nullable = schema.remove("nullable") == Some(Value::Bool(true));
