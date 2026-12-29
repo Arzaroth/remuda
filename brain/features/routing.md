@@ -152,8 +152,9 @@ least one permitted alias targets its provider with a supported model and
 both policies include the same account identity. An expired token still
 appears. A replacement account under the same name needs its own grant.
 The status check reads stored credentials without contacting providers.
-If it cannot read every credential for a provider it needs to check,
-the endpoint returns HTTP 503 so the client never sees a partial list.
+If a listed credential or its sidecar is missing or unreadable, the endpoint
+returns HTTP 503. The store skips individual directory entries it cannot
+read while listing names, so a successful response can omit a login.
 
 A scope with one alias and no fallback is stored as `alias`, the spelling
 0.49 reads. Any other scope is stored with `aliases` or `fallback`, which
