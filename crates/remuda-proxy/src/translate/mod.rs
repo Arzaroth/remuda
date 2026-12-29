@@ -1,4 +1,4 @@
-//! Between the three formats, through one conversation shape and one stream
+//! Between wire formats, through one conversation shape and one stream
 //! of events: a request is parsed into a [`Conversation`] and written out in
 //! the provider's format, and its answer is decoded into [`Event`]s and
 //! written back in the client's.
@@ -16,7 +16,7 @@ use anyhow::Result;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::provider::Format;
+use crate::provider::{ClientFormat, Format};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Role {
@@ -131,6 +131,8 @@ pub struct Conversation {
     pub stream: bool,
     /// Chat clients ask for a usage chunk at the end of a stream.
     pub stream_usage: bool,
+    pub include_thoughts: bool,
+    pub json_stream: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -226,8 +228,12 @@ impl Names {
 /// `body` in `from`, rewritten for an endpoint that takes `to`, always asking
 /// it to stream. Also returns the tool names it shortened and whether the
 /// client asked for a stream.
-pub fn request(from: Format, to: Format, body: &Value) -> Result<(Value, Names, Conversation)> {
-    let conversation = parse::parse(from, body)?;
+pub fn request(
+    from: impl Into<ClientFormat>,
+    to: Format,
+    body: &Value,
+) -> Result<(Value, Names, Conversation)> {
+    let conversation = parse::parse(from.into(), body)?;
     let mut names = Names::default();
     let limit = (to == Format::Responses).then_some(MAX_TOOL_NAME);
     let out = emit::emit(to, &conversation, &mut names, limit);
@@ -266,11 +272,12 @@ impl Seen {
 
 /// The id a client in `to` is shown for an upstream answer `id`, as the
 /// encoder writes it.
-fn shown_id(to: Format, id: &str) -> String {
+fn shown_id(to: ClientFormat, id: &str) -> String {
     let prefix = match to {
-        Format::Messages => "msg_",
-        Format::Chat => "chatcmpl-",
-        Format::Responses => "resp_",
+        ClientFormat::Messages => "msg_",
+        ClientFormat::Chat => "chatcmpl-",
+        ClientFormat::Responses => "resp_",
+        ClientFormat::Gemini => return id.to_owned(),
     };
     encode::id_or(id, prefix)
 }
@@ -336,7 +343,7 @@ impl<R: Read, W: Write> Read for Relay<'_, R, W> {
 #[allow(clippy::too_many_arguments)]
 pub fn respond<W: Write>(
     from: Format,
-    to: Format,
+    to: impl Into<ClientFormat>,
     conversation: &Conversation,
     names: &Names,
     upstream: impl BufRead,
@@ -344,6 +351,7 @@ pub fn respond<W: Write>(
     head: impl FnOnce(&mut W, u16, &str, Option<usize>) -> std::io::Result<()>,
     seen: &mut Seen,
 ) -> std::io::Result<()> {
+    let to = to.into();
     let result = answer(from, to, conversation, names, upstream, out, head, seen);
     if let Some(id) = &seen.id {
         seen.id = Some(shown_id(to, id));
@@ -354,7 +362,7 @@ pub fn respond<W: Write>(
 #[allow(clippy::too_many_arguments)]
 fn answer<W: Write>(
     from: Format,
-    to: Format,
+    to: ClientFormat,
     conversation: &Conversation,
     names: &Names,
     upstream: impl BufRead,
@@ -362,10 +370,25 @@ fn answer<W: Write>(
     head: impl FnOnce(&mut W, u16, &str, Option<usize>) -> std::io::Result<()>,
     seen: &mut Seen,
 ) -> std::io::Result<()> {
-    let events = decode::decode(from, upstream).inspect(|e| seen.see(e));
+    let events = decode::decode_with_tools(from, upstream, to == ClientFormat::Gemini)
+        .inspect(|e| seen.see(e))
+        .filter(|e| {
+            to != ClientFormat::Gemini
+                || conversation.include_thoughts
+                || !matches!(e, Event::Thinking(_) | Event::Signature(_))
+        });
     if conversation.stream {
-        head(out, 200, "text/event-stream", None)?;
-        return encode::stream(to, conversation, names, events, out);
+        let mime = if conversation.json_stream {
+            "application/json"
+        } else {
+            "text/event-stream"
+        };
+        head(out, 200, mime, None)?;
+        let outcome = encode::stream(to, conversation, names, events, out)?;
+        if matches!(outcome, encode::StreamOutcome::Failed) {
+            seen.failed = true;
+        }
+        return Ok(());
     }
     let (status, body) = match encode::whole(to, conversation, names, events) {
         Ok(body) => (200, body),

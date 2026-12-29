@@ -4,7 +4,7 @@ use inferfolio::usage::TokenCounts;
 use inferfolio::usage::requests::{Outcome, Request};
 
 use super::translate::Seen;
-use crate::provider::Format;
+use crate::provider::ClientFormat as Format;
 
 /// What one request went through, gathered as it is forwarded and written to
 /// the request log once it is over (`inferfolio::usage::requests`).
@@ -91,6 +91,7 @@ fn format_name(format: Format) -> &'static str {
     match format {
         Format::Messages => "messages",
         Format::Chat => "chat",
+        Format::Gemini => "gemini",
         Format::Responses => "responses",
     }
 }

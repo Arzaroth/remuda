@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::BufRead;
 
 use serde_json::Value;
@@ -10,8 +10,17 @@ use crate::provider::Format;
 
 /// The events of an upstream stream, read as they arrive.
 pub fn decode(from: Format, upstream: impl BufRead) -> impl Iterator<Item = Event> {
+    decode_with_tools(from, upstream, false)
+}
+
+pub(super) fn decode_with_tools(
+    from: Format,
+    upstream: impl BufRead,
+    buffer_chat_calls: bool,
+) -> impl Iterator<Item = Event> {
     Decoder {
         from,
+        buffered: buffer_chat_calls.then(ChatBuffer::default),
         sse: Reader::new(upstream),
         pending: VecDeque::new(),
         usage: Usage::default(),
@@ -25,7 +34,32 @@ pub fn decode(from: Format, upstream: impl BufRead) -> impl Iterator<Item = Even
     }
 }
 
+#[derive(Default)]
+struct ChatCall {
+    id: String,
+    name: String,
+    arguments: String,
+    following: Vec<Event>,
+}
+
+#[derive(Default)]
+struct ChatBuffer {
+    positions: HashMap<u64, usize>,
+    calls: Vec<ChatCall>,
+}
+
+impl ChatBuffer {
+    fn call(&mut self, index: u64) -> &mut ChatCall {
+        let position = self.positions.entry(index).or_insert_with(|| {
+            self.calls.push(ChatCall::default());
+            self.calls.len() - 1
+        });
+        &mut self.calls[*position]
+    }
+}
+
 struct Decoder<R> {
+    buffered: Option<ChatBuffer>,
     from: Format,
     sse: Reader<R>,
     pending: VecDeque<Event>,
@@ -150,10 +184,28 @@ impl<R> Decoder<R> {
     /// `[DONE]` or by closing.
     fn end(&mut self) {
         if let Some(stop) = self.finish.take() {
+            if let Some(buffer) = self.buffered.take() {
+                for call in buffer.calls {
+                    self.push(Event::ToolCall {
+                        id: call.id,
+                        name: call.name,
+                    });
+                    self.push(Event::ToolArguments(call.arguments));
+                    self.pending.extend(call.following);
+                }
+            }
             self.push(Event::Usage(self.usage));
             self.push(Event::Stop(stop));
         }
         self.done = true;
+    }
+
+    fn chat_delta(&mut self, event: Event) {
+        if let Some(call) = self.buffered.as_mut().and_then(|b| b.calls.last_mut()) {
+            call.following.push(event);
+        } else {
+            self.push(event);
+        }
     }
 
     fn chat(&mut self, d: &Value) {
@@ -185,12 +237,12 @@ impl<R> Decoder<R> {
         for key in ["/reasoning_content", "/reasoning"] {
             let t = text(delta, key);
             if !t.is_empty() {
-                self.push(Event::Thinking(t));
+                self.chat_delta(Event::Thinking(t));
             }
         }
         let t = text(delta, "/content");
         if !t.is_empty() {
-            self.push(Event::Text(t));
+            self.chat_delta(Event::Text(t));
         }
         for (i, call) in delta
             .get("tool_calls")
@@ -203,6 +255,31 @@ impl<R> Decoder<R> {
                 .get("index")
                 .and_then(Value::as_u64)
                 .unwrap_or(i as u64);
+            if let Some(buffer) = &mut self.buffered {
+                let entry = buffer.call(index);
+                if let Some(id) = call["id"].as_str().filter(|s| !s.is_empty()) {
+                    entry.id = id.to_owned();
+                }
+                if let Some(name) = call
+                    .pointer("/function/name")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    entry.name = name.to_owned();
+                }
+                if let Some(args) = call.pointer("/function/arguments").filter(|v| !v.is_null()) {
+                    let Some(fragment) = args.as_str() else {
+                        self.push(Event::Error {
+                            kind: "api_error".into(),
+                            message: "invalid Chat argument fragment".into(),
+                        });
+                        self.done = true;
+                        return;
+                    };
+                    entry.arguments.push_str(fragment);
+                }
+                continue;
+            }
             if self.calls.insert(index) {
                 self.push(Event::ToolCall {
                     id: text(call, "/id"),

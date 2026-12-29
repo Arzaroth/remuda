@@ -1,9 +1,10 @@
 # remuda-proxy
 
 A Rust library for embedding a blocking HTTP proxy that accepts Chat
-Completions, Responses and Messages requests. It forwards compatible requests,
+Completions, Responses, Messages and Gemini GenerateContent requests. It forwards compatible requests,
 translates between formats, and relays streaming answers. The host chooses
-the providers and controls client access.
+the providers and controls client access. Gemini is a client protocol.
+The host continues to advertise its upstream formats through `Format`.
 
 ## Build and test
 

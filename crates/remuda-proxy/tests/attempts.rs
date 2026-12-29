@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use inferfolio::usage::requests::{Outcome, Request};
 use remuda_proxy::{
-    Access, Attempt, Backend, Bind, Control, Format, Provider, Refusal, RouteRequest, Scope,
-    Selection, Upstream,
+    Access, Attempt, Backend, Bind, Control, Feedback, Format, Provider, Refusal, RouteRequest,
+    Scope, Selection, Upstream,
 };
 use serde_json::json;
 
@@ -41,6 +41,7 @@ struct Host {
     targets: Vec<&'static str>,
     scoped: bool,
     told: mpsc::Sender<(Attempt, Request)>,
+    feedback: mpsc::Sender<Feedback>,
 }
 
 impl Backend for Host {
@@ -69,7 +70,9 @@ impl Backend for Host {
             login: (),
             account_id: format!("account-{model}"),
             name: format!("login-{model}"),
-            feedback: Box::new(|_| {}),
+            feedback: Box::new(|result| {
+                let _ = self.feedback.send(result);
+            }),
         })
     }
     fn attempted(&self, attempt: Attempt, request: Request) {
@@ -80,17 +83,20 @@ impl Backend for Host {
 struct Running {
     url: String,
     told: mpsc::Receiver<(Attempt, Request)>,
+    feedback: mpsc::Receiver<Feedback>,
     _host: Arc<Host>,
     _control: Control,
 }
 
 fn run(server: &mockito::Server, targets: &[&'static str], scoped: bool) -> Running {
     let (told, heard) = mpsc::channel();
+    let (feedback, reports) = mpsc::channel();
     let host = Arc::new(Host {
         provider: Local { url: server.url() },
         targets: targets.to_vec(),
         scoped,
         told,
+        feedback,
     });
     let control = Control::default();
     control.apply(
@@ -103,6 +109,7 @@ fn run(server: &mockito::Server, targets: &[&'static str], scoped: bool) -> Runn
     Running {
         url: format!("http://{}/v1/chat/completions", control.status().0.unwrap()),
         told: heard,
+        feedback: reports,
         _host: host,
         _control: control,
     }
@@ -203,4 +210,48 @@ fn requests_that_arrive_together_stay_apart() {
     calls.sort_unstable();
     calls.dedup();
     assert_eq!(calls.len(), 8);
+}
+
+#[test]
+fn gemini_stream_errors_fail_accounting_without_accepting_the_route() {
+    let mut server = mockito::Server::new();
+    let r = run(&server, &["first"], true);
+    let root = r.url.strip_suffix("/v1/chat/completions").unwrap();
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    for args in ["{}", "[]"] {
+        let frame = json!({"id":"answer","choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"f","arguments":args}}]},"finish_reason":"tool_calls"}]});
+        let upstream = server
+            .mock("POST", "/first")
+            .with_header("content-type", "text/event-stream")
+            .with_body(format!("data: {frame}\n\ndata: [DONE]\n\n"))
+            .expect(2)
+            .create();
+        for alt in ["sse", "json"] {
+            let response = client
+                .post(format!(
+                    "{root}/v1beta/models/review:streamGenerateContent?alt={alt}"
+                ))
+                .bearer_auth("secret")
+                .body(json!({"contents":[{"parts":[{"text":"test"}]}]}).to_string())
+                .send()
+                .unwrap();
+            assert_eq!(response.status(), 200);
+            let text = response.text().unwrap();
+            let (_, record) = hear(&r);
+            let accepted = matches!(r.feedback.try_recv(), Ok(Feedback::Accepted));
+            if args == "[]" {
+                assert!(text.contains("error") && !text.contains("functionCall"));
+                assert_eq!((record.outcome, accepted), (Outcome::Failed, false));
+            } else {
+                assert!(text.contains("functionCall"));
+                assert_eq!((record.outcome, accepted), (Outcome::Ok, true));
+            }
+        }
+        upstream.assert();
+        upstream.remove();
+    }
 }

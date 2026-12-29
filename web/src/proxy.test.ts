@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseUrl, blocked, exports, keyLabel, masked, pairingDetails, pairingTarget, scopeAliases, status } from './proxy';
+import { baseUrl, blocked, exports, geminiNeedsHttps, keyLabel, masked, pairingDetails, pairingTarget, scopeAliases, status } from './proxy';
 import type { Proxy } from './types';
 
 const proxy = (over: Partial<Proxy> = {}): Proxy => ({
@@ -29,6 +29,18 @@ describe('proxy', () => {
     expect(exports(proxy(), 'openai', 'rmd-k')).toBe(
       'export OPENAI_BASE_URL="http://127.0.0.1:8317/v1"\nexport OPENAI_API_KEY="rmd-k"',
     );
+  });
+
+  it('uses the root for Gemini CLI and warns about remote cleartext URLs', () => {
+    expect(exports(proxy(), 'gemini', 'rmd-test')).toBe(
+      'export GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:8317"\nexport GEMINI_API_KEY="rmd-test"',
+    );
+    expect(geminiNeedsHttps(proxy())).toBe(false);
+    for (const root of ['http://192.0.2.1:8317', 'https://proxy.example']) {
+      const p = proxy({ baseUrls: { openai: root + '/v1', claude: root } });
+      expect(baseUrl(p, 'gemini')).toBe(root);
+      expect(geminiNeedsHttps(p)).toBe(root.startsWith('http:'));
+    }
   });
 
   it('masks a key without giving its length away exactly', () => {

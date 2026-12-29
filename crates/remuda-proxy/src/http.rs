@@ -130,7 +130,25 @@ impl Head {
     }
 }
 
+pub(crate) fn model_path(path: &str) -> Option<&str> {
+    let path = path
+        .strip_prefix("/v1beta/models")
+        .or_else(|| path.strip_prefix("/v1/models"))?;
+    if path.is_empty() {
+        Some("")
+    } else {
+        path.strip_prefix('/')
+    }
+}
+
 pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head> {
+    read_proxy_head(stream, deadline).map(|(head, _)| head)
+}
+
+pub(crate) fn read_proxy_head(
+    stream: &mut impl Connection,
+    deadline: Instant,
+) -> Option<(Head, bool)> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     let end = loop {
@@ -151,17 +169,32 @@ pub fn read_head(stream: &mut impl Connection, deadline: Instant) -> Option<Head
     let mut request = lines.next()?.split(' ');
     let method = request.next()?.to_owned();
     let target = request.next()?;
-    let path = target.split('?').next()?.to_owned();
-    let headers = lines
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let mut headers: Vec<_> = lines
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
         .collect();
-    Some(Head {
-        method,
-        path,
-        headers,
-        rest: buf[end + 4..].to_vec(),
-    })
+    if model_path(path).is_some()
+        && let Some(key) = query.split('&').find_map(|s| s.strip_prefix("key="))
+        && let Ok(key) = urlencoding::decode(key)
+        && !key.contains(char::is_control)
+    {
+        headers.push(("x-goog-api-key".to_owned(), key.into_owned()));
+    }
+    let sse = query
+        .split('&')
+        .find_map(|s| s.strip_prefix("alt="))
+        .and_then(|alt| urlencoding::decode(alt).ok())
+        .is_some_and(|alt| alt == "sse");
+    Some((
+        Head {
+            method,
+            path: path.to_owned(),
+            headers,
+            rest: buf[end + 4..].to_vec(),
+        },
+        sse,
+    ))
 }
 
 fn reason(status: u16) -> &'static str {

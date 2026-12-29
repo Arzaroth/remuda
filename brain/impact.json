@@ -34,6 +34,7 @@
     "src/watch/pin.rs",
     "src/serve/relogin.rs",
     "crates/remuda-proxy/src/*.rs",
+    "crates/remuda-proxy/src/translate/*.rs",
     "src/proxy/*.rs"
   ],
   "brain/features/routing.md": [

@@ -6,7 +6,7 @@ import { copyText } from '../copy';
 import { api } from '../api';
 import { load, store, toast } from '../state';
 import { remember, remembered } from '../storage';
-import { baseUrl, blocked, exports, masked, keyLabel, picked, setPicked, PROTOCOLS, status, type Protocol } from '../proxy';
+import { baseUrl, blocked, exports, geminiNeedsHttps, masked, keyLabel, picked, setPicked, PROTOCOLS, status, type Protocol } from '../proxy';
 import { Icon } from './Icon';
 
 async function send(path: string, body: unknown): Promise<boolean> {
@@ -136,7 +136,11 @@ export function Proxy() {
         <For each={PROTOCOLS}>
           {(x) => (
             <button aria-pressed={protocol() === x.id} onClick={() => pick(x.id)}>
-              <ProviderIcon provider={x.id === 'claude' ? 'claude' : 'codex'} size={18} />
+              <Show when={x.id === 'gemini'} fallback={<ProviderIcon provider={x.id === 'claude' ? 'claude' : 'codex'} size={18} />}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 0C11 7 7 11 0 12c7 1 11 5 12 12 1-7 5-11 12-12C17 11 13 7 12 0Z" />
+                </svg>
+              </Show>
               {x.name}
             </button>
           )}
@@ -153,6 +157,13 @@ export function Proxy() {
           <Icon name="copy" />
         </button>
       </div>
+
+      <Show when={protocol() === 'gemini'}>
+        <p class="hint">
+          Use API key mode and choose a model or alias served by this proxy. Check for an existing <code>GOOGLE_API_KEY</code> that could override the proxy key.
+          <Show when={geminiNeedsHttps(p())}>{' '}Gemini CLI requires HTTPS on the LAN. Use the local loopback address on this machine or configure HTTPS.</Show>
+        </p>
+      </Show>
 
       <div class="field-label">
         <span>Access key</span>

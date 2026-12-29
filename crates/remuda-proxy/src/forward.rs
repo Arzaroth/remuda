@@ -14,13 +14,14 @@ use super::{Access, Attempt, Backend, Feedback, RouteRequest, Scope, Selection};
 use crate::http::Head;
 use crate::http::write_head;
 use crate::now_ms;
-use crate::provider::{Format, Provider};
+use crate::provider::{ClientFormat, Format, Provider};
 
 /// A request the proxy has read and accepted, about to be sent on.
 #[derive(Clone)]
 pub struct Call<'a> {
-    pub format: Format,
+    pub format: ClientFormat,
     pub count_tokens: bool,
+    pub json_stream: bool,
     pub head: &'a Head,
     pub body: Value,
     /// When the request arrived, and the id of the key it came with.
@@ -100,7 +101,7 @@ struct Target<'a, P: Provider + ?Sized> {
 fn pick<'b, B: Backend>(
     backend: &'b B,
     model: &str,
-    requested: Format,
+    requested: ClientFormat,
     trace: &mut Trace,
 ) -> Result<Target<'b, B::Provider>, Refusal> {
     let providers = backend.providers();
@@ -119,7 +120,7 @@ fn pick<'b, B: Backend>(
         .find(|p| p.id() == id)
         .ok_or_else(|| refuse(404, format!("no provider {id}")))?;
     let formats = p.formats(model);
-    let Some(&first) = formats.first() else {
+    let Some(format) = requested.target(&formats) else {
         return Err(refuse(
             400,
             format!("the proxy cannot spend {} logins", p.name()),
@@ -134,11 +135,7 @@ fn pick<'b, B: Backend>(
     Ok(Target {
         provider: p,
         model: model.to_owned(),
-        format: if formats.contains(&requested) {
-            requested
-        } else {
-            first
-        },
+        format,
         creds,
     })
 }
@@ -289,16 +286,17 @@ fn send<B: Backend>(
         .and_then(Value::as_str)
         .filter(|m| !m.is_empty())
         .ok_or_else(|| refuse(400, "the request names no model"))?;
+    let requested = if call.count_tokens {
+        ClientFormat::Messages
+    } else {
+        call.format
+    };
     let (target, feedback) = if let Some(choice) = choice {
         let provider = choice.provider;
         let formats = provider.formats(&choice.model);
-        let format = if formats.contains(&call.format) {
-            call.format
-        } else {
-            *formats
-                .first()
-                .ok_or_else(|| refuse(503, "unsupported route"))?
-        };
+        let format = requested
+            .target(&formats)
+            .ok_or_else(|| refuse(503, "unsupported route"))?;
         trace.provider = Some(provider.id());
         trace.model = choice.model.clone();
         trace.login = Some((choice.account_id, choice.name));
@@ -312,7 +310,7 @@ fn send<B: Backend>(
             Some(choice.feedback),
         )
     } else {
-        (pick(backend, model, call.format, trace)?, None)
+        (pick(backend, model, requested, trace)?, None)
     };
     let result = exchange(call, out, trace, target, feedback.is_some());
     if let Some(report) = feedback {
@@ -348,15 +346,16 @@ fn exchange<P: Provider + ?Sized>(
     } = target;
     let asked_stream = call.body.get("stream").and_then(Value::as_bool) == Some(true);
     trace.stream = asked_stream;
-    let translated = target != call.format;
+    let translated = ClientFormat::from(target) != call.format;
     let translation = if !translated {
         None
     } else {
-        if call.count_tokens {
+        if call.count_tokens && target != Format::Messages {
             return Err(refuse(501, format!("{} cannot count tokens", p.name())));
         }
-        let (body, names, conversation) = translate::request(call.format, target, &call.body)
+        let (body, names, mut conversation) = translate::request(call.format, target, &call.body)
             .map_err(|e| refuse(400, format!("{e:#}")))?;
+        conversation.json_stream = call.json_stream;
         call.body = body;
         Some((names, conversation))
     };
@@ -364,6 +363,17 @@ fn exchange<P: Provider + ?Sized>(
     let user_agent = call.head.header("User-Agent");
     p.shape(target, &mut call.body, user_agent)
         .map_err(|e| refuse(400, format!("{e:#}")))?;
+    if call.count_tokens
+        && translated
+        && let Some(body) = call.body.as_object_mut()
+    {
+        body.retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "model" | "messages" | "system" | "tools" | "tool_choice" | "thinking"
+            )
+        });
+    }
     let streamed = call.body.get("stream").and_then(Value::as_bool) == Some(true);
     let collect = !translated && streamed && !asked_stream && target == Format::Responses;
     let upstream = p
@@ -494,6 +504,17 @@ fn exchange<P: Provider + ?Sized>(
                 .is_err();
             return Ok(());
         }
+        if call.count_tokens {
+            let count = serde_json::from_reader::<_, Value>((&mut resp).take(1 << 20))
+                .ok()
+                .and_then(|v| v["input_tokens"].as_u64())
+                .ok_or_else(|| refuse(502, "missing upstream token count"))?;
+            let body = json!({"totalTokens":count}).to_string();
+            trace.canceled = write_head(out, 200, "application/json", Some(body.len()), &extra)
+                .and_then(|()| out.write_all(body.as_bytes()))
+                .is_err();
+            return Ok(());
+        }
         let told = std::cell::Cell::new(status);
         trace.canceled = translate::respond(
             target,
@@ -556,7 +577,10 @@ const KEPT_BODY: usize = 8 << 20;
 
 /// The models of every provider with an active login, in the shape the
 /// client asked for.
-pub fn models(backend: &impl Backend, anthropic: bool, scope: Option<&Scope>) -> Value {
+fn model_ids<'a>(
+    backend: &'a impl Backend,
+    scope: Option<&'a Scope>,
+) -> Vec<(&'static str, &'a str)> {
     let mut ids = Vec::new();
     if let Some(scope) = scope {
         ids.extend(scope.aliases.iter().map(|a| ("remuda", a.as_str())));
@@ -573,6 +597,23 @@ pub fn models(backend: &impl Backend, anthropic: bool, scope: Option<&Scope>) ->
             }
         }
     }
+    ids
+}
+
+pub fn gemini_models(backend: &impl Backend, scope: Option<&Scope>) -> Vec<Value> {
+    model_ids(backend, scope)
+        .into_iter()
+        .map(|(_, id)| {
+            json!({
+                "name":format!("models/{id}"),"displayName":id,
+                "supportedGenerationMethods":["generateContent","streamGenerateContent"]
+            })
+        })
+        .collect()
+}
+
+pub fn models(backend: &impl Backend, anthropic: bool, scope: Option<&Scope>) -> Value {
+    let ids = model_ids(backend, scope);
     if anthropic {
         let data: Vec<Value> = ids
             .iter()

@@ -6,7 +6,7 @@ use super::emit::{CLAUDE_SIGNATURE, SIGNATURE};
 use super::sse;
 use super::{Conversation, Event, Names, Stop, Usage};
 use crate::now_ms;
-use crate::provider::Format;
+use crate::provider::ClientFormat as Format;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Block {
@@ -172,6 +172,10 @@ pub fn error_event(to: Format, kind: &str, message: &str) -> (Option<&'static st
             Some("error"),
             json!({"type": "error", "code": kind, "message": message}),
         ),
+        Format::Gemini => (
+            None,
+            crate::listen::error_body(Some(to), super::status_of(kind), message),
+        ),
         Format::Chat => (None, json!({"error": {"message": message, "type": kind}})),
     }
 }
@@ -223,8 +227,68 @@ fn responses_item(b: &Block, index: usize, done: bool) -> Value {
     }
 }
 
-fn whole_value(to: Format, c: &Conversation, a: &Answer) -> Value {
-    match to {
+fn gemini_parts(blocks: &[Block]) -> Result<Vec<Value>, &'static str> {
+    let mut parts = Vec::new();
+    for block in blocks {
+        match block {
+            Block::Text(text) => parts.push(json!({"text": text})),
+            Block::Thinking { text, .. } if !text.is_empty() => {
+                parts.push(json!({"text": text, "thought": true}));
+            }
+            Block::Tool {
+                id,
+                name,
+                arguments,
+            } => {
+                let args = if arguments.is_empty() {
+                    json!({})
+                } else {
+                    serde_json::from_str::<Value>(arguments)
+                        .ok()
+                        .filter(Value::is_object)
+                        .ok_or("invalid function arguments from provider")?
+                };
+                let mut call = json!({"name": name, "args": args});
+                if !id.is_empty() {
+                    call["id"] = json!(id);
+                }
+                parts.push(json!({"functionCall": call}));
+            }
+            _ => {}
+        }
+    }
+    Ok(parts)
+}
+
+fn gemini(c: &Conversation, a: &Answer, parts: Vec<Value>, done: bool) -> Value {
+    let mut body = json!({
+        "candidates": [{"index":0,"content":{"role":"model","parts":parts}}],
+        "modelVersion": c.model,
+    });
+    if !a.id.is_empty() {
+        body["responseId"] = json!(a.id);
+    }
+    if done {
+        body["candidates"][0]["finishReason"] = json!(match a.stop() {
+            Stop::MaxTokens => "MAX_TOKENS",
+            Stop::Refusal => "SAFETY",
+            _ => "STOP",
+        });
+        let u = &a.usage;
+        body["usageMetadata"] = json!({
+            "promptTokenCount":u.input,
+            "candidatesTokenCount":u.output.saturating_sub(u.reasoning),
+            "totalTokenCount":u.input.saturating_add(u.output),
+            "cachedContentTokenCount":u.cache_read,
+            "thoughtsTokenCount":u.reasoning,
+        });
+    }
+    body
+}
+
+fn whole_value(to: Format, c: &Conversation, a: &Answer) -> Result<Value, &'static str> {
+    Ok(match to {
+        Format::Gemini => gemini(c, a, gemini_parts(&a.blocks)?, true),
         Format::Messages => {
             let content: Vec<Value> = a
                 .blocks
@@ -321,7 +385,7 @@ fn whole_value(to: Format, c: &Conversation, a: &Answer) -> Value {
                 "usage": responses_usage(&a.usage),
             })
         }
-    }
+    })
 }
 
 /// The whole answer as one body, or the error that ended it.
@@ -337,24 +401,30 @@ pub fn whole(
     }
     match a.cut() {
         Some(e) => Err(e),
-        None => Ok(whole_value(to, c, &a)),
+        None => whole_value(to, c, &a).map_err(|msg| ("api_error".into(), msg.into())),
     }
 }
 
+pub(super) enum StreamOutcome {
+    Complete,
+    Failed,
+}
+
 /// Writes the answer as the client's stream, event by event.
-pub fn stream(
+pub(super) fn stream(
     to: Format,
     c: &Conversation,
     names: &Names,
     events: impl Iterator<Item = Event>,
     out: &mut impl Write,
-) -> std::io::Result<()> {
+) -> std::io::Result<StreamOutcome> {
     let mut w = Writer {
         to,
         c,
         out,
         seq: 0,
         started: false,
+        gemini_pending: None,
     };
     let mut a = Answer::default();
     for e in events {
@@ -387,18 +457,27 @@ pub fn stream(
     if !w.started {
         w.start(&a)?;
     }
-    if let Some((kind, message)) = a.cut() {
+    let outcome = if let Some((kind, message)) = a.cut() {
         let (event, data) = error_event(to, &kind, &message);
-        sse::write(w.out, event, &data.to_string())?;
-        if to == Format::Chat {
-            sse::write(w.out, None, "[DONE]")?;
+        if c.json_stream {
+            w.send(event, data)?;
+        } else {
+            sse::write(w.out, event, &data.to_string())?;
+            if to == Format::Chat {
+                sse::write(w.out, None, "[DONE]")?;
+            }
         }
-        return Ok(());
+        StreamOutcome::Failed
+    } else {
+        if !a.blocks.is_empty() {
+            w.close(&a, a.blocks.len() - 1)?;
+        }
+        w.finish(&a)?
+    };
+    if c.json_stream {
+        w.end_array()?;
     }
-    if !a.blocks.is_empty() {
-        w.close(&a, a.blocks.len() - 1)?;
-    }
-    w.finish(&a)
+    Ok(outcome)
 }
 
 enum Delta<'a> {
@@ -414,10 +493,23 @@ struct Writer<'a, W> {
     out: &'a mut W,
     seq: u64,
     started: bool,
+    gemini_pending: Option<usize>,
 }
 
 impl<W: Write> Writer<'_, W> {
+    fn end_array(&mut self) -> std::io::Result<()> {
+        self.out.write_all(b"]")?;
+        self.out.flush()
+    }
+
     fn send(&mut self, event: Option<&str>, mut data: Value) -> std::io::Result<()> {
+        if self.c.json_stream {
+            self.out
+                .write_all(if self.seq == 0 { b"[" } else { b"," })?;
+            self.seq += 1;
+            serde_json::to_writer(&mut *self.out, &data)?;
+            return self.out.flush();
+        }
         if self.to == Format::Responses {
             data["sequence_number"] = json!(self.seq);
             self.seq += 1;
@@ -450,6 +542,7 @@ impl<W: Write> Writer<'_, W> {
     fn start(&mut self, a: &Answer) -> std::io::Result<()> {
         self.started = true;
         match self.to {
+            Format::Gemini => Ok(()),
             Format::Messages => self.send(
                 Some("message_start"),
                 json!({"type": "message_start", "message": {
@@ -481,6 +574,12 @@ impl<W: Write> Writer<'_, W> {
     fn open(&mut self, a: &Answer, i: usize) -> std::io::Result<()> {
         let b = &a.blocks[i];
         match self.to {
+            Format::Gemini => {
+                if matches!(b, Block::Tool { .. }) {
+                    self.gemini_pending.get_or_insert(i);
+                }
+                Ok(())
+            }
             Format::Messages => {
                 let block = match b {
                     Block::Text(_) => json!({"type": "text", "text": ""}),
@@ -534,6 +633,12 @@ impl<W: Write> Writer<'_, W> {
 
     fn delta(&mut self, a: &Answer, i: usize, d: Delta) -> std::io::Result<()> {
         match self.to {
+            Format::Gemini if self.gemini_pending.is_some() => Ok(()),
+            Format::Gemini => match d {
+                Delta::Text(t) => self.send(None, gemini(self.c, a, vec![json!({"text": t})], false)),
+                Delta::Thinking(t) => self.send(None, gemini(self.c, a, vec![json!({"text": t,"thought":true})], false)),
+                Delta::Arguments(_) | Delta::Signature(_) => Ok(()),
+            },
             Format::Messages => {
                 let delta = match d {
                     Delta::Text(t) => json!({"type": "text_delta", "text": t}),
@@ -584,7 +689,7 @@ impl<W: Write> Writer<'_, W> {
                 Some("content_block_stop"),
                 json!({"type": "content_block_stop", "index": i}),
             ),
-            Format::Chat => Ok(()),
+            Format::Gemini | Format::Chat => Ok(()),
             Format::Responses => {
                 match b {
                     Block::Text(t) => {
@@ -624,8 +729,21 @@ impl<W: Write> Writer<'_, W> {
         }
     }
 
-    fn finish(&mut self, a: &Answer) -> std::io::Result<()> {
+    fn finish(&mut self, a: &Answer) -> std::io::Result<StreamOutcome> {
         match self.to {
+            Format::Gemini => {
+                if let Some(first) = self.gemini_pending {
+                    match gemini_parts(&a.blocks[first..]) {
+                        Ok(parts) => self.send(None, gemini(self.c, a, parts, false))?,
+                        Err(message) => {
+                            let (event, data) = error_event(self.to, "api_error", message);
+                            self.send(event, data)?;
+                            return Ok(StreamOutcome::Failed);
+                        }
+                    }
+                }
+                self.send(None, gemini(self.c, a, Vec::new(), true))
+            }
             Format::Messages => {
                 self.send(
                     Some("message_delta"),
@@ -650,7 +768,8 @@ impl<W: Write> Writer<'_, W> {
                 sse::write(self.out, None, "[DONE]")
             }
             Format::Responses => {
-                let full = whole_value(Format::Responses, self.c, a);
+                let full =
+                    whole_value(Format::Responses, self.c, a).map_err(std::io::Error::other)?;
                 let kind = if full["status"] == "incomplete" {
                     "response.incomplete"
                 } else {
@@ -658,6 +777,7 @@ impl<W: Write> Writer<'_, W> {
                 };
                 self.send(Some(kind), json!({"type": kind, "response": full}))
             }
-        }
+        }?;
+        Ok(StreamOutcome::Complete)
     }
 }

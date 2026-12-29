@@ -11,11 +11,12 @@ fn events(raw: &str) -> Vec<Value> {
         .collect()
 }
 
-fn run(from: Format, to: Format, stream: bool, upstream: &str) -> (u16, String) {
+fn run(from: Format, to: impl Into<ClientFormat>, stream: bool, upstream: &str) -> (u16, String) {
     let c = Conversation {
         model: "client-model".into(),
         stream,
         stream_usage: true,
+        include_thoughts: true,
         ..Conversation::default()
     };
     let mut out = Vec::new();
@@ -701,4 +702,572 @@ fn a_relayed_stream_the_upstream_broke_off_is_a_failure() {
     assert_eq!(String::from_utf8(out).unwrap(), head);
     assert_eq!(seen.id.as_deref(), Some("m1"));
     assert!(seen.failed);
+}
+
+#[test]
+fn gemini_turns_keep_images_tools_settings_and_parallel_results() {
+    let v = json!({
+        "model":"client","system_instruction":{"parts":[{"text":"be kind"}]},
+        "contents":[
+          {"parts":[{"text":"check"},{"inline_data":{"mime_type":"image/png","data":"AAAA"}}]},
+          {"role":"model","parts":[{"text":"private","thought":true},{"functionCall":{"name":"read","args":{"key":"a"}}},{"functionCall":{"name":"read","id":"known","args":{"key":"b"}}}]},
+          {"role":"user","parts":[{"functionResponse":{"name":"read","id":"known","response":{"answer":42}}},{"function_response":{"name":"read","response":{"error":"gone"}}}]}
+        ],
+        "tools":[{"functionDeclarations":[{"name":"read","description":"load","parameters":{"type":"OBJECT","properties":{"key":{"type":"STRING"}}}},{"name":"unused"}]}],
+        "toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["read"]}},
+        "generationConfig":{"temperature":0.1,"maxOutputTokens":150,"topP":0.5,"stopSequences":["end"],"thinkingConfig":{"thinkingLevel":"HIGH"}}
+    });
+    let (a, _, c) = request(ClientFormat::Gemini, Format::Messages, &v).unwrap();
+    assert_eq!(a["system"][0]["text"], "be kind");
+    assert_eq!(a["messages"][0]["content"][1]["source"]["data"], "AAAA");
+    let calls = &a["messages"][1]["content"];
+    assert_eq!(calls[0]["input"]["key"], "a");
+    let results = &a["messages"][2]["content"];
+    assert_eq!(results[0]["tool_use_id"], "known");
+    assert_eq!(results[1]["tool_use_id"], calls[0]["id"]);
+    assert_eq!(results[1]["is_error"], true);
+    assert_eq!(a["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        a["tools"][0]["input_schema"]["properties"]["key"]["type"],
+        "string"
+    );
+    assert_eq!(a["tool_choice"]["name"], "read");
+    assert_eq!(c.reasoning, Some(Effort::High));
+    assert_eq!(c.stop, ["end"]);
+    assert_eq!(c.max_tokens, Some(150));
+    assert_eq!(c.top_p, Some(0.5));
+    assert_eq!(c.temperature, Some(0.1));
+    for format in [Format::Chat, Format::Responses] {
+        let (body, _, _) = request(ClientFormat::Gemini, format, &v).unwrap();
+        assert_eq!(body["stream"], true);
+        assert!(body.to_string().contains("known"));
+        assert!(!body.to_string().contains("private"));
+    }
+}
+
+#[test]
+fn gemini_rejects_unrepresentable_requests() {
+    for bad in [
+        json!({}),
+        json!({"contents":[]}),
+        json!({"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"candidateCount":2}}),
+        json!({"contents":[{"parts":[{"functionResponse":{"name":"lost","response":{}}}]}]}),
+        json!({"contents":[{"parts":[{"fileData":{}}]}]}),
+        json!({"contents":[{"parts":[{"text":"hi"}]}],"tools":[{"googleSearch":{}}]}),
+    ] {
+        assert!(request(ClientFormat::Gemini, Format::Chat, &bad).is_err());
+    }
+}
+
+#[test]
+fn gemini_candidate_count_defaults_only_when_absent_or_null() {
+    for (config, count) in [
+        ("generationConfig", "candidateCount"),
+        ("generation_config", "candidate_count"),
+    ] {
+        let mut v = json!({"contents":[{"parts":[{"text":"hi"}]}]});
+        for valid in [json!({}), json!({count: null}), json!({count: 1})] {
+            v[config] = valid;
+            request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+        }
+        for invalid in [
+            json!(2.0),
+            json!("2"),
+            json!(-1),
+            json!(0),
+            json!(1.0),
+            json!("1"),
+            json!(true),
+            json!([]),
+            json!({}),
+        ] {
+            v[config] = json!({count:invalid});
+            let error = request(ClientFormat::Gemini, Format::Chat, &v).unwrap_err();
+            assert!(error.to_string().contains("only one candidate"), "{v}");
+        }
+    }
+}
+
+#[test]
+fn gemini_checks_both_candidate_count_spellings() {
+    for accepted in [json!(null), json!(1)] {
+        let mut v = json!({"contents":[{"parts":[{"text":"hi"}]}],
+            "generationConfig":{"candidateCount":accepted,"candidate_count":2}});
+        assert!(request(ClientFormat::Gemini, Format::Chat, &v).is_err());
+        v["generationConfig"]["candidate_count"] = json!(1);
+        request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+        v["generation_config"] = json!({"candidateCount":2});
+        assert!(request(ClientFormat::Gemini, Format::Chat, &v).is_err());
+    }
+}
+
+#[test]
+fn gemini_answers_keep_complete_calls_and_terminal_usage_without_foreign_signatures() {
+    for (from, upstream, id, total) in [
+        (Format::Messages, CLAUDE_STREAM, "m1", 22),
+        (Format::Responses, CODEX_STREAM, "r1", 29),
+    ] {
+        let (status, raw) = run(from, ClientFormat::Gemini, false, upstream);
+        assert_eq!(status, 200);
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["responseId"], id);
+        assert_eq!(v["candidates"][0]["finishReason"], "STOP");
+        assert_eq!(v["usageMetadata"]["totalTokenCount"], total);
+        let parts = v["candidates"][0]["content"]["parts"].as_array().unwrap();
+        assert_eq!(parts[0]["thought"], true);
+        assert_eq!(parts.last().unwrap()["functionCall"]["args"]["path"], "a");
+        let (_, stream) = run(from, ClientFormat::Gemini, true, upstream);
+        assert!(!stream.contains("[DONE]") && !stream.contains("ENC") && !stream.contains("sig"));
+        let frames = events(&stream);
+        assert_eq!(frames.last().unwrap()["usageMetadata"], v["usageMetadata"]);
+        let calls: Vec<_> = frames
+            .iter()
+            .filter_map(|f| f.pointer("/candidates/0/content/parts/0/functionCall"))
+            .collect();
+        assert_eq!(calls, [&parts.last().unwrap()["functionCall"]]);
+    }
+    let (_, stream) = run(Format::Messages, ClientFormat::Gemini, true, "");
+    assert_eq!(events(&stream)[0]["error"]["status"], "UNAVAILABLE");
+}
+
+#[test]
+fn gemini_only_includes_thoughts_when_requested() {
+    for include in [false, true] {
+        let v = json!({"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"includeThoughts":include}}});
+        let (_, names, c) = request(ClientFormat::Gemini, Format::Responses, &v).unwrap();
+        let mut out = Vec::new();
+        respond(
+            Format::Responses,
+            ClientFormat::Gemini,
+            &c,
+            &names,
+            CODEX_STREAM.as_bytes(),
+            &mut out,
+            |_, _, _, _| Ok(()),
+            &mut Seen::default(),
+        )
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text.contains("plan"), include);
+        assert!(text.contains("Hi"));
+    }
+}
+
+#[test]
+fn gemini_interleaved_chat_calls_are_complete_or_rejected() {
+    let chunks = [
+        json!({"index":0,"id":"a","function":{"name":"first","arguments":"{\"x\":"}}),
+        json!({"index":1,"id":"b","function":{"name":"other","arguments":"{\"y\":"}}),
+        json!({"index":0,"function":{"arguments":"1}"}}),
+        json!({"index":1,"function":{"arguments":"2}"}}),
+    ];
+    for stream in [false, true] {
+        for count in [2, 3, 4] {
+            let mut input = String::new();
+            for call in &chunks[..count] {
+                let frame = json!({"choices":[{"delta":{"tool_calls":[call]}}]});
+                input.push_str(&format!("data: {frame}\n\n"));
+            }
+            input.push_str(
+                "data: {\"choices\":[{\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",
+            );
+            let (status, raw) = run(Format::Chat, ClientFormat::Gemini, stream, &input);
+            if count < chunks.len() {
+                assert!(!raw.contains("functionCall"), "{raw}");
+                assert!(raw.contains("error"));
+                assert_eq!(status, if stream { 200 } else { 502 });
+                continue;
+            }
+            let frames = if stream {
+                events(&raw)
+            } else {
+                vec![serde_json::from_str(&raw).unwrap()]
+            };
+            let calls: Vec<_> = frames
+                .iter()
+                .flat_map(|v| v["candidates"][0]["content"]["parts"].as_array().unwrap())
+                .map(|p| &p["functionCall"])
+                .collect();
+            assert_eq!(calls.len(), 2);
+            assert_eq!(calls[0], &json!({"id":"a","name":"first","args":{"x":1}}));
+            assert_eq!(calls[1], &json!({"id":"b","name":"other","args":{"y":2}}));
+        }
+    }
+}
+
+#[test]
+fn gemini_generated_ids_do_not_shadow_explicit_calls() {
+    let v = json!({"contents":[{"parts":[{"text":"check"}]},
+        {"role":"model","parts":[{"functionCall":{"name":"a"}},{"functionCall":{"name":"b","id":"call_1_0"}}]},
+        {"parts":[{"functionResponse":{"name":"b","response":{}}},{"functionResponse":{"name":"a","response":{}}}]}]});
+    let (b, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+    let m = &b["messages"];
+    let calls = &m[1]["tool_calls"];
+    assert_ne!(calls[0]["id"], calls[1]["id"]);
+    assert_eq!(calls[1]["id"], "call_1_0");
+    assert_eq!(m[2]["tool_call_id"], calls[1]["id"]);
+    assert_eq!(m[3]["tool_call_id"], calls[0]["id"]);
+}
+
+#[test]
+fn gemini_any_of_preserves_alternatives_and_property_names() {
+    let v = json!({"contents":[{"parts":[{"text":"hi"}]}],"tools":[{"function_declarations":[{"name":"f","parameters":{"type":"OBJECT","properties":{"any_of":{"any_of":[{"type":"STRING"},{"type":"INTEGER"}]}}}}]}]});
+    let (b, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+    assert_eq!(
+        b["tools"][0]["function"]["parameters"]["properties"]["any_of"],
+        json!({"anyOf":[{"type":"string"},{"type":"integer"}]})
+    );
+}
+
+#[test]
+fn gemini_structured_output_is_not_silently_discarded() {
+    for cfg in [
+        json!({"responseMimeType":"application/json"}),
+        json!({"response_schema":{"type":"OBJECT"}}),
+        json!({"responseJsonSchema":{}}),
+    ] {
+        let v = json!({"contents":[{"parts":[{"text":"hi"}]}],"generation_config":cfg});
+        assert!(request(ClientFormat::Gemini, Format::Chat, &v).is_err());
+    }
+}
+
+fn gemini_frames(from: Format, upstream: &str, json_stream: bool) -> Vec<Value> {
+    if !json_stream {
+        return events(&run(from, ClientFormat::Gemini, true, upstream).1);
+    }
+    let c = Conversation {
+        stream: true,
+        json_stream: true,
+        include_thoughts: true,
+        ..Default::default()
+    };
+    let mut out = Vec::new();
+    respond(
+        from,
+        ClientFormat::Gemini,
+        &c,
+        &Names::default(),
+        upstream.as_bytes(),
+        &mut out,
+        |_, status, mime, _| {
+            assert_eq!(status, 200);
+            assert_eq!(mime, "application/json");
+            Ok(())
+        },
+        &mut Seen::default(),
+    )
+    .unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+#[test]
+fn gemini_null_chat_fragment_precedes_real_arguments() {
+    let upstream = r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"lookup","arguments":null}}]}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"x\":1}"}}]},"finish_reason":"tool_calls"}]}
+
+data: [DONE]
+
+"#;
+    let (status, body) = run(Format::Chat, ClientFormat::Gemini, false, upstream);
+    assert_eq!(status, 200, "{body}");
+    let whole: Value = serde_json::from_str(&body).unwrap();
+    let expected = json!([{"functionCall":{"id":"a","name":"lookup","args":{"x":1}}}]);
+    assert_eq!(whole["candidates"][0]["content"]["parts"], expected);
+    for json_stream in [false, true] {
+        let frames = gemini_frames(Format::Chat, upstream, json_stream);
+        assert_eq!(frames[0]["candidates"][0]["content"]["parts"], expected);
+    }
+}
+
+#[test]
+fn gemini_chat_parts_follow_the_first_fragment_of_each_call() {
+    let upstream = r#"data: {"choices":[{"delta":{"content":"First"}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"a","function":{"name":"lookup","arguments":"{\"x\":"}}]}}]}
+
+data: {"choices":[{"delta":{"content":"Next"}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"b","function":{"name":"read","arguments":"{}"}}]}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"1}"}}]}}]}
+
+data: {"choices":[{"delta":{"content":"Last"},"finish_reason":"tool_calls"}]}
+
+data: [DONE]
+
+"#;
+    let (status, body) = run(Format::Chat, ClientFormat::Gemini, false, upstream);
+    assert_eq!(status, 200, "{body}");
+    let whole: Value = serde_json::from_str(&body).unwrap();
+    let expected = json!([
+        {"text":"First"},
+        {"functionCall":{"id":"a","name":"lookup","args":{"x":1}}},
+        {"text":"Next"},
+        {"functionCall":{"id":"b","name":"read","args":{}}},
+        {"text":"Last"}
+    ]);
+    assert_eq!(whole["candidates"][0]["content"]["parts"], expected);
+    for json_stream in [false, true] {
+        let frames = gemini_frames(Format::Chat, upstream, json_stream);
+        assert_eq!(
+            frames[0]["candidates"][0]["content"]["parts"],
+            json!([{"text":"First"}])
+        );
+        let parts: Vec<_> = frames
+            .iter()
+            .flat_map(|f| f["candidates"][0]["content"]["parts"].as_array().unwrap())
+            .collect();
+        assert_eq!(json!(parts), expected);
+    }
+}
+
+#[test]
+fn gemini_mixed_blocks_preserve_order_and_validate_before_delivery() {
+    let upstream = r#"data: {"type":"message_start","message":{"id":"m1"}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"First"}}
+
+data: {"type":"content_block_stop","index":0}
+
+data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"a","name":"lookup","input":{}}}
+
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}
+
+data: {"type":"content_block_stop","index":1}
+
+data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}
+
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Next"}}
+
+data: {"type":"content_block_stop","index":2}
+
+data: {"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"b","name":"read","input":{}}}
+
+data: {"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"k\":2}"}}
+
+data: {"type":"content_block_stop","index":3}
+
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+
+data: {"type":"message_stop"}
+
+"#;
+    let (status, body) = run(Format::Messages, ClientFormat::Gemini, false, upstream);
+    assert_eq!(status, 200);
+    let whole: Value = serde_json::from_str(&body).unwrap();
+    let expected = &whole["candidates"][0]["content"]["parts"];
+    assert_eq!(expected[1]["functionCall"]["name"], "lookup");
+    assert_eq!(expected[2]["text"], "Next");
+    for json_stream in [false, true] {
+        let frames = gemini_frames(Format::Messages, upstream, json_stream);
+        assert_eq!(
+            frames[0]["candidates"][0]["content"]["parts"],
+            json!([{"text":"First"}])
+        );
+        let parts: Vec<_> = frames
+            .iter()
+            .flat_map(|f| f["candidates"][0]["content"]["parts"].as_array().unwrap())
+            .collect();
+        assert_eq!(json!(parts), *expected);
+        let invalid = upstream.replace(r#"{\"k\":2}"#, "{");
+        let frames = gemini_frames(Format::Messages, &invalid, json_stream);
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[1]["error"]["code"], 502);
+    }
+}
+
+#[test]
+fn gemini_json_stream_closes_on_interruption_and_invalid_tool_arguments() {
+    for input in [
+        "",
+        r#"data: {"choices":[{"delta":{"content":"hi"}}]}
+
+"#,
+        r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"f","arguments":"[]"}}]},"finish_reason":"tool_calls"}]}
+
+"#,
+        r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"f","arguments":42}}]},"finish_reason":"tool_calls"}]}
+
+"#,
+    ] {
+        let frames = gemini_frames(Format::Chat, input, true);
+        assert_eq!(frames.last().unwrap()["error"]["code"], 502);
+        assert!(!json!(frames).to_string().contains("functionCall"));
+    }
+}
+
+#[test]
+fn gemini_nullable_parameters_allow_null_in_nested_schemas() {
+    let v = json!({"contents":[{"parts":[{"text":"check"}]}],
+    "tools":[{"functionDeclarations":[{"name":"read","parameters":{"type":"OBJECT","properties":{
+        "nullable":{"type":"STRING","nullable":true},
+        "list":{"type":"ARRAY","items":{"type":"INTEGER","nullable":true}},
+        "option":{"type":"STRING","enum":["a","b"],"nullable":true},
+        "other":{"any_of":[{"type":"NUMBER"},{"type":"BOOLEAN"}],"nullable":true},
+        "required":{"type":"BOOLEAN","nullable":false}
+    }}}]}]});
+    let (b, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+    let props = &b["tools"][0]["function"]["parameters"]["properties"];
+    assert_eq!(props["nullable"], json!({"type":["string","null"]}));
+    assert_eq!(props["list"]["items"], json!({"type":["integer","null"]}));
+    assert_eq!(
+        props["option"],
+        json!({"type":["string","null"],"enum":["a","b",null]})
+    );
+    assert_eq!(
+        props["other"]["anyOf"],
+        json!([{"type":"number"},{"type":"boolean"},{"type":"null"}])
+    );
+    assert_eq!(props["required"], json!({"type":"boolean"}));
+}
+
+#[test]
+fn gemini_pending_results_match_by_name_in_order_after_explicit_matches() {
+    let v = json!({"contents":[
+        {"role":"model","parts":[
+            {"functionCall":{"name":"f","id":"a"}},
+            {"functionCall":{"name":"f","id":"b"}},
+            {"functionCall":{"name":"g","id":"c"}},
+            {"functionCall":{"name":"f","id":"d"}}
+        ]},
+        {"parts":[
+            {"functionResponse":{"name":"f","id":"b","response":{}}},
+            {"functionResponse":{"name":"g","response":{}}},
+            {"functionResponse":{"name":"f","response":{}}},
+            {"functionResponse":{"name":"f","response":{}}}
+        ]}
+    ]});
+    let c = parse::parse(ClientFormat::Gemini, &v).unwrap();
+    let ids: Vec<_> = c.turns[1]
+        .parts
+        .iter()
+        .map(|p| match p {
+            Part::ToolResult { id, .. } => id.as_str(),
+            _ => panic!(),
+        })
+        .collect();
+    assert_eq!(ids, ["b", "c", "a", "d"]);
+    let mut repeated = v;
+    repeated["contents"][1]["parts"][3]["functionResponse"]["id"] = json!("a");
+    assert!(parse::parse(ClientFormat::Gemini, &repeated).is_err());
+}
+
+#[test]
+fn gemini_array_bounds_are_integers_in_nested_tool_parameters() {
+    let v = json!({"contents":[{"parts":[{"text":"check"}]}],
+    "tools":[{"functionDeclarations":[{"name":"read","parameters":{"type":"OBJECT","properties":{
+        "items":{"type":"ARRAY","minItems":"1","maxItems":4,"items":{"type":"ARRAY","min_items":0,"max_items":"2"}},
+        "choice":{"anyOf":[{"type":"ARRAY","maxItems":"3"}]}
+    }}}]}]});
+    let (b, _, _) = request(ClientFormat::Gemini, Format::Responses, &v).unwrap();
+    let props = &b["tools"][0]["parameters"]["properties"];
+    assert_eq!(
+        props["items"],
+        json!({"type":"array","minItems":1,"maxItems":4,"items":{"type":"array","minItems":0,"maxItems":2}})
+    );
+    assert_eq!(props["choice"]["anyOf"][0]["maxItems"], 3);
+    for bad in [
+        json!("-1"),
+        json!(-1),
+        json!(1.5),
+        json!("invalid"),
+        json!(2_f64.powi(64)),
+    ] {
+        let mut bad_request = v.clone();
+        bad_request["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["items"]["minItems"] =
+            bad;
+        assert!(request(ClientFormat::Gemini, Format::Chat, &bad_request).is_err());
+    }
+}
+
+#[test]
+fn gemini_checks_both_array_bound_spellings() {
+    for (name, alias) in [("minItems", "min_items"), ("maxItems", "max_items")] {
+        let mut v = json!({"contents":[{"parts":[{"text":"check"}]}],
+            "tools":[{"functionDeclarations":[{"name":"read","parameters":{"type":"OBJECT",
+                "properties":{"xs":{"type":"ARRAY",name:2,alias:-1}}}}]}]});
+        assert!(request(ClientFormat::Gemini, Format::Chat, &v).is_err());
+        for valid in [json!("2"), json!(3)] {
+            v["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["xs"][alias] =
+                valid;
+            let (body, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+            let xs = &body["tools"][0]["function"]["parameters"]["properties"]["xs"];
+            assert_eq!(xs, &json!({"type":"array",name:2}));
+        }
+    }
+}
+
+#[test]
+fn gemini_json_schema_accepts_integer_valued_floats() {
+    let v = json!({"contents":[{"parts":[{"text":"check"}]}],
+    "tools":[{"functionDeclarations":[{"name":"read","parametersJsonSchema":{
+        "type":"object","properties":{"xs":{"type":"array","minItems":1.0,"maxItems":4.0}}
+    }}]}]});
+    let (b, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+    let xs = &b["tools"][0]["function"]["parameters"]["properties"]["xs"];
+    assert_eq!(xs, &json!({"type":"array","minItems":1,"maxItems":4}));
+}
+
+#[test]
+fn gemini_bounds_keep_exact_decimal_values_from_the_wire() {
+    let parse_bound = |literal: &str| {
+        let raw = r#"{"contents":[{"parts":[{"text":"check"}]}],
+            "tools":[{"functionDeclarations":[{"name":"read","parametersJsonSchema":{
+                "type":"object","properties":{"xs":{"type":"array","maxItems":BOUND}}
+            }}]}]}"#
+            .replace("BOUND", literal);
+        let v = serde_json::from_slice(raw.as_bytes()).unwrap();
+        request(ClientFormat::Gemini, Format::Chat, &v).map(|(body, _, _)| {
+            body["tools"][0]["function"]["parameters"]["properties"]["xs"]["maxItems"].clone()
+        })
+    };
+    for (literal, expected) in [
+        ("9007199254740993.0", 9_007_199_254_740_993_u64),
+        ("18446744073709551615.0", u64::MAX),
+        ("1.84467440737095516150e19", u64::MAX),
+        ("12000.00E-3", 12),
+        ("0.012e+3", 12),
+        ("1e3", 1000),
+        ("-0.0", 0),
+        ("0e9999999999999999999999", 0),
+    ] {
+        assert_eq!(parse_bound(literal).unwrap(), json!(expected), "{literal}");
+    }
+    for literal in [
+        "1.00000000000000001",
+        "18446744073709551616.0",
+        "1.1e-1",
+        "-1.0",
+        "-1e-9999",
+        "1e999999999999999999999",
+        "1e-999999999999999999999",
+    ] {
+        assert!(parse_bound(literal).is_err(), "{literal}");
+    }
+}
+
+#[test]
+fn gemini_validated_is_never_downgraded_to_auto() {
+    let mut v = json!({"contents":[{"parts":[{"text":"check"}]}],
+        "tools":[{"functionDeclarations":[{"name":"f","parameters":{"type":"OBJECT","required":["x"],"properties":{"x":{"type":"INTEGER"}}}},{"name":"g"}]}]});
+    for target in [Format::Chat, Format::Responses, Format::Messages] {
+        for cfg in [
+            json!({"mode":"VALIDATED","allowedFunctionNames":["f"]}),
+            json!({"mode":"VALIDATED"}),
+        ] {
+            v["toolConfig"] = json!({"functionCallingConfig":cfg});
+            let err = request(ClientFormat::Gemini, target, &v).unwrap_err();
+            assert!(err.to_string().contains("VALIDATED"));
+        }
+        v["toolConfig"] = json!({"functionCallingConfig":{"mode":"AUTO"}});
+        let (_, _, c) = request(ClientFormat::Gemini, target, &v).unwrap();
+        assert_eq!(c.tool_choice, Some(ToolChoice::Auto));
+        assert_eq!(c.tools.len(), 2);
+        v["toolConfig"] =
+            json!({"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f"]}});
+        let (_, _, c) = request(ClientFormat::Gemini, target, &v).unwrap();
+        assert_eq!(c.tools.len(), 1);
+        assert_eq!(c.tool_choice, Some(ToolChoice::Named("f".into())));
+    }
 }

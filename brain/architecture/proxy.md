@@ -43,12 +43,16 @@ runs on its own thread.
    `lan: false` in the key file, keeping older listeners on loopback.
    Each socket read beneath rustls checks the remaining head, body or
    drain deadline, even when one plaintext read needs several TCP reads.
-2. The key, `Authorization: Bearer` or `x-api-key`, is checked against every
+2. Clients authenticate with `Authorization: Bearer` or `x-api-key`.
+   Gemini model routes additionally accept `x-goog-api-key` or the
+   `key` query parameter. The head reader puts the latter after the real
+   headers and discards the query. Only header authentication works on
+   other routes. The key is checked against every
    key in `.proxy.json` in full, before any body is read
    (`Settings::matching`, which also says which key it was, for the log). No `Host` or
    `Origin` check: the key is the guard, the listener serves nothing but the
-   proxy, and a browser cannot send either header cross-site without a
-   preflight the listener never answers.
+   proxy, and a browser cannot send a custom key header cross-site without a
+   preflight the listener never answers. Treat query keys as secrets too.
 3. `Expect: 100-continue` is answered, then the body is read, by
    `Content-Length` or chunked (at most 64 trailer lines), up to 32 MiB,
    with 30 s allowed between reads and 5 minutes in all, and must be a JSON
@@ -59,7 +63,8 @@ still sending a body reads the refusal rather than a reset. A client that
 stops reading the answer is dropped after a minute of blocked writes.
 
 Errors are written in the client's shape: Anthropic's
-`{type: "error", error: {type, message}}` on `/v1/messages`, OpenAI's
+`{type: "error", error: {type, message}}` on `/v1/messages`, Gemini’s
+`{error: {message, status, code}}` on Gemini routes, and OpenAI’s
 `{error: {message, type, code}}` elsewhere.
 
 ## Self-signed proxy HTTPS
@@ -248,6 +253,51 @@ provider's `Api::local`; `ApiKey::inferring_at` does the same for GLM and
 opencode Go.
 
 ## Translation (`translate/`)
+
+The Gemini v1 and v1beta paths share the same handlers. At `/v1/models`,
+an explicit Anthropic version takes precedence. Otherwise a Google key or
+SDK header selects Gemini discovery and remaining clients get the OpenAI list.
+Gemini uses the private `ClientFormat` so provider implementations retain
+their existing public `Format` choices. The model path and method override
+any body model or stream setting before scoped selection. Generation uses
+the existing translators, including usage accounting, and writes model
+parts, complete function calls and final usage. For Gemini, the
+[decoder](../../crates/remuda-proxy/src/translate/decode.rs) gathers
+interleaved Chat arguments by call index, ignoring null placeholders.
+Each call keeps the position of its first fragment. Later arguments update
+that call without moving any intervening text or thought summaries.
+The [encoder](../../crates/remuda-proxy/src/translate/encode.rs) streams
+leading text immediately. From the first tool block onward, it holds
+the remaining parts in order until every argument object validates.
+The [stream tests](../../crates/remuda-proxy/src/translate/tests.rs)
+compare both JSON arrays and `alt=sse` events with the whole response.
+The [Gemini parser](../../crates/remuda-proxy/src/translate/parse.rs)
+matches function results by name and explicit ID, or in call order for
+that name when the result omits the ID. Each result consumes one call.
+Nullable function parameters keep their null alternative in JSON Schema,
+including nested items and enums. Array bounds accept decimal digit strings
+and whole numbers such as `1.0` within the unsigned 64-bit range.
+The [proxy crate](../../crates/remuda-proxy/Cargo.toml) enables
+`serde_json`’s `arbitrary_precision` feature so the parser can check the
+original digits and exponent before converting a bound to an integer.
+The [parser tests](../../crates/remuda-proxy/src/translate/tests.rs) use
+raw JSON to check exact conversion through `18446744073709551615.0` and
+rejection of fractional, negative and oversized bounds. The parser checks
+each candidate count in both `generationConfig` and `generation_config`.
+It validates both spellings of each array bound before keeping the camelCase
+value when both are present. The same tests cover these duplicate fields.
+The proxy rejects `VALIDATED` before forwarding because no translator
+enforces the complete function schema.
+If the encoder sends a terminal error after the HTTP 200 header,
+[request accounting](../../crates/remuda-proxy/src/translate/mod.rs) marks
+the stream as failed and [routing](../../crates/remuda-proxy/src/forward.rs)
+withholds acceptance. The [attempt tests](../../crates/remuda-proxy/tests/attempts.rs)
+verify both stream formats.
+Only requested thought summaries are returned. Counts prefer a Messages
+target and never fall back to generation. Model discovery reuses the
+scoped catalogue. See [the decision](../decisions/DEC-20261228-b90069-gemini-client.md),
+[host tests](../../crates/remuda-proxy/tests/host.rs) and
+[translation tests](../../crates/remuda-proxy/src/translate/tests.rs).
 
 When the client's format is not one the provider takes, `forward` sends the
 provider's first format instead and puts `translate` on both sides.

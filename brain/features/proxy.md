@@ -1,7 +1,7 @@
 # The proxy
 
-`remuda serve` can also run an API proxy: one local endpoint that any OpenAI
-or Anthropic client can point at, answered by whichever CLI login the model
+`remuda serve` can also run an API proxy: one local endpoint that any OpenAI,
+Anthropic or Gemini client can point at, answered by whichever CLI login the model
 name picks. It is off until it is switched on, from the page's API proxy card
 or by setting `enabled` in its settings file.
 
@@ -16,19 +16,45 @@ permissions without switching the global login.
 | --- | --- | --- |
 | OpenAI | `http://127.0.0.1:8317/v1` | `Authorization: Bearer <key>` |
 | Claude (Anthropic) | `http://127.0.0.1:8317` | `x-api-key: <key>` or a bearer token |
+| Gemini | `http://127.0.0.1:8317` | `x-goog-api-key: <key>` or a bearer token |
 
 There is no endpoint per client: the path says the format and the model says
 the provider. `ANTHROPIC_BASE_URL=http://127.0.0.1:8317` with
 `ANTHROPIC_API_KEY=<key>` points Claude Code at it; an OpenAI SDK takes
 `base_url` and `api_key`, or reads `OPENAI_BASE_URL` and `OPENAI_API_KEY`.
 The page copies both `export` lines for the chosen protocol and key.
+Gemini CLI in API key mode uses `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY`.
+Use HTTPS for a LAN address. Pick an existing model or alias. Selecting
+the Gemini protocol does not add a Google login. Prefer the key header
+because intermediaries can log query strings.
+
+Gemini accepts both `/v1` and `/v1beta` for the routes below.
+For the shared `GET /v1/models` path, use the Google API key header or
+the Google SDK client header to request the Gemini list format. Omit
+`anthropic-version`, which selects the Anthropic list.
+
+Gemini requests support text, system instructions, inline images, function
+declarations, calls and results, sampling controls and optional thought
+summaries. Omit `candidateCount` or set it to the integer `1`. A null
+value also defaults to one. Other values return 400.
+`streamGenerateContent` streams a JSON array
+by default. Use `?alt=sse` for server-sent events. Requests for an output
+schema or a MIME type other than `text/plain` return 400 before generation.
+For function calling, use `AUTO`, `NONE` or `ANY`. In `ANY` mode,
+`allowedFunctionNames` restricts the available functions. `VALIDATED`
+returns 400 because these routes cannot guarantee schema enforcement.
+Hosted tools, uploaded files and embeddings are outside this subset.
+Counts accept either `generateContentRequest` or `generate_content_request`
+and use the provider's Messages endpoint when available. Other routes return 501. See [the decision](../decisions/DEC-20261228-b90069-gemini-client.md).
 
 | Path | Format |
 | --- | --- |
 | `POST /v1/chat/completions` | OpenAI chat completions |
 | `POST /v1/responses` | OpenAI responses |
 | `POST /v1/messages`, `/v1/messages/count_tokens` | Anthropic messages |
-| `GET /v1/models` | Anthropic's list shape when `anthropic-version` is sent, else OpenAI's |
+| `GET /v1beta/models`, `GET /v1beta/models/{model}` | Gemini list and lookup |
+| `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens` | Gemini generation, streaming and counting |
+| `GET /v1/models` | Anthropic with `anthropic-version`, otherwise Gemini with `x-goog-api-key` or `x-goog-api-client`, otherwise OpenAI |
 | `GET /remuda/v1/logins` | Read-only sign-in status for the logins this key can use |
 
 Each entry in `logins` contains `provider`, `name`, `state`, `canRelogin`
