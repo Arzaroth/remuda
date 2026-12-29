@@ -815,13 +815,14 @@ fn gemini_only_includes_thoughts_when_requested() {
 fn gemini_interleaved_chat_calls_are_complete_or_rejected() {
     let chunks = [
         json!({"index":0,"id":"a","function":{"name":"first","arguments":"{\"x\":"}}),
-        json!({"index":1,"id":"b","function":{"name":"other","arguments":"{}"}}),
+        json!({"index":1,"id":"b","function":{"name":"other","arguments":"{\"y\":"}}),
         json!({"index":0,"function":{"arguments":"1}"}}),
+        json!({"index":1,"function":{"arguments":"2}"}}),
     ];
     for stream in [false, true] {
-        for complete in [true, false] {
+        for count in [2, 3, 4] {
             let mut input = String::new();
-            for call in &chunks[..if complete { 3 } else { 2 }] {
+            for call in &chunks[..count] {
                 let frame = json!({"choices":[{"delta":{"tool_calls":[call]}}]});
                 input.push_str(&format!("data: {frame}\n\n"));
             }
@@ -829,7 +830,7 @@ fn gemini_interleaved_chat_calls_are_complete_or_rejected() {
                 "data: {\"choices\":[{\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",
             );
             let (status, raw) = run(Format::Chat, ClientFormat::Gemini, stream, &input);
-            if !complete {
+            if count < chunks.len() {
                 assert!(!raw.contains("functionCall"), "{raw}");
                 assert!(raw.contains("error"));
                 assert_eq!(status, if stream { 200 } else { 502 });
@@ -847,7 +848,7 @@ fn gemini_interleaved_chat_calls_are_complete_or_rejected() {
                 .collect();
             assert_eq!(calls.len(), 2);
             assert_eq!(calls[0], &json!({"id":"a","name":"first","args":{"x":1}}));
-            assert_eq!(calls[1], &json!({"id":"b","name":"other","args":{}}));
+            assert_eq!(calls[1], &json!({"id":"b","name":"other","args":{"y":2}}));
         }
     }
 }
@@ -927,4 +928,60 @@ fn gemini_json_stream_closes_on_interruption_and_invalid_tool_arguments() {
         assert_eq!(frames.last().unwrap()["error"]["code"], 502);
         assert!(!String::from_utf8(out).unwrap().contains("functionCall"));
     }
+}
+
+#[test]
+fn gemini_nullable_parameters_allow_null_in_nested_schemas() {
+    let v = json!({"contents":[{"parts":[{"text":"check"}]}],
+    "tools":[{"functionDeclarations":[{"name":"read","parameters":{"type":"OBJECT","properties":{
+        "nullable":{"type":"STRING","nullable":true},
+        "list":{"type":"ARRAY","items":{"type":"INTEGER","nullable":true}},
+        "option":{"type":"STRING","enum":["a","b"],"nullable":true},
+        "other":{"any_of":[{"type":"NUMBER"},{"type":"BOOLEAN"}],"nullable":true},
+        "required":{"type":"BOOLEAN","nullable":false}
+    }}}]}]});
+    let (b, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+    let props = &b["tools"][0]["function"]["parameters"]["properties"];
+    assert_eq!(props["nullable"], json!({"type":["string","null"]}));
+    assert_eq!(props["list"]["items"], json!({"type":["integer","null"]}));
+    assert_eq!(
+        props["option"],
+        json!({"type":["string","null"],"enum":["a","b",null]})
+    );
+    assert_eq!(
+        props["other"]["anyOf"],
+        json!([{"type":"number"},{"type":"boolean"},{"type":"null"}])
+    );
+    assert_eq!(props["required"], json!({"type":"boolean"}));
+}
+
+#[test]
+fn gemini_pending_results_match_by_name_in_order_after_explicit_matches() {
+    let v = json!({"contents":[
+        {"role":"model","parts":[
+            {"functionCall":{"name":"f","id":"a"}},
+            {"functionCall":{"name":"f","id":"b"}},
+            {"functionCall":{"name":"g","id":"c"}},
+            {"functionCall":{"name":"f","id":"d"}}
+        ]},
+        {"parts":[
+            {"functionResponse":{"name":"f","id":"b","response":{}}},
+            {"functionResponse":{"name":"g","response":{}}},
+            {"functionResponse":{"name":"f","response":{}}},
+            {"functionResponse":{"name":"f","response":{}}}
+        ]}
+    ]});
+    let c = parse::parse(ClientFormat::Gemini, &v).unwrap();
+    let ids: Vec<_> = c.turns[1]
+        .parts
+        .iter()
+        .map(|p| match p {
+            Part::ToolResult { id, .. } => id.as_str(),
+            _ => panic!(),
+        })
+        .collect();
+    assert_eq!(ids, ["b", "c", "a", "d"]);
+    let mut repeated = v;
+    repeated["contents"][1]["parts"][3]["functionResponse"]["id"] = json!("a");
+    assert!(parse::parse(ClientFormat::Gemini, &repeated).is_err());
 }
