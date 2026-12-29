@@ -264,6 +264,8 @@ the existing translators, including usage accounting, and writes model
 parts, complete function calls and final usage. For Gemini, the
 [decoder](../../crates/remuda-proxy/src/translate/decode.rs) gathers
 interleaved Chat arguments by call index, ignoring null placeholders.
+Each call keeps the position of its first fragment. Later arguments update
+that call without moving any intervening text or thought summaries.
 The [encoder](../../crates/remuda-proxy/src/translate/encode.rs) streams
 leading text immediately. From the first tool block onward, it holds
 the remaining parts in order until every argument object validates.
@@ -273,7 +275,10 @@ The [Gemini parser](../../crates/remuda-proxy/src/translate/parse.rs)
 matches function results by name and explicit ID, or in call order for
 that name when the result omits the ID. Each result consumes one call.
 Nullable function parameters keep their null alternative in JSON Schema,
-including nested items and enums. Array bounds become nonnegative integers.
+including nested items and enums. Array bounds accept decimal digit strings
+and whole numbers such as `1.0` within the unsigned 64-bit range. The
+[schema tests](../../crates/remuda-proxy/src/translate/tests.rs) check
+integer output and rejection of fractional, negative and oversized bounds.
 The proxy rejects `VALIDATED` before forwarding because no translator
 enforces the complete function schema.
 If the encoder sends a terminal error after the HTTP 200 header,
