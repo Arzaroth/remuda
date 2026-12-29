@@ -760,6 +760,35 @@ fn gemini_rejects_unrepresentable_requests() {
 }
 
 #[test]
+fn gemini_candidate_count_defaults_only_when_absent_or_null() {
+    for (config, count) in [
+        ("generationConfig", "candidateCount"),
+        ("generation_config", "candidate_count"),
+    ] {
+        let mut v = json!({"contents":[{"parts":[{"text":"hi"}]}]});
+        for valid in [json!({}), json!({count: null}), json!({count: 1})] {
+            v[config] = valid;
+            request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
+        }
+        for invalid in [
+            json!(2.0),
+            json!("2"),
+            json!(-1),
+            json!(0),
+            json!(1.0),
+            json!("1"),
+            json!(true),
+            json!([]),
+            json!({}),
+        ] {
+            v[config] = json!({count:invalid});
+            let error = request(ClientFormat::Gemini, Format::Chat, &v).unwrap_err();
+            assert!(error.to_string().contains("only one candidate"), "{v}");
+        }
+    }
+}
+
+#[test]
 fn gemini_answers_keep_complete_calls_and_terminal_usage_without_foreign_signatures() {
     for (from, upstream, id, total) in [
         (Format::Messages, CLAUDE_STREAM, "m1", 22),
@@ -1148,6 +1177,44 @@ fn gemini_json_schema_accepts_integer_valued_floats() {
     let (b, _, _) = request(ClientFormat::Gemini, Format::Chat, &v).unwrap();
     let xs = &b["tools"][0]["function"]["parameters"]["properties"]["xs"];
     assert_eq!(xs, &json!({"type":"array","minItems":1,"maxItems":4}));
+}
+
+#[test]
+fn gemini_bounds_keep_exact_decimal_values_from_the_wire() {
+    let parse_bound = |literal: &str| {
+        let raw = r#"{"contents":[{"parts":[{"text":"check"}]}],
+            "tools":[{"functionDeclarations":[{"name":"read","parametersJsonSchema":{
+                "type":"object","properties":{"xs":{"type":"array","maxItems":BOUND}}
+            }}]}]}"#
+            .replace("BOUND", literal);
+        let v = serde_json::from_slice(raw.as_bytes()).unwrap();
+        request(ClientFormat::Gemini, Format::Chat, &v).map(|(body, _, _)| {
+            body["tools"][0]["function"]["parameters"]["properties"]["xs"]["maxItems"].clone()
+        })
+    };
+    for (literal, expected) in [
+        ("9007199254740993.0", 9_007_199_254_740_993_u64),
+        ("18446744073709551615.0", u64::MAX),
+        ("1.84467440737095516150e19", u64::MAX),
+        ("12000.00E-3", 12),
+        ("0.012e+3", 12),
+        ("1e3", 1000),
+        ("-0.0", 0),
+        ("0e9999999999999999999999", 0),
+    ] {
+        assert_eq!(parse_bound(literal).unwrap(), json!(expected), "{literal}");
+    }
+    for literal in [
+        "1.00000000000000001",
+        "18446744073709551616.0",
+        "1.1e-1",
+        "-1.0",
+        "-1e-9999",
+        "1e999999999999999999999",
+        "1e-999999999999999999999",
+    ] {
+        assert!(parse_bound(literal).is_err(), "{literal}");
+    }
 }
 
 #[test]
