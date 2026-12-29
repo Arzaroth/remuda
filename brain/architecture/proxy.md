@@ -263,10 +263,12 @@ any body model or stream setting before scoped selection. Generation uses
 the existing translators, including usage accounting, and writes model
 parts, complete function calls and final usage. For Gemini, the
 [decoder](../../crates/remuda-proxy/src/translate/decode.rs) gathers
-interleaved Chat arguments by call index. The
-[encoder](../../crates/remuda-proxy/src/translate/encode.rs) checks every
-argument object before sending any function call. Streaming writes a JSON
-array incrementally or data-only SSE for `alt=sse`.
+interleaved Chat arguments by call index, ignoring null placeholders.
+The [encoder](../../crates/remuda-proxy/src/translate/encode.rs) streams
+leading text immediately. From the first tool block onward, it holds
+the remaining parts in order until every argument object validates.
+The [stream tests](../../crates/remuda-proxy/src/translate/tests.rs)
+compare both JSON arrays and `alt=sse` events with the whole response.
 The [Gemini parser](../../crates/remuda-proxy/src/translate/parse.rs)
 matches function results by name and explicit ID, or in call order for
 that name when the result omits the ID. Each result consumes one call.
