@@ -22,6 +22,8 @@
 
 **Function calling (2026-12-29)** Following the [compatibility review](https://github.com/Arzaroth/remuda/pull/155#discussion_r5087903411), the implementing agent chose to reject `VALIDATED` requests. None of the three translations guarantees adherence to a declared argument schema. Silently using `AUTO` would also lose the allowed function list.
 
+**Numeric validation (2026-12-29)** The implementing agent reproduced [rounding in tool schemas](https://github.com/Arzaroth/remuda/pull/155#discussion_r5089136036) and [silent candidate fallback](https://github.com/Arzaroth/remuda/pull/155#discussion_r5089136029). Preserve JSON decimals with `serde_json`’s `arbitrary_precision` feature and check bounds with integer arithmetic. Cargo shares this feature with other users of the same dependency in a build. Only an absent or null candidate count defaults to one. An explicit count must be the integer `1`.
+
 **Revisit** When a native Gemini upstream or more than one candidate is required.
 
 **Alternatives** Exporting a Gemini variant on the provider enum would break exhaustive matches in independent hosts. A separate proxy listener would duplicate authentication and policy enforcement.

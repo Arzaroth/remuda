@@ -35,7 +35,9 @@ the Google SDK client header to request the Gemini list format. Omit
 
 Gemini requests support text, system instructions, inline images, function
 declarations, calls and results, sampling controls and optional thought
-summaries. Use one candidate. `streamGenerateContent` streams a JSON array
+summaries. Omit `candidateCount` or set it to the integer `1`. A null
+value also defaults to one. Other values return 400.
+`streamGenerateContent` streams a JSON array
 by default. Use `?alt=sse` for server-sent events. Requests for an output
 schema or a MIME type other than `text/plain` return 400 before generation.
 For function calling, use `AUTO`, `NONE` or `ANY`. In `ANY` mode,

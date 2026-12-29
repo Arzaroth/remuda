@@ -276,9 +276,14 @@ matches function results by name and explicit ID, or in call order for
 that name when the result omits the ID. Each result consumes one call.
 Nullable function parameters keep their null alternative in JSON Schema,
 including nested items and enums. Array bounds accept decimal digit strings
-and whole numbers such as `1.0` within the unsigned 64-bit range. The
-[schema tests](../../crates/remuda-proxy/src/translate/tests.rs) check
-integer output and rejection of fractional, negative and oversized bounds.
+and whole numbers such as `1.0` within the unsigned 64-bit range.
+The [proxy crate](../../crates/remuda-proxy/Cargo.toml) enables
+`serde_json`’s `arbitrary_precision` feature so the parser can check the
+original digits and exponent before converting a bound to an integer.
+The [parser tests](../../crates/remuda-proxy/src/translate/tests.rs) use
+raw JSON to check exact conversion through `18446744073709551615.0` and
+rejection of fractional, negative and oversized bounds. They also check
+both spellings of the single-candidate setting.
 The proxy rejects `VALIDATED` before forwarding because no translator
 enforces the complete function schema.
 If the encoder sends a terminal error after the HTTP 200 header,
