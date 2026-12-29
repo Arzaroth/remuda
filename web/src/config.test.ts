@@ -49,9 +49,9 @@ describe('spans', () => {
 });
 
 describe('hours', () => {
-  it('splits a range for the time inputs, midnight as 00:00', () => {
+  it('pads the clocks and preserves the end of the day', () => {
     expect(hours('9:00-18:00')).toEqual({ start: '09:00', end: '18:00' });
-    expect(hours('18:00-24:00')).toEqual({ start: '18:00', end: '00:00' });
+    expect(hours('18:00-24:00')).toEqual({ start: '18:00', end: '24:00' });
     expect(hours(undefined)).toBeNull();
   });
 });

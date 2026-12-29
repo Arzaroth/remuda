@@ -661,7 +661,7 @@ function TimeBand(props: { start: string; end: string }) {
       <div class="time-band" aria-hidden="true">
         <div>
           <i style={{ left: start() + '%', right: (start() > end() ? 0 : 100 - end()) + '%' }} />
-          <Show when={start() > end()}><i style={{ left: '0', width: end() + '%' }} /></Show>
+          <Show when={start() > end() && end() > 0}><i style={{ left: '0', width: end() + '%' }} /></Show>
         </div>
         <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
       </div>
@@ -748,7 +748,7 @@ function ScheduleRow(props: { name: string }) {
               <input
                 type="time"
                 aria-label="To"
-                value={hh().end}
+                value={hh().end === '24:00' ? '00:00' : hh().end}
                 onChange={(e) => set((x) => (x.hours = `${hh().start}-${e.currentTarget.value}`))}
               />
             </>
