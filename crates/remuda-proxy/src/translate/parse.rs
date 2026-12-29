@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
@@ -483,6 +485,37 @@ fn field<'a>(v: &'a Value, camel: &str, snake: &str) -> &'a Value {
     v.get(camel).unwrap_or(&v[snake])
 }
 
+#[derive(Default)]
+struct PendingCalls<'a> {
+    calls: Vec<Option<String>>,
+    by_name: HashMap<&'a str, VecDeque<usize>>,
+    by_id: HashMap<(&'a str, &'a str), VecDeque<usize>>,
+}
+
+impl<'a> PendingCalls<'a> {
+    fn push(&mut self, name: &'a str, explicit_id: Option<&'a str>, id: &str) {
+        let index = self.calls.len();
+        self.calls.push(Some(id.to_owned()));
+        self.by_name.entry(name).or_default().push_back(index);
+        if let Some(key) = explicit_id {
+            self.by_id.entry((name, key)).or_default().push_back(index);
+        }
+    }
+
+    fn take(&mut self, name: &'a str, id: Option<&'a str>) -> Option<String> {
+        let queue = match id {
+            Some(id) => self.by_id.get_mut(&(name, id))?,
+            None => self.by_name.get_mut(name)?,
+        };
+        while let Some(index) = queue.pop_front() {
+            if let Some(id) = self.calls[index].take() {
+                return Some(id);
+            }
+        }
+        None
+    }
+}
+
 fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
     let config = field(body, "generationConfig", "generation_config");
     let mime = field(config, "responseMimeType", "response_mime_type");
@@ -526,9 +559,9 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
             );
         }
     }
-    let mut pending = Vec::<(String, String)>::new();
+    let mut pending = PendingCalls::default();
     let contents = body["contents"].as_array().context("missing contents")?;
-    let explicit_ids: std::collections::HashSet<_> = contents
+    let explicit_ids: HashSet<_> = contents
         .iter()
         .filter_map(|turn| turn["parts"].as_array())
         .flatten()
@@ -567,21 +600,15 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
                         .to_owned(),
                 }));
             } else if role == Role::Assistant && !call.is_null() {
-                let name = call["name"]
-                    .as_str()
-                    .context("missing function name")?
-                    .to_owned();
-                let id = call["id"]
-                    .as_str()
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| {
-                        let mut id = format!("call_{turn}_{i}");
-                        while explicit_ids.contains(id.as_str()) {
-                            id.push('_');
-                        }
-                        id
-                    });
+                let name = call["name"].as_str().context("missing function name")?;
+                let explicit_id = call["id"].as_str().filter(|v| !v.is_empty());
+                let id = explicit_id.map(str::to_owned).unwrap_or_else(|| {
+                    let mut id = format!("call_{turn}_{i}");
+                    while explicit_ids.contains(id.as_str()) {
+                        id.push('_');
+                    }
+                    id
+                });
                 let args = call
                     .get("args")
                     .cloned()
@@ -589,20 +616,18 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
                 if !args.is_object() {
                     bail!("function args must be an object");
                 }
-                pending.push((name.clone(), id.clone()));
+                pending.push(name, explicit_id, &id);
                 parts.push(Part::ToolCall {
                     id,
-                    name,
+                    name: name.to_owned(),
                     arguments: args.to_string(),
                 });
             } else if role == Role::User && !result.is_null() {
                 let name = result["name"].as_str().context("missing function name")?;
                 let id = result["id"].as_str().filter(|v| !v.is_empty());
-                let index = pending
-                    .iter()
-                    .position(|(n, k)| n == name && id.is_none_or(|v| v == k))
+                let id = pending
+                    .take(name, id)
                     .context("unmatched function response")?;
-                let (_, id) = pending.remove(index);
                 let value = result
                     .get("response")
                     .context("missing function response")?;
