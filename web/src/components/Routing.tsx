@@ -328,7 +328,7 @@ export function Routing() {
             <nav class="route-jumps" aria-label="Jump to routing section">
               <For each={sections()}>
                 {([id, label, count]) => (
-                  <button type="button" onClick={() => jump(document.getElementById('route-' + id)!)}>
+                  <button type="button" disabled={busy()} onClick={() => jump(document.getElementById('route-' + id)!)}>
                     <Show when={count !== null}><b>{count}</b></Show>
                     {label}
                     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10m-5-5 5 5 5-5" /></svg>

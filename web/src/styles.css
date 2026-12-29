@@ -1289,7 +1289,8 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 :is(.routing, .auto-card, .proxy) .segmented button[aria-pressed="true"] { background: var(--panel); box-shadow: var(--lift), inset 0 0 0 1px var(--rule); }
 .route-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: -4px 0 16px; }
 .route-jumps button { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; background: transparent; padding: 4px 0; border: 0; font-size: 14px; color: var(--muted); }
-.route-jumps button:hover { color: var(--ink); }
+.route-jumps button:disabled { cursor: default; opacity: .6; }
+.route-jumps button:hover:not(:disabled) { color: var(--ink); }
 .route-jumps b { font-size: 13px; font-variant-numeric: tabular-nums; min-width: 24px; padding-inline: 5px; background: var(--sunk); line-height: 24px; border-radius: var(--r-s); color: var(--ink); }
 .route-jumps svg { width: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .route-jumps button:last-child { margin-left: auto; color: var(--focus); }
@@ -1310,7 +1311,7 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 }
 @media (prefers-reduced-motion: no-preference) {
   .route-jumps svg { transition: transform .18s; }
-  .route-jumps button:hover svg { transform: translateY(3px); }
+  .route-jumps button:hover:not(:disabled) svg { transform: translateY(3px); }
   .route-edit, .route-path { animation: reveal-section .24s ease-out; }
 }
 
