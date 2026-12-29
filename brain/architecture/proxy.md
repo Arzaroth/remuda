@@ -267,6 +267,11 @@ interleaved Chat arguments by call index. The
 [encoder](../../crates/remuda-proxy/src/translate/encode.rs) checks every
 argument object before sending any function call. Streaming writes a JSON
 array incrementally or data-only SSE for `alt=sse`.
+The [Gemini parser](../../crates/remuda-proxy/src/translate/parse.rs)
+matches function results by name and explicit ID, or in call order for
+that name when the result omits the ID. Each result consumes one call.
+Nullable function parameters keep their null alternative in JSON Schema,
+including nested items and enums.
 Only requested thought summaries are returned. Counts prefer a Messages
 target and never fall back to generation. Model discovery reuses the
 scoped catalogue. See [the decision](../decisions/DEC-20261228-b90069-gemini-client.md),
