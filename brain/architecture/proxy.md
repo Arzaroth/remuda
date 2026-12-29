@@ -282,8 +282,10 @@ The [proxy crate](../../crates/remuda-proxy/Cargo.toml) enables
 original digits and exponent before converting a bound to an integer.
 The [parser tests](../../crates/remuda-proxy/src/translate/tests.rs) use
 raw JSON to check exact conversion through `18446744073709551615.0` and
-rejection of fractional, negative and oversized bounds. They also check
-both spellings of the single-candidate setting.
+rejection of fractional, negative and oversized bounds. The parser checks
+each candidate count in both `generationConfig` and `generation_config`.
+It validates both spellings of each array bound before keeping the camelCase
+value when both are present. The same tests cover these duplicate fields.
 The proxy rejects `VALIDATED` before forwarding because no translator
 enforces the complete function schema.
 If the encoder sends a terminal error after the HTTP 200 header,
