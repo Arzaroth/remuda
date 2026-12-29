@@ -399,7 +399,7 @@ button.live-row[aria-pressed='true'] { box-shadow: inset 2px 0 var(--focus); }
 
 /* The logins list */
 .list-tools { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin: 0 0 10px; }
-.list { overflow: hidden; }
+.list { container-type: inline-size; overflow: hidden; }
 .login:not([hidden]) ~ .login { border-top: 1px solid var(--rule); }
 .login.active { background: color-mix(in srgb, var(--good) 6%, var(--panel)); }
 .login-main { display: grid; grid-template-columns: 12px minmax(140px, 1fr) 118px minmax(220px, 2fr) 76px 96px 32px;
@@ -689,7 +689,7 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.error { background: var(--bad); }
 
-@media (max-width: 1100px) {
+@container (width < 824px) {
   .login-main { grid-template-columns: 12px minmax(0, 1fr) auto 32px; grid-template-areas: 's who use more' '. compact compact compact' '. pills token token'; row-gap: 10px; }
   .login-main > .state { grid-area: s; }
   .login-main > .who { grid-area: who; }
@@ -699,6 +699,9 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   .login-main > .use { grid-area: use; }
   .login-main > .more { grid-area: more; }
   .login-detail { grid-template-columns: 1fr; padding-left: 46px; }
+}
+
+@media (max-width: 1100px) {
   .tile.bare { grid-template-columns: 1fr; }
   .tile.bare > .others { grid-column: 1; grid-row: auto; padding: 12px 0 0; border-left: 0; border-top: 1px dashed var(--rule-strong); margin-top: 16px; }
 }
