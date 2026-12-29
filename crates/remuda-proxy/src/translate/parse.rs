@@ -708,7 +708,14 @@ fn schema_types(value: &mut Value) -> Result<()> {
         if let Some(bound) = schema.get_mut(name) {
             let count = match bound.as_str() {
                 Some(text) => text.parse::<u64>().ok(),
-                None => bound.as_u64(),
+                None => bound.as_u64().or_else(|| {
+                    let n = bound.as_f64()?;
+                    if (0.0..2_f64.powi(64)).contains(&n) && n.fract() == 0.0 {
+                        Some(n as u64)
+                    } else {
+                        None
+                    }
+                }),
             }
             .with_context(|| format!("{name} must be a nonnegative integer"))?;
             *bound = Value::from(count);
