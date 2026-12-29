@@ -20,7 +20,8 @@
 - Compare API value per 1% of weekly quota across accounts and jump from each average to the weeks behind it. Each week fits on a phone without sideways scrolling.
 - Quota shows remaining capacity and reset risk above the forecast. Inspect recorded usage and projected refills by touch, pointer or keyboard.
   Move the mouse away to return to the time you selected with the keyboard.
-- Tap a Usage or Quota chart to pin a reading. Move the mouse away to return to it, or press Escape to dismiss it.
+- Tap a Usage or Quota chart to pin a reading. A second finger won’t move the selection.
+  Move the mouse away to return to the pinned reading, or press Escape to dismiss it.
 
 ## [0.58.0] - 2026-12-27
 

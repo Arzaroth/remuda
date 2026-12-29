@@ -494,7 +494,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
 Usage charts are inline SVG (`Charts.tsx`). Hover or tap to inspect a date,
 or Tab to the chart and use the arrow keys, Home and End. Moving the mouse
 away restores the keyboard selection or the last tapped date. Only a
-completed tap replaces a pin. A cancelled gesture leaves the pin intact.
+completed tap replaces a pin. On both Usage and Quota, the first finger
+controls the reading until it lifts or the gesture is cancelled. A second
+finger cannot move or pin the reading. Cancellation preserves the last pin.
 The date stays pinned across midnight and range changes until it leaves
 the visible range
 (`inspection.ts` `createInspection`, tested in `inspection.test.ts`).
