@@ -30,14 +30,17 @@ because intermediaries can log query strings.
 
 Gemini accepts both `/v1` and `/v1beta` for the routes below.
 For the shared `GET /v1/models` path, use the Google API key header or
-the Google SDK client header to request the Gemini list format.
+the Google SDK client header to request the Gemini list format. Omit
+`anthropic-version`, which selects the Anthropic list.
 
 Gemini requests support text, system instructions, inline images, function
 declarations, calls and results, sampling controls and optional thought
-summaries. Use one candidate. Streaming returns server-sent events.
-Hosted tools, uploaded files, embeddings and Google-specific output schema
-constraints are outside this subset. Counts use the provider's Messages
-endpoint and otherwise return 501. See [the decision](../decisions/DEC-20261228-b90069-gemini-client.md).
+summaries. Use one candidate. `streamGenerateContent` streams a JSON array
+by default. Use `?alt=sse` for server-sent events. Requests for an output
+schema or a MIME type other than `text/plain` return 400 before generation.
+Hosted tools, uploaded files and embeddings are outside this subset.
+Counts accept either `generateContentRequest` or `generate_content_request`
+and use the provider's Messages endpoint when available. Other routes return 501. See [the decision](../decisions/DEC-20261228-b90069-gemini-client.md).
 
 | Path | Format |
 | --- | --- |

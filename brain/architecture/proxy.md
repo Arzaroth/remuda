@@ -255,13 +255,18 @@ opencode Go.
 ## Translation (`translate/`)
 
 The Gemini v1 and v1beta paths share the same handlers. At `/v1/models`,
-a Google key or SDK header selects Gemini discovery. Other clients retain
-the existing OpenAI and Anthropic lists.
+an explicit Anthropic version takes precedence. Otherwise a Google key or
+SDK header selects Gemini discovery and remaining clients get the OpenAI list.
 Gemini uses the private `ClientFormat` so provider implementations retain
 their existing public `Format` choices. The model path and method override
 any body model or stream setting before scoped selection. Generation uses
 the existing translators, including usage accounting, and writes model
-parts, complete function calls and final usage in JSON or data-only SSE.
+parts, complete function calls and final usage. For Gemini, the
+[decoder](../../crates/remuda-proxy/src/translate/decode.rs) gathers
+interleaved Chat arguments by call index. The
+[encoder](../../crates/remuda-proxy/src/translate/encode.rs) checks every
+argument object before sending any function call. Streaming writes a JSON
+array incrementally or data-only SSE for `alt=sse`.
 Only requested thought summaries are returned. Counts prefer a Messages
 target and never fall back to generation. Model discovery reuses the
 scoped catalogue. See [the decision](../decisions/DEC-20261228-b90069-gemini-client.md),
