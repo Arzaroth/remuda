@@ -16,6 +16,13 @@ export function createInspection<T extends string | number = string>() {
     setSelected(null);
     preview(null);
   };
+  const pointers = (move: (e: PointerEvent) => void) => ({
+    onPointerDown: move,
+    onPointerMove: move,
+    onPointerUp: (e: PointerEvent) => e.pointerType !== 'mouse' && pin(),
+    onPointerLeave: () => preview(null),
+    onPointerCancel: () => preview(null),
+  });
   const retain = (keys: T[] | ((key: T) => boolean)) => {
     const matches = typeof keys === 'function' ? keys : (key: T) => keys.includes(key);
     const visible = (key: T | null) => (key !== null && matches(key) ? key : null);
@@ -26,6 +33,7 @@ export function createInspection<T extends string | number = string>() {
   return {
     current: () => pointer() ?? selected() ?? pinned(),
     pin,
+    pointers,
     select,
     preview,
     blur: () => setSelected(null),
