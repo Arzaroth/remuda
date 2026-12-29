@@ -656,7 +656,7 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
                 .or_else(|| f.get("parameters_json_schema"))
                 .cloned()
                 .unwrap_or_else(|| serde_json::json!({"type":"object","properties":{}}));
-            schema_types(&mut schema);
+            schema_types(&mut schema)?;
             c.tools.push(Tool {
                 name: f["name"]
                     .as_str()
@@ -687,17 +687,33 @@ fn gemini(body: &Value, c: &mut Conversation) -> Result<()> {
                 _ => Some(ToolChoice::Required),
             }
         }
-        Some("AUTO" | "VALIDATED") => Some(ToolChoice::Auto),
+        Some("AUTO") => Some(ToolChoice::Auto),
+        Some("VALIDATED") => bail!(
+            "VALIDATED function calling requires schema enforcement that this proxy cannot guarantee"
+        ),
         None => None,
         _ => bail!("unsupported function calling mode"),
     };
     Ok(())
 }
 
-fn schema_types(value: &mut Value) {
+fn schema_types(value: &mut Value) -> Result<()> {
     let Some(schema) = value.as_object_mut() else {
-        return;
+        return Ok(());
     };
+    for (name, alias) in [("minItems", "min_items"), ("maxItems", "max_items")] {
+        if let Some(bound) = schema.remove(alias) {
+            schema.entry(name).or_insert(bound);
+        }
+        if let Some(bound) = schema.get_mut(name) {
+            let count = match bound.as_str() {
+                Some(text) => text.parse::<u64>().ok(),
+                None => bound.as_u64(),
+            }
+            .with_context(|| format!("{name} must be a nonnegative integer"))?;
+            *bound = Value::from(count);
+        }
+    }
     let nullable = schema.remove("nullable") == Some(Value::Bool(true));
     if let Some(kind) = schema.get_mut("type") {
         if let Value::String(name) = kind {
@@ -721,21 +737,22 @@ fn schema_types(value: &mut Value) {
     }
     if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
         for property in props.values_mut() {
-            schema_types(property);
+            schema_types(property)?;
         }
     }
     if let Some(items) = schema.get_mut("items") {
-        schema_types(items);
+        schema_types(items)?;
     }
     if let Some(choices) = schema.remove("any_of") {
         schema.entry("anyOf").or_insert(choices);
     }
     if let Some(choices) = schema.get_mut("anyOf").and_then(Value::as_array_mut) {
         for choice in choices.iter_mut() {
-            schema_types(choice);
+            schema_types(choice)?;
         }
         if nullable && !choices.iter().any(|choice| choice["type"] == "null") {
             choices.push(serde_json::json!({"type":"null"}));
         }
     }
+    Ok(())
 }
