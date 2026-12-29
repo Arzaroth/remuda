@@ -1068,3 +1068,50 @@ fn gemini_pending_results_match_by_name_in_order_after_explicit_matches() {
     repeated["contents"][1]["parts"][3]["functionResponse"]["id"] = json!("a");
     assert!(parse::parse(ClientFormat::Gemini, &repeated).is_err());
 }
+
+#[test]
+fn gemini_array_bounds_are_integers_in_nested_tool_parameters() {
+    let v = json!({"contents":[{"parts":[{"text":"check"}]}],
+    "tools":[{"functionDeclarations":[{"name":"read","parameters":{"type":"OBJECT","properties":{
+        "items":{"type":"ARRAY","minItems":"1","maxItems":4,"items":{"type":"ARRAY","min_items":0,"max_items":"2"}},
+        "choice":{"anyOf":[{"type":"ARRAY","maxItems":"3"}]}
+    }}}]}]});
+    let (b, _, _) = request(ClientFormat::Gemini, Format::Responses, &v).unwrap();
+    let props = &b["tools"][0]["parameters"]["properties"];
+    assert_eq!(
+        props["items"],
+        json!({"type":"array","minItems":1,"maxItems":4,"items":{"type":"array","minItems":0,"maxItems":2}})
+    );
+    assert_eq!(props["choice"]["anyOf"][0]["maxItems"], 3);
+    for bad in [json!("-1"), json!(1.5), json!("invalid")] {
+        let mut bad_request = v.clone();
+        bad_request["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["items"]["minItems"] =
+            bad;
+        assert!(request(ClientFormat::Gemini, Format::Chat, &bad_request).is_err());
+    }
+}
+
+#[test]
+fn gemini_validated_is_never_downgraded_to_auto() {
+    let mut v = json!({"contents":[{"parts":[{"text":"check"}]}],
+        "tools":[{"functionDeclarations":[{"name":"f","parameters":{"type":"OBJECT","required":["x"],"properties":{"x":{"type":"INTEGER"}}}},{"name":"g"}]}]});
+    for target in [Format::Chat, Format::Responses, Format::Messages] {
+        for cfg in [
+            json!({"mode":"VALIDATED","allowedFunctionNames":["f"]}),
+            json!({"mode":"VALIDATED"}),
+        ] {
+            v["toolConfig"] = json!({"functionCallingConfig":cfg});
+            let err = request(ClientFormat::Gemini, target, &v).unwrap_err();
+            assert!(err.to_string().contains("VALIDATED"));
+        }
+        v["toolConfig"] = json!({"functionCallingConfig":{"mode":"AUTO"}});
+        let (_, _, c) = request(ClientFormat::Gemini, target, &v).unwrap();
+        assert_eq!(c.tool_choice, Some(ToolChoice::Auto));
+        assert_eq!(c.tools.len(), 2);
+        v["toolConfig"] =
+            json!({"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f"]}});
+        let (_, _, c) = request(ClientFormat::Gemini, target, &v).unwrap();
+        assert_eq!(c.tools.len(), 1);
+        assert_eq!(c.tool_choice, Some(ToolChoice::Named("f".into())));
+    }
+}
