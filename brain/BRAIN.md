@@ -46,7 +46,7 @@ shared.
 | Which OAuth endpoints and client ids, and where did they come from? | [architecture/providers.md](architecture/providers.md) |
 | Is the local page safe to leave running? | [architecture/web.md](architecture/web.md) |
 | How does `remuda open` find the page, and what runs it as a service? | [architecture/web.md](architecture/web.md) |
-| How do I point an OpenAI or Anthropic client at my logins? | [features/proxy.md](features/proxy.md) |
+| How do I point an OpenAI, Anthropic or Gemini client at my logins? | [features/proxy.md](features/proxy.md) |
 | Which login does a proxied request spend, and what is it sent with? | [architecture/proxy.md](architecture/proxy.md) |
 | Which remuda and TokenGauge run here, and how does the page update them? | [features/web-page.md](features/web-page.md), [architecture/web.md](architecture/web.md#restarting-on-an-update) |
 | What differs on macOS, and how do I set a Mac up from Linux? | [architecture/macos.md](architecture/macos.md), [features/another-machine.md](features/another-machine.md) |
