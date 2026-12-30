@@ -18,13 +18,16 @@ export type SplitBy = (typeof SPLITS)[number][0];
 /** The id of the series that adds up everything past the last colour. */
 export const OTHER = '*other';
 
-export const keyOf: Record<SplitBy, (r: SpendRow) => string> = {
+export type Breakdown = SplitBy | 'day';
+
+export const keyOf: Record<Breakdown, (r: SpendRow) => string> = {
+  day: (r) => r.date,
   model: (r) => r.model,
   cli: (r) => r.provider,
   login: (r) => r.login ?? '',
 };
 
-const ofRow: Record<Measure, (r: SpendRow) => number> = {
+export const ofRow: Record<Measure, (r: SpendRow) => number> = {
   spend: usdOf,
   tokens: (r) => total(split(r.tokens)),
   output: (r) => r.tokens.o ?? 0,
@@ -47,7 +50,7 @@ export const splitFor = (measure: Measure, wanted: SplitBy): SplitBy => (measure
  * place gives the colour, so neither a filter, a measure nor a hidden series
  * repaints one.
  */
-export function places(rows: SpendRow[], splitBy: SplitBy): Map<string, number> {
+export function places(rows: SpendRow[], splitBy: Breakdown): Map<string, number> {
   return new Map(by(rows, keyOf[splitBy]).map(([id], i) => [id, i]));
 }
 
@@ -88,8 +91,8 @@ export function toggled(hidden: ReadonlySet<string>, id: string): Set<string> {
 export type Ranked = { id: string; sum: Sum; value: number; share: number | null };
 
 /** Each entry of a split with its share of the measure, the largest first. */
-export function ranking(rows: SpendRow[], splitBy: SplitBy, measure: Measure): Ranked[] {
+export function ranking(rows: SpendRow[], splitBy: Breakdown, measure: Measure): Ranked[] {
   const all = by(rows, keyOf[splitBy]).map(([id, sum]) => ({ id, sum, value: measured[measure](sum) }));
   const whole = all.reduce((a, e) => a + e.value, 0);
-  return all.sort((a, b) => b.value - a.value).map((e) => ({ ...e, share: whole > 0 ? e.value / whole : null }));
+  return all.sort((a, b) => splitBy === 'day' ? b.id.localeCompare(a.id) : b.value - a.value).map((e) => ({ ...e, share: whole > 0 ? e.value / whole : null }));
 }

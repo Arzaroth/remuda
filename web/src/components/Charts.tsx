@@ -307,8 +307,10 @@ export function Trend(props: ChartProps & { title: string; controls?: JSX.Elemen
         {props.controls}
         <Chips label={`Chart style for ${props.title}`} options={styles} value={style()} onPick={setStyle} />
       </header>
-      <Show when={style() === 'lines'} fallback={<StackedBars {...props} />}>
-        <LineChart {...props} />
+      <Show when={props.series.length} fallback={<p class="u-blank">No visible series</p>}>
+        <Show when={style() === 'lines'} fallback={<StackedBars {...props} />}>
+          <LineChart {...props} />
+        </Show>
       </Show>
     </div>
   );
@@ -404,21 +406,6 @@ export function SplitBar(props: { parts: Part[]; label: string }) {
   );
 }
 
-export function Legend(props: { series: Series[] }) {
-  return (
-    <ul class="legend">
-      <For each={props.series}>
-        {(s) => (
-          <li>
-            <i style={{ background: s.color }} />
-            {s.label}
-          </li>
-        )}
-      </For>
-    </ul>
-  );
-}
-
 /** A legend whose entries switch their series off and on. */
 export function Toggles(props: {
   ref: HTMLDivElement;
@@ -426,6 +413,8 @@ export function Toggles(props: {
   series: Series[];
   hidden: ReadonlySet<string>;
   onToggle: (id: string) => void;
+  icon: (id: string) => JSX.Element;
+  detail: (id: string) => JSX.Element;
   highlight: ReturnType<typeof createInspection<string>>;
 }) {
   const of = (id: string) => props.series.find((s) => s.id === id);
@@ -443,7 +432,8 @@ export function Toggles(props: {
             onClick={() => props.onToggle(id)}
           >
             <i style={{ '--key': of(id)?.color }} />
-            {of(id)?.label}
+            <span class="rank-name">{props.icon(id)}{of(id)?.label}</span>
+            {props.detail(id)}
           </button>
         )}
       </For>
