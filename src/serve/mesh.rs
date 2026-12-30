@@ -14,6 +14,8 @@ use std::io::Write;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+mod tests;
 mod transport;
 
 #[derive(Clone, Serialize, Deserialize)]

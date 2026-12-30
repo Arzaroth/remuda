@@ -14,6 +14,7 @@ describe('routes', () => {
       { page: 'quota', id: 'claude' },
       { page: 'routing' },
       { page: 'proxy' },
+      { page: 'mesh' },
       { page: 'remote' },
       { page: 'log' },
       { page: 'status' },
