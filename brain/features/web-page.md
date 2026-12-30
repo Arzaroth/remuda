@@ -321,6 +321,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   tokens, the success rate (canceled requests aside), cache hit, latency,
   requests per minute, tokens per day per model, outcomes and the models that
   failed most, requests per day by outcome, and the split by login.
+  The browser requests one extra day to cover time zone differences
+  and filters the log to the chart's local dates before computing
+  totals, filters and series (`requestWindow`).
   Select Requests for daily outcomes or Tokens for daily model usage.
   Selecting a legend row isolates that series while the totals keep
   all requests for the current filters, including cancellations.
@@ -533,7 +536,9 @@ Usage, model detail and Value share the line and bar controls. Quota uses
 the same line renderer with steps for recorded limits and dashes for
 projections. On entry the chart draws from left to right. A refresh
 retains series by ID and moves changed points. Daily and weekly trends
-match overlapping dates when a new sample shifts the range. Overview
+match overlapping dates when a new sample shifts the range. An interrupted
+transition resumes from the visible points. If an outgoing date is
+still collapsing, the new reading appears immediately. Overview
 and table sparklines use the same updates. Reduced motion skips both
 the initial draw and the movement.
 Models and token rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
@@ -804,7 +809,7 @@ checks its current value before storing a login.
 - [src/value.rs](../../src/value.rs), [web/src/components/Value.tsx](../../web/src/components/Value.tsx), [web/src/value.ts](../../web/src/value.ts), [Value tests](../../web/src/value.test.ts)
 - [src/usage.rs](../../src/usage.rs), [web/src/components/Usage.tsx](../../web/src/components/Usage.tsx),
   [Charts.tsx](../../web/src/components/Charts.tsx), [spend.ts](../../web/src/spend.ts),
-  [requests.ts](../../web/src/requests.ts), [insight.ts](../../web/src/insight.ts),
+  [requests.ts](../../web/src/requests.ts), [local date tests](../../web/src/requests.test.ts), [insight.ts](../../web/src/insight.ts),
   [usageView.ts](../../web/src/usageView.ts), [scale.ts](../../web/src/scale.ts), [insight tests](../../web/src/insight.test.ts)
 - [web/src/components/Glance.tsx](../../web/src/components/Glance.tsx), [compare.ts](../../web/src/compare.ts), [compare tests](../../web/src/compare.test.ts)
 - [web/src/components/Live.tsx](../../web/src/components/Live.tsx), [traffic.ts](../../web/src/traffic.ts), [traffic tests](../../web/src/traffic.test.ts)

@@ -78,6 +78,8 @@
     "web/src/looks.ts",
     "web/src/compare.ts",
     "web/src/insight.ts",
+    "web/src/requests.ts",
+    "web/src/requests.test.ts",
     "web/src/plot.ts",
     "web/src/plot.test.ts",
     "web/src/scale.ts",
