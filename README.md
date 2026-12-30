@@ -796,6 +796,25 @@ When you upgrade again, Remuda reads the local HTTPS settings and keeps
 remote sign-in enabled only for matching keys. Removing or rotating a key
 in the older version still takes effect.
 
+### Keep tools on localhost with Proxy mesh
+
+1. On the machine with provider logins, enable the API proxy and configure
+   [HTTPS](brain/features/proxy.md). Create a separate proxy key per gateway.
+   Under **Proxy mesh → Peers → Incoming access**, enable its key. Sharing
+   the order and names of that machine’s destinations is optional.
+2. On the client machine, enable the loopback API proxy. Under **Proxy mesh →
+   Peers**, pair the server using its HTTPS origin and key. For self-signed
+   HTTPS, verify the fingerprint against the server’s local console.
+3. Give tools the **local** unrestricted proxy key and the loopback URL
+   in the table above. The new peer goes first. Under **Routes**, move or
+   remove destinations and save the order. Include **This machine** with
+   an independent login for local fallback. Remove it for remote-only use.
+
+A peer sees each request sent to it and executes it directly. Credentials
+for the provider stay there. Connection failures allow fallback by default.
+Quota and provider declines before execution are opt-in. The gateway never
+replays a partial reply. See [proxy mesh](brain/features/proxy.md#proxy-mesh).
+
 ## How a switch works
 
 For Claude Code, a switch rewrites two keys and nothing else: `claudeAiOauth` in

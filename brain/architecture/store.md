@@ -25,6 +25,7 @@ live and stored files. See [DEC-20261226-9abf2a](../decisions/DEC-20261226-9abf2
 <store>/.shims/{claude,codex,grok} optional links to remuda
 <store>/.lock
 <store>/.proxy-tls/<id>/          generated cert.pem and private key.pem
+<store>/.mesh.json                private peer keys, pins, order and incoming grants
 <store>/.watch.json               private proxy keys, optional pins, last results and remote reminders
 <store>/.watch.lock               serializes watch changes separately from credential operations
 <store>/.sign-in-notices.json     last delivered desktop warning and capture time per login
@@ -227,6 +228,11 @@ the provider's sample time, when present, must both be at least as recent
 as the switch. Listing plans leaves the plan file unchanged.
 See the [partial snapshot tests](../../src/serve.rs), [CLI tests](../../tests/cli.rs)
 and [opening tests](../../src/planned.rs).
+
+[Mesh settings](../../src/serve/mesh.rs) are machine-local and excluded from
+exports. Saving checks the version again under the store lock. Incoming
+permissions bind the key’s registration including its scope. Replacing a
+key invalidates that grant. See the [mesh tests](../../src/serve/mesh/tests.rs).
 
 ## Sources
 

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Proxy mesh** keeps tools on localhost while Remuda selects a paired
+  machine or executes locally. Inspect capabilities and shared routes,
+  reorder peers, simulate failures and stream responses through one hop.
+
 ### Changed
 
 - The console uses more of wide screens. Overview keeps providers without

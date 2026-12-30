@@ -12,9 +12,6 @@ done.
       without signing each other out.
 - [ ] Auto-switch: whether a session in the middle of a request can be told
       apart, so a switch can wait for it. Until then auto mode does not try.
-- [ ] Hub and satellites: hand over credentials or proxy the API. The local
-      proxy exists; check how each CLI copes with a credential that has no
-      refresh token before ruling the first way out.
 - [ ] Proxy: check against real logins that Claude's endpoint takes a
       subscription token with Claude Code's identity line alone (CLIProxyAPI
       also sends a `x-anthropic-billing-header` block and moves the caller's
@@ -28,7 +25,6 @@ done.
       while collecting, and time out a silent upstream.
 - [ ] Proxy: a chat upstream that interleaves parallel tool calls' argument
       deltas by index is read as if each call came whole, in turn.
-- [ ] Hub and satellites: pairing and per-satellite tokens, TLS on a plain LAN.
 - [ ] Another machine: check against a real Cursor login that a
       copied refresh token keeps refreshing on both machines. That it does not
       rotate comes from open-source clients, not from cursor-agent.

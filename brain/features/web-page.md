@@ -720,6 +720,18 @@ changed and offers to load it, dropping them, since saving over it is
 refused.
 
 
+## Proxy mesh
+
+Open **Proxy mesh** on the local console. **Peers** lets a machine grant
+incoming access, independently share route names, and pair or remove
+destinations. **Routes** reorders destinations with a drag handle or arrow
+buttons. Expand **+** to inspect the peer’s own order. Its choices apply
+only to tools on that peer. The diagram tracks each moving destination
+and respects reduced motion. Save the draft to change live priority.
+The [simulator](../../web/src/mesh.ts) sends no traffic and uses hypothetical
+logins. See [the editor](../../web/src/components/Mesh.tsx), [simulation
+tests](../../web/src/mesh.test.ts) and [proxy mesh](proxy.md#proxy-mesh).
+
 ## Remote access
 
 The view turns the page's answers to other machines on or off

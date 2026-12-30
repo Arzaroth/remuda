@@ -72,6 +72,37 @@ login. Turning the switch off or deleting the key cancels pending sign-ins
 for that key. API-key providers require local setup. The account must match
 and the proxy never accepts a force flag.
 
+## Proxy mesh
+
+The [console](../../web/src/components/Mesh.tsx) pairs up to 16 peers.
+Each needs an HTTPS origin, a proxy key explicitly enabled for incoming
+mesh use, and for self-signed HTTPS the fingerprint verified on that host.
+Plain HTTP is accepted only on numeric loopback. A remote sign-in key
+cannot also grant mesh access. Removing incoming permission stops mesh
+calls. Delete the proxy key as well to revoke ordinary API access.
+
+An unrestricted loopback request follows the saved order, initially just
+**This machine**. Pairing adds a peer first. Tools keep their local key.
+A peer sees the prompt and executes it using its own login or the peer
+key’s scope. A scoped client key always uses local policy. No peer can
+forward a mesh request. Model lists include the latest known remote
+models and aliases. The agents do not exchange account identities or tokens.
+
+A gateway skips destinations that lack a matching capability. A refused,
+unreachable or timed-out connection before sending can try the next
+destination by default. **Quota exhausted** uses a fresh named reading
+on the executing machine. **Provider unavailable** covers a preflight
+refusal, for example when a previously available login disappears.
+Both switches start off. Scoped peers evaluate their own policy and
+return its result. Authentication errors, certificate failures, raw upstream
+429 or 503 responses, uncertain sends and partial output never trigger replay.
+
+The [gateway](../../src/serve/mesh.rs) logs the most recent 40 destination
+events in memory. The executing machine owns provider usage. Local fallback
+needs an independently signed-in login. A remote-only order limits mesh
+traffic from local unrestricted clients. Older binaries ignore that order.
+See the [integration tests](../../src/serve/mesh/tests.rs).
+
 ## Which login answers
 
 The model's prefix picks the provider: `claude-*` Claude Code, `gpt-*` and

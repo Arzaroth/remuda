@@ -221,6 +221,12 @@ New CLI flags, safe resume across projects, hybrid routing of native
 traffic and durable review affinity remain open. No policy follows a machine
 export. Configure each host before using it for protected work.
 
+[Proxy mesh](proxy.md#proxy-mesh) leaves scoped clients on this machine.
+Its optional quota check uses [the same freshness rules](../../src/routing/mod.rs)
+for the identified active login and ignores extra model windows and past
+resets. A missing reading does not establish exhaustion. See the
+[preflight tests](../../src/serve/mesh/tests.rs).
+
 ## Sources
 
 - [src/routing/mod.rs](../../src/routing/mod.rs), [project.rs](../../src/routing/project.rs), [launch.rs](../../src/routing/launch.rs)

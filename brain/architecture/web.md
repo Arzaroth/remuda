@@ -205,6 +205,13 @@ local page and can do the same; one who reaches a remote listener cannot.
 
 ## API
 
+The [local mesh editor](../../web/src/components/Mesh.tsx) uses authenticated
+`POST /api/mesh` for reads and versioned changes. [The handler](../../src/serve/mesh.rs)
+rejects remote console callers, tests pairing before saving, and omits the
+outbound key and pin from responses. [Tests](../../src/serve/mesh/tests.rs)
+cover registration, stale versions and discovery.
+
+
 | Route | Does |
 | --- | --- |
 | `GET /api/token` | `{}`: a new tab checks a token another tab offered |
