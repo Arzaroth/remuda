@@ -16,7 +16,7 @@
 | Keep-warm | [keep-warm.md](keep-warm.md) | `serve`, `auto`, `[warm]` in `config.toml` |
 | The local page | [web-page.md](web-page.md) | `serve`, `open`, the service |
 | The page from other machines | [web-page.md](web-page.md#remote-access) | `remote`, the page's Remote access view |
-| The proxy and self-signed HTTPS | [proxy.md](proxy.md) | `serve`, `proxy-https`, the page's API proxy card |
+| API proxy and self-signed HTTPS for OpenAI, Anthropic and Gemini clients | [proxy.md](proxy.md) | `serve`, `proxy-https`, the page's API proxy card |
 | The log | [log.md](log.md) | `log`, the page's Log |
 | The doctor | [doctor.md](doctor.md) | `doctor`, the page's Status |
 | Running without switching, and pins | [run.md](run.md) | `run`, `pin`, `shell-init`, `remuda claude <name>` |

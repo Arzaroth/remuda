@@ -2,12 +2,38 @@
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-29
+
 ### Added
 
 - Choose Gemini on the API proxy page to connect Gemini CLI and other
-  GenerateContent clients to existing models and scoped aliases. Supports
-  model discovery, streaming, inline images, function calls and token
-  counts where available.
+  GenerateContent clients to existing models and scoped aliases. Clients
+  can discover models, stream answers, send inline images and call functions.
+  Token counting requires a provider with a Messages count endpoint.
+
+### Changed
+
+- Find logins by name, label, email or plan without losing edits when a
+  row disappears. Login actions stay visible on narrow screens. Follow
+  priority changes as rows move and see full-day and overnight schedules.
+- Jump between Routing sections and see the policy for each preview match.
+  API proxy and Remote access now separate network settings from client
+  setup and sign-in.
+- Search the activity log by text or event type, filter Status by severity
+  and open release notes from the Versions page.
+- Overview gives each trend more room and marks today's partial figures
+  with a dotted line. Follow live proxy attempts on the map or select a
+  recent request to see its full route, including retries.
+- Inspect Usage and Quota charts by keyboard, touch or pointer. Tap to pin
+  a reading. A second finger cannot move it. Press Escape to dismiss it.
+  Moving the pointer away restores the pinned or keyboard selection. Charts and controls respect reduced motion.
+- Usage shows totals for visible series. Follow a series from the Spend
+  legend to its ranking or filter daily proxy requests by outcome.
+- Quota shows remaining capacity and reset risk above the forecast.
+  Inspect past readings and projected refills on the same chart.
+- Compare API value per 1% of weekly quota across accounts and jump from
+  each average to the weeks behind it. Each week fits on a phone without
+  sideways scrolling.
 
 ### Fixed
 
@@ -15,24 +41,6 @@
   The reset form labels each field and lists the CLIs in use.
 - Value shows one weekly table per account, including weeks without a
   recorded plan. Estimates still compare weeks within each plan period.
-
-### Changed
-
-- Find a login by name, label, email or plan. Login actions stay visible as the window narrows. Follow priority changes as rows move and see schedule hours across midnight.
-- Jump between Routing sections and trace a preview to its policy. API proxy and Remote access group network controls separately from client setup and sign-in.
-- Search the activity timeline, narrow Status to one level and open release notes directly from each tool.
-
-- Overview gives each trend more room and marks today's partial figures with a dotted line.
-- Follow new proxy attempts along the map, or select a recent request to highlight its full route, including retries.
-- Inspect Usage charts by touch or keyboard. A pinned date stays selected while it remains in view.
-  Moving the mouse away restores the keyboard selection in the chart or legend.
-  Each stack shows the total for the visible series. Charts and controls respect reduced motion.
-- Trace a series from the Spend legend to its ranking, or isolate failed, canceled or successful proxy requests in the daily chart.
-- Compare API value per 1% of weekly quota across accounts and jump from each average to the weeks behind it. Each week fits on a phone without sideways scrolling.
-- Quota shows remaining capacity and reset risk above the forecast. Inspect recorded usage and projected refills by touch, pointer or keyboard.
-  Move the mouse away to return to the time you selected with the keyboard.
-- Tap a Usage or Quota chart to pin a reading. A second finger won’t move the selection.
-  Move the mouse away to return to the pinned reading, or press Escape to dismiss it.
 
 ## [0.58.0] - 2026-12-27
 

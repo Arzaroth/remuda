@@ -44,7 +44,9 @@ checks and session lifetime and implements the host callbacks of
 
 The CLI and page preview use the same decision as a launch. They read saved
 metadata, pins, config and the quota snapshot. They do not sync, contact a
-provider, refresh or launch. The page can preview an unsaved draft. An
+provider, refresh or launch. The page can preview an unsaved draft. Each matching
+project rule appears beside its policy. The section links show counts
+from the draft and let you jump back to the rules or policies. An
 actual launch may still fail if a credential has changed, expired or cannot
 be confirmed. The private page shows excluded names and reasons. A proxy
 client gets a short refusal.
@@ -150,6 +152,9 @@ least one permitted alias targets its provider with a supported model and
 both policies include the same account identity. An expired token still
 appears. A replacement account under the same name needs its own grant.
 The status check reads stored credentials without contacting providers.
+If a listed credential or its sidecar is missing or unreadable, the endpoint
+returns HTTP 503. The store skips individual directory entries it cannot
+read while listing names, so a successful response can omit a login.
 
 A scope with one alias and no fallback is stored as `alias`, the spelling
 0.49 reads. Any other scope is stored with `aliases` or `fallback`, which
@@ -222,4 +227,5 @@ export. Configure each host before using it for protected work.
 - [src/main.rs](../../src/main.rs), [shims.rs](../../src/shims.rs), [session.rs](../../crates/remuda-core/src/session.rs)
 - [src/proxy/scoped.rs](../../src/proxy/scoped.rs), [forward.rs](../../crates/remuda-proxy/src/forward.rs), [settings.rs](../../src/proxy/settings.rs)
 - [src/serve.rs](../../src/serve.rs), [Routing.tsx](../../web/src/components/Routing.tsx)
+- [Draft editing tests](../../web/src/routing.test.ts) and [credential listing](../../crates/remuda-core/src/store.rs)
 - [Visibility checks](../../src/proxy/scoped.rs) and [proxy status tests](../../src/serve.rs) `proxy_login_status_exposes_only_permitted_names_and_deadlines`
