@@ -26,6 +26,7 @@ use crate::shown;
 use crate::store::Store;
 use crate::warm;
 
+mod mesh;
 mod relogin;
 mod remote;
 mod traffic;
@@ -137,6 +138,7 @@ pub struct App {
     warm: Mutex<BTreeMap<String, Value>>,
     proxy: proxy::Control,
     routes: proxy::scoped::Memory,
+    mesh: mesh::State,
     relogins: relogin::Sessions,
     traffic: proxy::traffic::Feed,
     /// Provider to why the proxy last turned its active login down, until
@@ -198,6 +200,14 @@ fn gist(seen: &Value) -> (&Value, &Value) {
 /// Runs auto mode beside the page: when the store, TokenGauge's snapshot or
 /// the config changes, and every minute so a schedule takes effect on time.
 pub fn watch(app: std::sync::Arc<App>) {
+    let probing = Arc::downgrade(&app);
+    std::thread::spawn(move || {
+        while let Some(app) = probing.upgrade() {
+            app.probe_mesh();
+            drop(app);
+            std::thread::sleep(Duration::from_secs(20));
+        }
+    });
     std::thread::spawn(move || {
         let mut seen = None;
         let mut last: Option<std::time::Instant> = None;
@@ -288,6 +298,7 @@ impl App {
             warm: Mutex::new(BTreeMap::new()),
             proxy: proxy::Control::default(),
             routes: Default::default(),
+            mesh: Default::default(),
             relogins: Default::default(),
             traffic: Default::default(),
             refused: Mutex::new(BTreeMap::new()),
@@ -1018,6 +1029,12 @@ impl App {
             };
         }
         match (method, path) {
+            ("POST", "/api/mesh") => {
+                if caller.remote {
+                    bail!("open the local page to manage mesh peers")
+                }
+                return self.mesh_api(&body);
+            }
             ("GET", "/api/token") => return Ok(json!({})),
             ("POST", "/api/watch/add" | "/api/watch/remove") => {
                 if caller.remote {
@@ -1665,6 +1682,9 @@ impl App {
 }
 
 impl proxy::Backend for App {
+    fn mesh(&self) -> Option<&dyn remuda_proxy::mesh::Mesh> {
+        Some(self)
+    }
     type Provider = dyn proxy::Inference;
 
     fn tls(&self, peer: std::net::IpAddr) -> Result<Option<remuda_proxy::tls::Files>> {

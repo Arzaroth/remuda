@@ -351,6 +351,11 @@ pub struct Inputs {
 }
 
 impl Inputs {
+    pub fn exhausted(&self, name: &str) -> bool {
+        self.figures.as_ref().ok().and_then(|map|map.get(name)).is_some_and(|reading|
+            matches!(auto::current(reading,self.now.timestamp()), Figures::Known(ws) if ws.iter().any(|w| !w.extra && w.used >= 100)))
+    }
+
     pub fn retain(&mut self, eligible: impl Fn(&Account) -> bool) {
         self.accounts.retain(eligible);
     }

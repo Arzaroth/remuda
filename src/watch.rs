@@ -1,5 +1,5 @@
 pub mod login;
-mod pin;
+pub(crate) mod pin;
 
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read, Write};
@@ -153,7 +153,7 @@ fn save(store: &Store, machines: &Machines) -> Result<()> {
     fsx::write_json(&path(store), &serde_json::to_value(machines)?)
 }
 
-fn valid_name(name: &str) -> Result<()> {
+pub(crate) fn valid_name(name: &str) -> Result<()> {
     ensure!(
         name.len() <= 128 && !name.starts_with('-') && store::validate_name(name).is_ok(),
         "invalid machine name"
@@ -161,7 +161,7 @@ fn valid_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn origin(input: &str) -> Result<String> {
+pub(crate) fn origin(input: &str) -> Result<String> {
     let url = Url::parse(input).context("invalid proxy URL")?;
     let local = url
         .host_str()
