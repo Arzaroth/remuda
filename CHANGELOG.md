@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The console uses more of wide screens. Overview keeps providers without
+  quota readings in compact rows. Charts draw on entry and move updated
+  readings in place, respecting reduced motion.
+- Usage pairs totals with daily lines or stacked bars. Group the Spend
+  breakdown independently by model, CLI, login or day. Switch Proxy requests
+  between outcomes and token usage, or isolate one series.
+- Remote access groups addresses by interface and distinguishes direct
+  HTTP from a reverse proxy on the same machine.
+
 ## [0.59.0] - 2026-12-29
 
 ### Added

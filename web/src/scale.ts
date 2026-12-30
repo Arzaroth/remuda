@@ -15,12 +15,12 @@ export const bandAt = (x: number, n: number, width: number) => Math.max(0, Math.
  * The paths of a small line over days: up to yesterday, and on to today. A day
  * without a value leaves a gap, and one alone between gaps shows as a dot.
  */
-export function sparkline(values: (number | null)[], w: number, h: number, span?: number) {
+export function sparkline(values: (number | null)[], w: number, h: number, span?: number, positions?: number[]) {
   const known = values.filter((v) => v !== null);
   const top = Math.max(...known);
   const low = span === undefined ? 0 : Math.max(0, Math.min(Math.min(...known), top - span));
   const size = Math.max(top - low, span ?? 0) || 1;
-  const x = (i: number) => 2 + (values.length <= 1 ? 0.5 : i / (values.length - 1)) * (w - 4);
+  const x = (i: number) => positions?.[i] ?? 2 + (values.length <= 1 ? 0.5 : i / (values.length - 1)) * (w - 4);
   const at = (v: number, i: number) => {
     return `${x(i).toFixed(1)} ${(h - 2 - ((v - low) / size) * (h - 4)).toFixed(1)}`;
   };

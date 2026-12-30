@@ -15,7 +15,7 @@ const known = <T extends string>(options: readonly (readonly [T, string])[], v: 
 
 export const [days, setDays] = createSignal<number>(30);
 const [measure, chooseMeasure] = createSignal<Measure>(known(MEASURES, kept?.measure, 'spend'));
-const [splitBy, chooseSplit] = createSignal<SplitBy>(known(SPLITS, kept?.split, 'model'));
+const [splitBy, chooseSplit] = createSignal<SplitBy>(known(SPLITS, kept?.split, 'cli'));
 export { measure, splitBy };
 
 const keep = () => remember('remuda-usage-view', { measure: measure(), split: splitBy() });

@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import { api } from '../api';
 import { createConfirm } from '../confirm';
 import { copyText } from '../copy';
@@ -56,6 +56,17 @@ function Password(props: { r: Settings; done: () => void }) {
 export function Remote() {
   const r = () => store.s!.remote;
   const [changing, setChanging] = createSignal(false);
+  const [choosing, setChoosing] = createSignal(false);
+  const direct = () => choosing() || r().listen.length > 0;
+  const interfaces = createMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const { label, address } of choices(r())) {
+      const group = groups.get(label);
+      if (group) group.push(address);
+      else groups.set(label, [address]);
+    }
+    return groups;
+  });
   const [name, setName] = createSignal('');
   const confirm = createConfirm();
   const ready = () => r().password && r().names.length > 0;
@@ -115,22 +126,17 @@ export function Remote() {
             <p class="muted small">Remote access requires both a password and an allowed host name.</p>
           </Show>
           <div class="field-label">
-            <span>Password</span>
-            <Show when={r().password}>
-              <button class="link" aria-expanded={changing()} onClick={() => setChanging(!changing())}>
-                {changing() ? 'Cancel' : 'Change it'}
-              </button>
-            </Show>
+            <span>{r().password ? 'Password set' : 'No password set'}</span>
+            <button type="button" class="link" aria-expanded={changing()} onClick={() => setChanging(!changing())}>
+              <Show when={!changing()} fallback="Cancel">{r().password ? 'Change' : 'Set'} password</Show>
+            </button>
           </div>
-          <Show
-            when={!r().password || changing()}
-            fallback={
-              <p class="muted small">
-                Set. {r().sessions} {r().sessions === 1 ? 'browser is' : 'browsers are'} signed in, and changing the password
-                signs every other one out.
-              </p>
-            }
-          >
+          <Show when={r().password}>
+            <p class="muted small">
+              {r().sessions} {r().sessions === 1 ? 'browser is' : 'browsers are'} signed in. Changing the password signs every other browser out.
+            </p>
+          </Show>
+          <Show when={changing()}>
             <Password r={r()} done={() => setChanging(false)} />
           </Show>
 
@@ -166,7 +172,54 @@ export function Remote() {
           <p class="muted small">Any other name is refused, which keeps other sites from reaching the page.</p>
         </section>
         <section class="access-block">
-          <h2>Network</h2>
+          <h2>How devices connect</h2>
+          <p class="muted small">Remuda always listens on <code>127.0.0.1</code>. Choose how other devices reach the web console.</p>
+          <div class="connection-options" role="group" aria-label="Connection method">
+            <button
+              aria-pressed={!direct()}
+              onClick={async () => {
+                if (!r().listen.length || await save({ listen: [] })) setChoosing(false);
+              }}
+            >
+              <b>Through a reverse proxy</b>
+              <span>Use Tailscale Serve or your own HTTPS proxy. Remuda listens only on this machine.</span>
+            </button>
+            <button aria-pressed={direct()} onClick={() => setChoosing(true)}>
+              <b>Directly over HTTP</b>
+              <span>Select the addresses where Remuda accepts connections when remote access is on.</span>
+            </button>
+          </div>
+          <Show when={direct()}>
+            <p class="http-warning">HTTP sends the password and page in plain text. Use an encrypted network such as Tailscale or put HTTPS in front.</p>
+            <Show when={!r().listen.length}>
+              <p class="muted small" role="status">Select an address to allow direct connections. Access through a reverse proxy is unchanged.</p>
+            </Show>
+            <div class="addresses">
+              <For each={[...interfaces().keys()]}>
+                {(label) => {
+                  const addresses = () => interfaces().get(label) ?? [];
+                  const selected = () => addresses().filter((ip) => r().listen.includes(ip)).length;
+                  return (
+                    <details open={selected() > 0 || addresses().length === 1}>
+                      <summary>{label} <small>{selected()} of {addresses().length} selected</small></summary>
+                      <For each={addresses()}>
+                        {(address) => (
+                          <label>
+                            <input type="checkbox" checked={r().listen.includes(address)} onClick={(e) => {
+                              e.preventDefault();
+                              setChoosing(true);
+                              save({ listen: picked(r(), address) });
+                            }} />
+                            <code>{address}</code>
+                          </label>
+                        )}
+                      </For>
+                    </details>
+                  );
+                }}
+              </For>
+            </div>
+          </Show>
           <Show when={r().on && r().urls.length}>
             <div class="field-label">Open it at</div>
             <For each={r().urls}>
@@ -209,26 +262,6 @@ export function Remote() {
               </Show>
             )}
           </For>
-          <div class="field-label">Listen on additional addresses</div>
-          <div class="addresses">
-            <For each={choices(r())}>
-              {(c) => (
-                <label>
-                  <input type="checkbox" checked={c.checked} onClick={(e) => {
-                    e.preventDefault();
-                    save({ listen: picked(r(), c.address) });
-                  }} />
-                  <code>{c.address}</code>
-                  <span class="muted">{c.label}</span>
-                </label>
-              )}
-            </For>
-          </div>
-          <p class="muted small">
-            Remuda also listens on 127.0.0.1. With no additional addresses, only a local front end such as <code>tailscale serve</code> reaches it. Opened over plain
-            http, the password and the page cross the network unencrypted, unless the network encrypts them as Tailscale
-            does: off Tailscale, put https in front.
-          </p>
         </section>
       </div>
 

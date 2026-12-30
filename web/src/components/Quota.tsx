@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { brand } from '../brand';
 import { DAY, HOUR } from '../format';
 import { createInspection } from '../inspection';
@@ -8,7 +8,7 @@ import { go } from '../route';
 import { burn, capacity, hourAfter, inspectionRange, inspectionTimes, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
-import { onChartDismiss } from './Charts';
+import { ChartRows, drawOnChange, observeChart, Trace } from './Charts';
 import { Chips } from './Chips';
 import { ProviderIcon } from './ProviderIcon';
 
@@ -53,10 +53,6 @@ function niceMax(max: number): number {
 const H = 300;
 const PAD = { top: 26, right: 16, bottom: 36, left: 52 };
 
-function steps(points: Point[], x: (t: number) => number, y: (v: number) => number): string {
-  return points.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
-}
-
 function held(points: Point[]): Point[] {
   return points.flatMap((p, i) => (i ? [[p[0], points[i - 1][1]] as Point, p] : [p]));
 }
@@ -76,6 +72,7 @@ function valueAt(points: Point[], t: number): number | null {
 }
 
 function PoolChart(props: {
+  offset: number;
   from: number;
   to: number;
   now: number;
@@ -97,19 +94,15 @@ function PoolChart(props: {
   });
   let figure!: HTMLElement;
   let svg!: SVGSVGElement;
-  onMount(() => {
-    const seen = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
-    seen.observe(figure);
-    onCleanup(() => seen.disconnect());
-    onChartDismiss(figure, () => picked.select(null));
-  });
+  observeChart(() => figure, setW, () => picked.select(null), 280);
   const plotW = () => w() - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
   const x = (t: number) => PAD.left + ((t - props.from) / (props.to - props.from)) * plotW();
   const y = (v: number) => PAD.top + plotH - (Math.max(0, v) / props.max) * plotH;
   const was = createMemo(() => (props.step ? held(props.was) : props.was));
-  const area = (ps: Point[]) =>
-    ps.length > 1 ? `${steps(ps, x, y)} L${x(ps.at(-1)![0]).toFixed(1)} ${y(0)} L${x(ps[0][0]).toFixed(1)} ${y(0)} Z` : '';
+  const plot = (ps: Point[]): Point[] => ps.map(([t, v]) => [x(t), y(v)]);
+  let data!: SVGGElement;
+  drawOnChange(() => data, () => props.offset);
   const clip = `pool-${Math.random().toString(36).slice(2)}`;
   const days = createMemo(() => {
     const out: number[] = [];
@@ -178,10 +171,6 @@ function PoolChart(props: {
           <clipPath id={clip}>
             <rect x={PAD.left} y={0} width={plotW()} height={PAD.top + plotH} />
           </clipPath>
-          <linearGradient id={`${clip}-fill`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stop-color={props.color} stop-opacity="0.22" />
-            <stop offset="1" stop-color={props.color} stop-opacity="0.02" />
-          </linearGradient>
         </defs>
         <Show when={props.ahead.length && props.now < props.to}>
           <rect class="pool-future" x={x(Math.max(props.from, props.now))} y={PAD.top}
@@ -213,13 +202,11 @@ function PoolChart(props: {
           )}
         </For>
         <g clip-path={`url(#${clip})`}>
-          <path class="pool-area" d={area(was())} style={{ fill: `url(#${clip}-fill)` }} />
-          <path class="pool-area ahead" d={area(props.ahead)} style={{ fill: `url(#${clip}-fill)` }} />
-          <path class="line" d={steps(was(), x, y)} style={{ stroke: props.color }} />
-          <path class="line ahead" d={steps(props.ahead, x, y)} style={{ stroke: props.color }} />
-          <Show when={props.alt?.length}>
-            <path class="line alt" d={steps(props.alt!, x, y)} style={{ stroke: props.color }} />
-          </Show>
+          <g ref={data}>
+            <Trace points={plot(was())} baseline={y(0)} color={props.color} />
+            <Trace points={plot(props.ahead)} baseline={y(0)} color={props.color} variant="ahead" />
+            <Trace points={plot(props.alt ?? [])} color={props.color} variant="alt" />
+          </g>
         </g>
         <Show when={props.now >= props.from && props.now <= props.to}>
           <line class="now" x1={x(props.now)} x2={x(props.now)} y1={PAD.top - 8} y2={PAD.top + plotH} />
@@ -495,6 +482,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
           when={props.prefs.view === 'remaining'}
           fallback={
             <PoolChart
+              offset={props.offset}
               from={from()}
               to={to()}
               now={t()}
@@ -510,6 +498,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
           }
         >
           <PoolChart
+            offset={props.offset}
             from={from()}
             to={to()}
             now={t()}
@@ -568,30 +557,30 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
               </tr>
             </thead>
             <tbody>
-              <For each={each()}>
+              <ChartRows each={each()} by={(row) => row.name}>
                 {(l) => (
                   <tr>
                     <td>
-                      {l.name}
+                      {l().name}
                       <Show when={c()!.weighted}>
-                        <small class="u-sub"> {factor(l.weight)}</small>
+                        <small class="u-sub"> {factor(l().weight)}</small>
                       </Show>
                     </td>
                     <td>
                       <span class="pool-left">
-                        <span aria-hidden="true"><i style={{ width: pct(l.left) }} /></span>
-                        {pct(l.left)}
+                        <span aria-hidden="true"><i style={{ width: pct(l().left) }} /></span>
+                        {pct(l().left)}
                       </span>
                     </td>
-                    <td>{l.own === null ? '-' : rate(l.own)}</td>
+                    <td>{l().own === null ? '-' : rate(l().own!)}</td>
                     <Show when={c()!.weighted}>
-                      <td>{l.pooled === null ? '-' : rate(l.pooled)}</td>
+                      <td>{l().pooled === null ? '-' : rate(l().pooled!)}</td>
                     </Show>
-                    <td>{l.empty ? when(l.empty) : l.own === null ? '-' : l.own ? 'Resets first' : 'Not burning'}</td>
-                    <td>{l.resetsAt ? when(l.resetsAt) : '-'}{l.planned && <strong> · Planned</strong>}</td>
+                    <td>{l().empty ? when(l().empty!) : l().own === null ? '-' : l().own ? 'Resets first' : 'Not burning'}</td>
+                    <td>{l().resetsAt ? when(l().resetsAt!) : '-'}{l().planned && <strong> · Planned</strong>}</td>
                   </tr>
                 )}
-              </For>
+              </ChartRows>
             </tbody>
           </table>
         </div>

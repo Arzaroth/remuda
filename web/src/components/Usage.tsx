@@ -1,11 +1,15 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onMount, Show } from 'solid-js';
+import { brand } from '../brand';
 import { api } from '../api';
 import { plural } from '../format';
 import {
   MEASURES,
   OTHER,
   SPLITS,
+  keyOf,
   measured,
+  ofRow,
+  type Breakdown,
   places,
   ranking,
   sift,
@@ -20,6 +24,7 @@ import { now, store } from '../state';
 import { href } from '../route';
 import { RANGES, days, measure, setDays, setMeasure, setSplit, splitBy } from '../usageView';
 import {
+  by,
   axisMoney,
   cacheHit,
   compact,
@@ -39,6 +44,7 @@ import {
 import {
   averageLatency,
   dayOf,
+  requestWindow,
   successRate,
   tally,
   tallyBy,
@@ -48,7 +54,7 @@ import {
   type RequestsAnswer,
 } from '../requests';
 import { Chips } from './Chips';
-import { Legend, LineChart, SplitBar, StackedBars, Toggles, type Series } from './Charts';
+import { ChartRows, short, Spark, SplitBar, Trend, Toggles, type Series } from './Charts';
 import { ProviderIcon } from './ProviderIcon';
 import { Value } from './Value';
 import type { ValueAnswer } from '../value';
@@ -127,7 +133,7 @@ function ModelDetail(props: { model: string; rows: SpendRow[]; days: string[]; c
         <Stat label="Per 1M tokens" value={tokens() > 0 && !s().unpriced ? money((s().usd / tokens()) * 1e6) : '-'} />
         <Stat label="Cache hit" value={hit() === null ? '-' : percent(hit()!)} />
       </div>
-      <LineChart dates={props.days} series={series()} format={money} label={`Daily cost of ${props.model}`} />
+      <Trend title="Daily cost" dates={props.days} series={series()} format={money} label={`Daily cost of ${props.model} over ${props.days.length} days`} />
       <div class="u-two">
         <div>
           <h3>Cost by type</h3>
@@ -145,33 +151,19 @@ function ModelDetail(props: { model: string; rows: SpendRow[]; days: string[]; c
 const NOUN: Record<SplitBy, string> = { model: 'model', cli: 'CLI', login: 'login' };
 const COLOURS = 6;
 
-function Figures(props: { sum: Sum; measure: Measure; sessions: boolean; clis: number }) {
-  const hit = () => cacheHit(props.sum.tokens);
-  const all = () => total(props.sum.tokens);
-  const shown = (m: Measure) => (m === 'spend' ? costOf(props.sum) : compact(measured[m](props.sum)));
-  const note = (m: Measure) => {
-    if (m === 'spend') return 'priced by TokenGauge at API rates';
-    if (m === 'tokens') return hit() === null ? 'no input tokens' : `${percent(hit()!)} of the input from cache`;
-    if (m === 'output') return all() > 0 ? `${percent(props.sum.tokens.output / all())} of all tokens` : 'no tokens';
-    return props.sessions ? `in ${plural(props.clis, 'CLI')}` : 'not on record';
-  };
+const GROUPS = [...SPLITS, ['day', 'Day']] as const;
+const SESSION_GROUPS = [SPLITS[1], GROUPS[3]] as const;
+
+function Figures(props: { measure: Measure; sessions: boolean }) {
   return (
-    <fieldset class="u-figures">
+    <fieldset class="measures">
       <legend class="sr">What the chart shows</legend>
       <For each={MEASURES}>
         {([m, label]) => (
-          <label class="u-figure">
-            <input
-              class="sr"
-              type="radio"
-              name="usage-measure"
-              checked={props.measure === m}
-              disabled={m === 'sessions' && !props.sessions}
-              onChange={() => setMeasure(m)}
-            />
-            <span>{label}</span>
-            <b>{m === 'sessions' && !props.sessions ? '-' : shown(m)}</b>
-            <small>{note(m)}</small>
+          <label>
+            <input class="sr" type="radio" name="usage-measure" checked={props.measure === m}
+              disabled={m === 'sessions' && !props.sessions} onChange={() => setMeasure(m)} />
+            {label}
           </label>
         )}
       </For>
@@ -182,7 +174,7 @@ function Figures(props: { sum: Sum; measure: Measure; sessions: boolean; clis: n
 function Spend(props: { answer: SpendAnswer; days: number; provider: string | null; login: string | null }) {
   const [model, setModel] = createSignal<string | null>(null);
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
-  const range = createMemo(() => lastDays(props.days, now()));
+  const range = createMemo(() => lastDays(props.days, now()), undefined, { equals: (a, b) => !!a && a[0] === b[0] && a.length === b.length });
   const all = createMemo(() => {
     const wanted = new Set(range());
     return (props.answer.export?.rows ?? []).filter((r) => wanted.has(r.date));
@@ -199,13 +191,13 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
   createEffect(on(split, () => setHidden(new Set<string>()), { defer: true }));
 
   const order = createMemo(() => places(all(), split()));
-  const colour = (id: string) => ((order().get(id) ?? COLOURS) < COLOURS ? SLOTS[order().get(id)!] : OTHER_COLOUR);
-  const name = (id: string) =>
-    split() === 'cli' ? nameOf(id) : split() === 'login' ? loginName(id || null, props.answer.logins) : id;
+  const colour = (id: string) => split() === 'cli' && id !== OTHER ? brand(id) : SLOTS[order().get(id) ?? -1] ?? OTHER_COLOUR;
+  const name = (kind: Breakdown, id: string) =>
+    kind === 'cli' ? nameOf(id) : kind === 'login' ? loginName(id || null, props.answer.logins) : id;
   const series = createMemo((): Series[] =>
     stacks(rows(), range(), split(), shows(), order(), COLOURS).map((x) => ({
       id: x.id,
-      label: x.id === OTHER ? plural(x.folds, `other ${NOUN[split()]}`) : name(x.id),
+      label: x.id === OTHER ? plural(x.folds, `other ${NOUN[split()]}`) : name(split(), x.id),
       color: colour(x.id),
       values: x.values,
     })),
@@ -213,13 +205,29 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
   const left = createMemo(() => sift(series(), hidden()));
   const written = (v: number) => (shows() === 'spend' ? money(v) : compact(v));
   const label = () => MEASURES.find(([m]) => m === shows())![1];
-  const keyOf = (id: string) => (order().get(id) ?? 0) >= COLOURS ? OTHER : id;
-  const off = (id: string) => hidden().has(keyOf(id));
+  const chartKey = (id: string) => (order().get(id) ?? 0) >= COLOURS ? OTHER : id;
+  const off = (id: string) => hidden().has(chartKey(id));
   const highlight = createInspection();
   createEffect(() => highlight.retain(series().map((s) => s.id)));
   const lit = createMemo(() => left().shown.find((s) => s.id === highlight.current())?.id);
-  const ranked = createMemo(() => ranking(rows(), split(), shows()));
-  const entries = createMemo(() => new Map(ranked().map((e) => [e.id, e])));
+  const [detail, setDetail] = createSignal<Breakdown>('model');
+  const breakdown = (): Breakdown => shows() === 'sessions' && detail() !== 'day' ? 'cli' : detail();
+  const ranked = createMemo(() => ranking(rows(), breakdown(), shows()));
+  const detailOrder = createMemo(() => places(all(), breakdown()));
+  const trends = createMemo(() => daily(rows(), range(), keyOf[breakdown()], ofRow[shows()]));
+  const colourOf = (id: string) => breakdown() === 'day' ? 'var(--meter)' :
+    breakdown() === 'cli' ? brand(id) : SLOTS[detailOrder().get(id) ?? -1] ?? OTHER_COLOUR;
+  const legend = createMemo(() => {
+    const folded = (id: string) => (order().get(id) ?? Infinity) >= COLOURS ? OTHER : id;
+    return new Map(by(rows(), (r) => folded(keyOf[split()](r))));
+  });
+  const primary = (value: Sum) => shows() === 'spend' ? costOf(value) : written(measured[shows()](value));
+  const share = (value: Sum) => {
+    const all = measured[shows()](s());
+    return all ? percent(measured[shows()](value) / all) : '-';
+  };
+  const icon = (kind: Breakdown, id: string) =>
+    kind === 'cli' && id !== OTHER ? id : kind === 'login' ? props.answer.logins?.[id]?.provider : undefined;
   const proxied = createMemo(() => sum(rows().filter((r) => r.source === 'proxy')));
   const uncached = () => s().tokens.input + s().tokens.cacheWrite;
   const hour = createMemo(() => rows().reduce((a, r) => a + (r.tokens.cw1h ?? 0), 0));
@@ -228,122 +236,126 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
     setHidden(new Set<string>());
     toggles.querySelector('button')?.focus();
   };
-  const facts = (x: Sum) =>
-    [
-      shows() !== 'spend' && costOf(x),
-      shows() !== 'tokens' && `${compact(total(x.tokens))} tokens`,
-      shows() !== 'output' && `${compact(x.tokens.output)} output`,
-      split() === 'cli' && shows() !== 'sessions' && x.sessions > 0 && plural(x.sessions, 'session'),
-      cacheHit(x.tokens) !== null && `${percent(cacheHit(x.tokens)!)} cache hit`,
-    ]
-      .filter(Boolean)
-      .join(' · ');
   return (
     <>
-      <Figures sum={s()} measure={shows()} sessions={sessions()} clis={new Set(rows().map((r) => r.provider)).size} />
-      <section class="u-card">
-        <header class="u-chart-head">
-          <h3>
-            {label()} per day, by {NOUN[split()]}
-          </h3>
-          <Show when={shows() !== 'sessions'} fallback={<small>Sessions are counted per CLI only.</small>}>
-            <Chips label="Split by" value={split()} options={SPLITS} onPick={setSplit} />
-          </Show>
-        </header>
-        <Show when={rows().length > 0} fallback={<p class="page-sub">Nothing on record here for this range.</p>}>
-          <Show
-            when={left().shown.length > 0}
-            fallback={<p class="u-blank">Every {NOUN[split()]} is hidden, so there is nothing to draw.</p>}
-          >
-            <StackedBars
-              dates={range()}
-              series={left().shown}
-              highlight={lit()}
-              format={written}
-              label={`${label()} per day by ${NOUN[split()]}`}
-              axis={shows() === 'spend' ? axisMoney : undefined}
-              whole={shows() !== 'spend'}
+      <Figures measure={shows()} sessions={sessions()} />
+      <Show when={rows().length > 0} fallback={<p class="page-sub">Nothing on record here for this range.</p>}>
+        <section class="u-card usage-hero">
+          <div class="summary">
+            <span>{shows() === 'spend' ? 'Estimated API cost' : label()}</span>
+            <strong>{primary(s())}</strong>
+            <small>
+              {shows() !== 'sessions' && sessions() && plural(s().sessions, 'session') + ' · '}
+              {short(range()[0])} to {short(range().at(-1)!)}
+            </small>
+            <Toggles ref={toggles} label={`${NOUN[split()]}s on the chart`} series={series()} hidden={hidden()} highlight={highlight}
+              onToggle={(id) => setHidden(toggled(hidden(), id))}
+              detail={(id) => (
+                <Show when={legend().get(id)}>
+                  {(value) => <>
+                    <b>{primary(value())}</b>
+                    <small>
+                      {share(value())} · {shows() === 'spend' ? compact(total(value().tokens)) + ' tokens' : costOf(value())}
+                      {split() === 'cli' && shows() !== 'sessions' && value().sessions > 0 && ' · ' + plural(value().sessions, 'session')}
+                    </small>
+                  </>}
+                </Show>
+              )}
+              icon={(id) => <Show when={icon(split(), id)}>{(p) => <ProviderIcon provider={p()} size={17} />}</Show>}
             />
-          </Show>
-          <Toggles ref={toggles} label={`${NOUN[split()]}s on the chart`} series={series()} hidden={hidden()} highlight={highlight} onToggle={(id) => setHidden(toggled(hidden(), id))} />
-          <div class="u-hidden" role="status">
             <Show when={left().off > 0}>
-              <span>
-                {left().off} of {series().length} hidden: {written(left().offValue)} of {written(measured[shows()](s()))} is off the chart.
-              </span>
-              <button type="button" class="btn" onClick={showAll}>
-                Show all
-              </button>
+              <div class="u-hidden" role="status">
+                <span>{left().off} of {series().length} hidden · {written(left().offValue)} off the chart</span>
+                <button type="button" class="btn" onClick={showAll}>Show all</button>
+              </div>
             </Show>
           </div>
-        </Show>
-      </section>
-      <Show when={rows().length > 0}>
-        <div class="u-two u-top">
-          <section class="u-card">
-            <h3>
-              {label()} by {NOUN[split()]}
-            </h3>
-            <ol class="u-list u-rank">
-              <For each={ranked().map((e) => e.id)}>
-                {(id) => {
-                  const e = () => entries().get(id)!;
-                  const icon = () => (split() === 'cli' ? id : split() === 'login' ? props.answer.logins?.[id]?.provider : undefined);
-                  return (
-                    <Show when={entries().has(id)}>
-                      <li classList={{ highlighted: lit() === keyOf(id) }}>
-                        <i class="u-key" style={{ background: colour(id) }} />
-                        <span class="u-name">
-                          <Show when={icon()}>{(p) => <ProviderIcon provider={p()} size={16} />}</Show>
-                          <Show when={split() === 'model'} fallback={name(id)}>
-                            <button class="u-link" title="Open this model" onClick={() => setModel(id)}>
-                              {id}
-                            </button>
-                          </Show>
-                          <Show when={off(id)}>
-                            <small>hidden</small>
-                          </Show>
-                        </span>
-                        <b>
-                          {shows() === 'spend' ? costOf(e().sum) : written(e().value)}
-                          <small>{e().share === null ? '-' : percent(e().share!)}</small>
-                        </b>
-                        <span class="u-share">
-                          <i style={{ width: `${(e().share ?? 0) * 100}%`, background: colour(id) }} />
-                        </span>
-                        <small class="u-sub">{facts(e().sum)}</small>
-                      </li>
-                    </Show>
-                  );
-                }}
-              </For>
-            </ol>
-            <Show when={split() === 'login' && entries().has('')}>
-              <p class="page-sub">Spend from before remuda recorded who spent it is unattributed.</p>
-            </Show>
-            <Show when={proxied().usd > 0 || total(proxied().tokens) > 0}>
-              <p class="page-sub">
-                {costOf(proxied())} of the cost went through the API proxy, by clients that keep no transcript.
-              </p>
-            </Show>
-          </section>
-          <section class="u-card">
-            <h3>Tokens by kind</h3>
-            <SplitBar label="Tokens by kind" parts={typeParts(s().tokens, compact, true)} />
-            <p class="page-sub">
-              {compact(uncached())} of the {compact(uncached() + s().tokens.cacheRead)} input tokens did not come from the cache.
-              <Show when={hour() > 0}>
-                {' '}
-                Of the cache writes, {compact(hour())} were kept for an hour and {compact(s().tokens.cacheWrite - hour())} for five minutes.
+          <Trend title={`Daily ${label().toLowerCase()}`}
+            controls={
+              <Show when={shows() !== 'sessions'} fallback={<small>Sessions are counted per CLI only.</small>}>
+                <Chips label="Split by" value={split()} options={SPLITS} onPick={setSplit} />
               </Show>
-            </p>
-            <h3>Cost by kind</h3>
+            }
+            dates={range()} series={left().shown} highlight={lit()} format={written}
+            label={`${label()} per day by ${NOUN[split()]} over ${props.days} days`}
+            axis={shows() === 'spend' ? axisMoney : undefined} whole={shows() !== 'spend'} />
+        </section>
+        <div class="u-two">
+          <section class="u-card">
+            <h3 class="type-total">Cost by type <b>{costOf(s())}</b></h3>
             <SplitBar label="Cost by kind" parts={typeParts(s().costs, money, true)} />
             <Show when={s().unpriced}>
               <p class="page-sub">Some use has no price yet, so the cost leaves it out.</p>
             </Show>
+            <Show when={proxied().usd > 0 || total(proxied().tokens) > 0}>
+              <p class="page-sub">{costOf(proxied())} went through the API proxy, from clients that keep no transcript.</p>
+            </Show>
+          </section>
+          <section class="u-card">
+            <h3 class="type-total">Tokens by type <b>{compact(total(s().tokens))}</b></h3>
+            <SplitBar label="Tokens by kind" parts={typeParts(s().tokens, compact, true)} />
+            <p class="page-sub">
+              {compact(uncached())} of the {compact(uncached() + s().tokens.cacheRead)} input tokens did not come from the cache.
+              <Show when={hour() > 0}>
+                {' '}Of the cache writes, {compact(hour())} were kept for an hour and {compact(s().tokens.cacheWrite - hour())} for five minutes.
+              </Show>
+            </p>
           </section>
         </div>
+        <section class="u-card">
+          <header class="u-chart-head">
+            <h3>Breakdown</h3>
+            <Chips label="Group breakdown by" value={breakdown()} options={shows() === 'sessions' ? SESSION_GROUPS : GROUPS} onPick={setDetail} />
+          </header>
+          <div class="breakdown">
+            <table class="u-table">
+              <thead><tr>
+                <th>{GROUPS.find(([id]) => id === breakdown())![1]}</th>
+                {breakdown() !== 'day' && <th class="mini-trend">Daily trend</th>}
+                <th>Share</th><th>{label()}</th>
+                {shows() !== 'spend' && <th>Cost</th>}
+                {shows() !== 'tokens' && <th>Tokens</th>}
+                {shows() !== 'output' && <th>Output</th>}
+                <th>Cache hit</th>
+              </tr></thead>
+              <tbody>
+                <ChartRows each={ranked()} by={(entry) => entry.id}>
+                  {(entry) => {
+                    const id = () => entry().id;
+                    const x = () => entry().sum;
+                    const same = () => breakdown() === split();
+                    return (
+                      <tr classList={{ highlighted: same() && lit() === chartKey(id()) }}>
+                        <td><span class="rank-name">
+                          <Show when={icon(breakdown(), id())}>{(p) => <ProviderIcon provider={p()} size={16} />}</Show>
+                          <Show when={breakdown() === 'model'} fallback={name(breakdown(), id())}>
+                            <button class="u-link" title="Open this model" onClick={() => setModel(id())}>{id()}</button>
+                          </Show>
+                          {same() && off(id()) && <small>hidden</small>}
+                        </span></td>
+                        {breakdown() !== 'day' && <td class="mini-trend" style={{ '--series': colourOf(id()) }}>
+                          <Spark dates={range()} values={trends().get(id()) ?? []} />
+                        </td>}
+                        <td>
+                          <span class="rank-share"><i style={{ width: `${100 * (entry().share ?? 0)}%`, background: colourOf(id()) }} /></span>
+                          {share(x())}
+                        </td>
+                        <td><b>{primary(x())}</b></td>
+                        {shows() !== 'spend' && <td>{costOf(x())}</td>}
+                        {shows() !== 'tokens' && <td>{compact(total(x().tokens))}</td>}
+                        {shows() !== 'output' && <td>{compact(x().tokens.output)}</td>}
+                        <td>{cacheHit(x().tokens) === null ? '-' : percent(cacheHit(x().tokens)!)}</td>
+                      </tr>
+                    );
+                  }}
+                </ChartRows>
+              </tbody>
+            </table>
+          </div>
+          <Show when={(split() === 'login' || breakdown() === 'login') && rows().some((r) => !r.login)}>
+            <p class="page-sub">Spend from before remuda recorded who spent it is unattributed.</p>
+          </Show>
+        </section>
       </Show>
       <Show when={model()}>
         {(m) => (
@@ -351,7 +363,7 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
             model={m()}
             rows={rows()}
             days={range()}
-            color={split() === 'model' ? colour(m()) : SLOTS[0]}
+            color={breakdown() === 'model' ? colourOf(m()) : SLOTS[0]}
             all={s().usd}
             onClose={() => setModel(null)}
           />
@@ -361,9 +373,9 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
   );
 }
 
-function Requests(props: { answer: RequestsAnswer; days: number; provider: string | null; login: string | null; key: string | null }) {
+function Requests(props: { answer: ReturnType<typeof requestWindow>; provider: string | null; login: string | null; key: string | null }) {
   const key = () => props.key;
-  const range = createMemo(() => lastDays(props.days, now()));
+  const range = () => props.answer.dates;
   const rows = createMemo(() =>
     props.answer.rows.filter(
       (r) =>
@@ -392,7 +404,8 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
     const per = perDay((r) => total({ input: r.tokens.i ?? 0, output: r.tokens.o ?? 0, cacheWrite: (r.tokens.cw5 ?? 0) + (r.tokens.cw1h ?? 0), cacheRead: r.tokens.cr ?? 0 }), (r) => r.model);
     return models().map(([m]) => ({ id: m, label: m, color: color()(m), values: per.get(m) ?? zeros(range().length) }));
   });
-  const [selected, setSelected] = createSignal<Outcome | null>(null);
+  const [metric, setMetric] = createSignal<'requests' | 'tokens'>('requests');
+  const [selected, setSelected] = createSignal<string | null>(null);
   const activity = createMemo((): (Series & { id: Outcome })[] => {
     const per = perDay((r) => r.requests, (r) => r.outcome);
     return [
@@ -401,12 +414,11 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
       { id: 'canceled', label: 'Canceled', color: 'var(--c-rest)', values: per.get('canceled') ?? zeros(range().length) },
     ];
   });
-  const dailyOutcomes = createMemo(() => activity().filter((s) => !selected() || s.id === selected()));
-  const outcomeLabel = () => {
-    const id = selected();
-    return id ? `${id === 'ok' ? 'Successful' : dailyOutcomes()[0].label} requests per day` : 'Requests per day';
-  };
-  const minutes = () => props.days * 24 * 60;
+  const tokens = () => metric() === 'tokens';
+  const lines = createMemo(() => tokens() ? trend() : activity());
+  const isolated = () => lines().find((s) => s.id === selected());
+  const visible = createMemo(() => isolated() ? [isolated()!] : lines());
+  const minutes = () => range().length * 24 * 60;
   const rate = () => successRate(t());
   const hit = () => cacheHit(t().tokens);
   const speed = () => tps(t());
@@ -422,6 +434,28 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
         </p>
       }
     >
+      <Chips label="Proxy measure" value={metric()} options={[['requests', 'Requests'], ['tokens', 'Tokens']] as const}
+        onPick={(value) => batch(() => { setSelected(null); setMetric(value); })} />
+      <section class="u-card usage-hero">
+        <div class="summary">
+          <span>{tokens() ? 'Processed tokens' : 'Proxy requests'}</span>
+          <strong>{compact(tokens() ? total(t().tokens) : t().requests)}</strong>
+          <small>{short(range()[0])} to {short(range().at(-1)!)}</small>
+          <div class="outcome-list" role="group" aria-label="Isolate a series">
+            <ChartRows each={lines()} by={(s) => s.id}>
+              {(s) => (
+                <button type="button" aria-pressed={selected() === s().id} onClick={() => setSelected(selected() === s().id ? null : s().id)}>
+                  <i class="u-key" style={{ background: s().color }} />
+                  <span>{s().label}</span><b>{compact(s().values.reduce((a, b) => a + b, 0))}</b>
+                </button>
+              )}
+            </ChartRows>
+          </div>
+          <Show when={isolated()}><button class="u-link" onClick={() => setSelected(null)}>Show all</button></Show>
+        </div>
+        <Trend title={tokens() ? 'Tokens by model' : 'Daily outcomes'} dates={range()} series={visible()} format={compact}
+          label={`${tokens() ? 'Tokens per day per model' : 'Requests per day by outcome'} over ${range().length} days`} whole />
+      </section>
       <section class="u-card u-performance">
         <div class="u-stats">
           <Stat label="Output tokens/s" value={speed() === null ? '-' : speed()!.toFixed(1)} />
@@ -432,90 +466,35 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
           <Stat label="Requests/min" value={(t().requests / minutes()).toFixed(2)} />
         </div>
       </section>
-      <section class="u-card u-activity">
-        <div class="u-outcomes">
-          <h3>Request outcomes</h3>
-          <div class="u-ring">
-            <svg viewBox="0 0 100 100" aria-hidden="true">
-              <circle cx="50" cy="50" r="44" stroke="var(--track)" />
-              <For each={activity().map((s) => s.id)}>
-                {(id, i) => {
-                  const share = (n: number) => t().requests ? 100 * n / t().requests : 0;
-                  const offset = () => activity().slice(0, i()).reduce((v, s) => v + share(t()[s.id]), 0);
-                  return (
-                    <circle
-                      cx="50" cy="50" r="44" pathLength="100" stroke={activity()[i()].color}
-                      stroke-dasharray={`${share(t()[id])} 100`} stroke-dashoffset={-offset()}
-                      classList={{ faded: !!selected() && id !== selected() }}
-                    />
-                  );
-                }}
+      <section class="u-card">
+        <h3>Token breakdown</h3>
+        <SplitBar label="Tokens by type" parts={typeParts(t().tokens, compact)} />
+        <p class="page-sub">
+          {t().reasoning > 0 ? `${compact(t().reasoning)} of the output was reasoning.` : ''}
+        </p>
+        <Show when={failing().length > 0}>
+          <table class="u-table u-gap">
+            <thead>
+              <tr>
+                <th>Most failures</th>
+                <th>Failed / requests</th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={failing()}>
+                {([m, x]) => (
+                  <tr>
+                    <td>{m}</td>
+                    <td>
+                      {x.failed} / {x.requests}
+                    </td>
+                  </tr>
+                )}
               </For>
-            </svg>
-            <strong>{compact(t().requests)}</strong>
-            <span>Requests</span>
-          </div>
-          <div role="group" aria-label="Isolate an outcome on the daily chart">
-            <For each={activity().map((s) => s.id)}>
-              {(id, i) => (
-                <button
-                  type="button" aria-pressed={selected() === id}
-                  onClick={() => setSelected(selected() === id ? null : id)}
-                >
-                  <i class="u-key" style={{ background: activity()[i()].color }} />
-                  {activity()[i()].label}
-                  <b>{compact(t()[id])}</b>
-                </button>
-              )}
-            </For>
-          </div>
-        </div>
-        <div class="u-activity-chart">
-          <header class="u-chart-head">
-            <h3>{outcomeLabel()}</h3>
-            <Show when={selected()}>
-              <button type="button" class="u-link" onClick={() => setSelected(null)}>Show all outcomes</button>
-            </Show>
-          </header>
-          <StackedBars dates={range()} series={dailyOutcomes()} format={compact} label={outcomeLabel()} whole />
-        </div>
+            </tbody>
+          </table>
+        </Show>
       </section>
-      <div class="u-two">
-        <section class="u-card">
-          <h3>Token trend</h3>
-          <StackedBars dates={range()} series={trend()} format={compact} label="Tokens per day per model" whole />
-          <Legend series={trend()} />
-        </section>
-        <section class="u-card">
-          <h3>Token breakdown</h3>
-          <SplitBar label="Tokens by type" parts={typeParts(t().tokens, compact)} />
-          <p class="page-sub">
-            {t().reasoning > 0 ? `${compact(t().reasoning)} of the output was reasoning.` : ''}
-          </p>
-          <Show when={failing().length > 0}>
-            <table class="u-table u-gap">
-              <thead>
-                <tr>
-                  <th>Most failures</th>
-                  <th>Failed / requests</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={failing()}>
-                  {([m, x]) => (
-                    <tr>
-                      <td>{m}</td>
-                      <td>
-                        {x.failed} / {x.requests}
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </Show>
-        </section>
-      </div>
       <div class="u-two">
         <section class="u-card">
           <h3>Model consumption</h3>
@@ -559,8 +538,12 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
   const [login, setLogin] = createSignal<string | null>(null);
   const [key, setKey] = createSignal<string | null>(null);
   const [spend, setSpend] = createSignal<SpendAnswer | null>(null);
-  const [requests, setRequests] = createSignal<RequestsAnswer | null>(null);
+  const [requestLog, setRequests] = createSignal<RequestsAnswer | null>(null);
   const [answered, setAnswered] = createSignal({ spend: days(), requests: days() });
+  const requests = createMemo(() => {
+    const log = requestLog();
+    return log && requestWindow(log, answered().requests, now());
+  });
   const [value, setValue] = createSignal<ValueAnswer | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let fetches = 0;
@@ -574,7 +557,7 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
         api<SpendAnswer>('/api/usage/spend', { days: d }).then((r) => land(() => (setSpend(r), setAnswered((a) => ({ ...a, spend: d })))), done);
       else if (tab === 'value') api<ValueAnswer>('/api/usage/value', {}).then((r) => land(() => setValue(r)), done);
       else
-        api<RequestsAnswer>('/api/usage/requests', { days: d }).then((r) => land(() => (setRequests(r), setAnswered((a) => ({ ...a, requests: d })))), done);
+        api<RequestsAnswer>('/api/usage/requests', { days: d + 1 }).then((r) => land(() => (setRequests(r), setAnswered((a) => ({ ...a, requests: d })))), done);
     }),
   );
   const waiting = () =>
@@ -670,7 +653,7 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
         </Show>
       </Show>
       <Show when={props.tab === 'requests'}>
-        <Show when={requests()}>{(a) => <Requests answer={a()} days={answered().requests} provider={provider()} login={login()} key={key()} />}</Show>
+        <Show when={requests()}>{(a) => <Requests answer={a()} provider={provider()} login={login()} key={key()} />}</Show>
       </Show>
       <Show when={props.tab === 'value'}>
         <Show when={value()} fallback={<p class="note">Asking TokenGauge…</p>}>

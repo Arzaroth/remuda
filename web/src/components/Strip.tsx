@@ -6,6 +6,7 @@ import { now, store } from '../state';
 import { remember, remembered } from '../storage';
 import type { Provider } from '../types';
 import { inUse, liveOf, loginsOf, providerUsage, resetsAt } from '../windows';
+import { ChartRows } from './Charts';
 import { Meter } from './Meter';
 import { ProviderIcon } from './ProviderIcon';
 import { href } from '../route';
@@ -17,10 +18,19 @@ const ESTIMATE =
   "Weighted by each plan's nominal multiplier, in units of the largest plan, as TokenGauge does. The real limits are not published, so this is an estimate.";
 
 export function Strip() {
+  const providers = createMemo(() => inUse(store.s!));
+  const hasUsage = (p: Provider) => windows(p.id).length > 0;
   return (
-    <div class="strip">
-      <For each={inUse(store.s!)}>{(p) => <Tile p={p} link />}</For>
-    </div>
+    <section class="cli-usage">
+      <header>
+        <h2>CLI usage</h2>
+        <a class="link" href={href({ page: 'quota', id: null })}>View all quota ↗</a>
+      </header>
+      <div class="strip">
+        <For each={providers().filter(hasUsage)}>{(p) => <Tile p={p} link />}</For>
+      </div>
+      <For each={providers().filter((p) => !hasUsage(p))}>{(p) => <Tile p={p} link />}</For>
+    </section>
   );
 }
 
@@ -68,7 +78,7 @@ export function Tile(props: { p: Provider; link?: boolean; bare?: boolean }) {
     remember('remuda-tiles', { ...picks });
   };
   return (
-    <div class="tile" classList={{ bare: props.bare }} style={{ '--brand': brand(props.p.id) }}>
+    <div class="tile" classList={{ bare: props.bare, idle: !props.bare && !combined().length }} style={{ '--brand': brand(props.p.id) }}>
       <Show when={!props.bare}>
         <div class="tile-head">
           <ProviderIcon provider={props.p.id} size={30} />
@@ -86,7 +96,7 @@ export function Tile(props: { p: Provider; link?: boolean; bare?: boolean }) {
         when={combined().length}
         fallback={
           <div class="big">
-            &ndash;<small>{usage()?.behind ? 'waiting for TokenGauge' : 'no usage figures'}</small>
+            <small>{usage()?.behind ? 'waiting for TokenGauge' : 'no usage figures'}</small>
           </div>
         }
       >
@@ -104,18 +114,18 @@ export function Tile(props: { p: Provider; link?: boolean; bare?: boolean }) {
             .parts.map((p) => `${p.name} ${p.window.usedPercent}%`)
             .join(', ')}
         >
-          <For each={shown().parts}>
+          <ChartRows each={shown().parts} by={(row) => row.name}>
             {(p, i) => (
               <div
                 class="segment"
-                classList={{ active: p.active }}
+                classList={{ active: p().active }}
                 style={{ 'flex-grow': shown().widths[i()] }}
-                title={`${p.name}${p.active ? ' (in use)' : ''}: ${p.window.usedPercent}%${shown().weighted ? ` × ${p.weight}` : ''}`}
+                title={`${p().name}${p().active ? ' (in use)' : ''}: ${p().window.usedPercent}%${shown().weighted ? ` × ${p().weight}` : ''}`}
               >
-                <Meter fraction={p.window.usedPercent / 100} tone={usedTone(p.window.usedPercent)} />
+                <Meter fraction={p().window.usedPercent / 100} tone={usedTone(p().window.usedPercent)} />
               </div>
             )}
-          </For>
+          </ChartRows>
         </div>
         <Show when={shown().leftOut.length}>
           <div class="under">Not in the total, no known plan weight: {shown().leftOut.join(', ')}</div>
@@ -144,18 +154,18 @@ export function Tile(props: { p: Provider; link?: boolean; bare?: boolean }) {
       </div>
       <Show when={others().length}>
         <div class="others">
-          <For each={others()}>
+          <ChartRows each={others()} by={(row) => row.title}>
             {(w) => (
               <div class="other">
-                <span>{w.title}</span>
-                <b>{w.used}%</b>
-                <span>of {w.of}%</span>
-                <button class="linkish" aria-label={`Show ${w.title}`} onClick={() => pick(w.title)}>
+                <span>{w().title}</span>
+                <b>{w().used}%</b>
+                <span>of {w().of}%</span>
+                <button class="linkish" aria-label={`Show ${w().title}`} onClick={() => pick(w().title)}>
                   Show
                 </button>
               </div>
             )}
-          </For>
+          </ChartRows>
         </div>
       </Show>
     </div>

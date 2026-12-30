@@ -54,7 +54,7 @@ function samePlan(a: Week, b: Week): boolean {
   return !mixed(a) && !mixed(b) && x?.name === y?.name && x?.weight === y?.weight;
 }
 
-const accountKey = (p: Plan | Week) => JSON.stringify([p.provider, p.login, p.account]);
+export const accountKey = (p: Plan | Week) => JSON.stringify([p.provider, p.login, p.account]);
 
 export function plans(weeks: Week[], fable = false): Plan[] {
   const latest = new Map<string, Plan>();
