@@ -1106,7 +1106,24 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .sign-in .wrong { margin: 0; color: var(--bad); }
 .sign-in .aside { margin: 0; font-size: 12.5px; }
 .remote .field + .field { margin-top: 8px; }
-.remote .addresses { display: grid; gap: 8px; }
+.remote .addresses, .connection-options { display: grid; gap: 8px; }
+.connection-options { margin-top: 12px; }
+.connection-options button {
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; padding: 14px 16px;
+  text-align: left; background: none; border: 1px solid var(--rule-strong); border-radius: var(--r-s); cursor: pointer;
+}
+.connection-options button::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--muted); box-sizing: border-box; }
+.connection-options button:hover { border-color: var(--muted); }
+.connection-options button[aria-pressed=true] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 6%, transparent); }
+.connection-options button[aria-pressed=true]::before { border: 4px solid var(--focus); }
+.connection-options span { grid-column: 2; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.remote .field-label .link { margin-left: auto; }
+.remote .http-warning { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 14px 0; }
+.remote .addresses details { min-width: 0; border-top: 1px solid var(--rule); }
+.remote .addresses summary { padding: 12px 0; font-weight: 600; cursor: pointer; }
+.remote .addresses small { color: var(--muted); font-weight: 450; margin-left: 8px; }
+.remote .addresses label + label { margin-top: 4px; }
+.remote .addresses code { overflow-wrap: anywhere; }
 .remote .addresses label { display: flex; align-items: center; gap: 10px; }
 .remote .addresses input { height: auto; }
 .remote > .inline { margin-top: 24px; }
