@@ -55,7 +55,7 @@ export function Mesh() {
   const pair = async (e: SubmitEvent & { currentTarget: HTMLFormElement }) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    if (await fetchState({ action: 'pair', ...Object.fromEntries(form) })) {
+    if (await fetchState({ action: 'pair', replace: !!pairing(), ...Object.fromEntries(form) })) {
       setPairing(undefined);
       setPeers(false);
     }

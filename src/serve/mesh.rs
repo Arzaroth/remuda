@@ -213,7 +213,10 @@ impl App {
                             .map(str::to_lowercase),
                         registration: pkce::uuid()?,
                     };
-                    if !cfg.peers.contains_key(&name) {
+                    if cfg.peers.contains_key(&name) {
+                        ensure!(body["replace"] == true, "a peer already has this name");
+                    } else {
+                        ensure!(body["replace"] != true, "peer no longer exists");
                         cfg.order.insert(0, name.clone());
                     }
                     cfg.peers.insert(name, peer.clone());

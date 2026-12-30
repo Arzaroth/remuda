@@ -15,6 +15,9 @@ pub(super) enum Failure {
 fn network(error: &reqwest::Error) -> bool {
     use std::error::Error;
     use std::io::ErrorKind;
+    if error.is_dns() {
+        return true;
+    }
     if !error.is_connect() {
         return false;
     }
@@ -143,6 +146,7 @@ impl Peer {
             }
         }
         let content = header("content-type").unwrap_or("application/json");
+        let streaming = content.starts_with("text/event-stream");
         let extra = ["retry-after", "request-id", "x-request-id"]
             .into_iter()
             .filter_map(|k| header(k).map(|v| (k, v.to_owned())))
@@ -163,7 +167,9 @@ impl Peer {
         loop {
             match response.read(&mut body) {
                 Ok(0) => {
-                    return Ok(if (200..300).contains(&status) {
+                    return Ok(if streaming {
+                        "Stream closed"
+                    } else if (200..300).contains(&status) {
                         "Delivered"
                     } else {
                         "Peer refused"
