@@ -72,4 +72,7 @@
   .mesh-target svg { display: none; }
   .mesh .expand { width: 22px; margin-left: 4px; }
 }
-
+@media (pointer: coarse) {
+  .mesh .expand { min-height: 28px; min-width: 28px; }
+  .mesh-arrows button { min-width: 28px; min-height: 36px; }
+}

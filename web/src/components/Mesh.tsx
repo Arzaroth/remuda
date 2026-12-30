@@ -425,7 +425,7 @@ function Board(
       cancelAnimationFrame(frame);
     });
   });
-  function move(from: number, to: number) {
+  function move(from: number, to: number, control?: HTMLButtonElement) {
     const before = new Map(rows().map((el) => [el, el.getBoundingClientRect().top]));
     const moving = rows()[from];
     for (const el of rows()) {
@@ -437,6 +437,10 @@ function Board(
     if (from !== to) props.edit(next);
     queueMicrotask(() => {
       if (!board.isConnected) return;
+      if (control) {
+        const nextControl = control.disabled ? moving.querySelector<HTMLButtonElement>('.mesh-arrows button:enabled') : control;
+        nextControl?.focus({ preventScroll: true });
+      }
       if (!reduced())
         for (const el of rows()) {
           const delta = (before.get(el) ?? 0) - el.getBoundingClientRect().top;
@@ -558,14 +562,14 @@ function Board(
                     <button
                       aria-label={'Move up ' + label(name)}
                       disabled={props.busy || !index()}
-                      onClick={() => move(index(), index() - 1)}
+                      onClick={(e) => move(index(), index() - 1, e.currentTarget)}
                     >
                       ⌃
                     </button>
                     <button
                       aria-label={'Move down ' + label(name)}
                       disabled={props.busy || index() === props.order.length - 1}
-                      onClick={() => move(index(), index() + 1)}
+                      onClick={(e) => move(index(), index() + 1, e.currentTarget)}
                     >
                       ⌄
                     </button>
