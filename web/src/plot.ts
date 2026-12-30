@@ -11,6 +11,7 @@ export function transition(a: Plot, b: Plot) {
   const to = b.points.slice();
   if (!from.length || !to.length) return;
   if (a.dates && b.dates) {
+    if (a.dates.length !== from.length) return;
     const start = a.dates.indexOf(b.dates[0]);
     if (start < 0 || !a.dates.slice(start).every((d, i) => d === b.dates![i])) return;
     for (let i = 0; i < start; i++) to.unshift(to[0]);

@@ -215,24 +215,25 @@ export function ChartRows<T extends object>(props: {
 
 function animatedPlot(read: () => Plot) {
   const target = createMemo(read, undefined, { equals: samePlot });
-  const [points, setPoints] = createSignal(target().points);
-  createEffect(on(target, (next, prev) => {
-    const interpolate = prev && transition(prev, next);
+  const [shown, setShown] = createSignal(target());
+  createEffect(on(target, (next) => {
+    const interpolate = transition(shown(), next);
     if (!interpolate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setPoints(next.points);
+      setShown(next);
       return;
     }
     const start = performance.now();
     let frame: number;
     const advance = (time: number) => {
       const t = Math.max(0, Math.min(1, (time - start) / 360));
-      setPoints(interpolate(t * t * (3 - 2 * t)));
+      if (t >= 1) setShown(next);
+      else if (t > 0) setShown({ dates: next.dates, points: interpolate(t * t * (3 - 2 * t)) });
       if (t < 1) frame = requestAnimationFrame(advance);
     };
     frame = requestAnimationFrame(advance);
     onCleanup(() => cancelAnimationFrame(frame));
-  }));
-  return points;
+  }, { defer: true }));
+  return () => shown().points;
 }
 
 export function Trace(props: {
