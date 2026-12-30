@@ -78,6 +78,16 @@
     "web/src/looks.ts",
     "web/src/compare.ts",
     "web/src/insight.ts",
+    "web/src/plot.ts",
+    "web/src/plot.test.ts",
+    "web/src/scale.ts",
+    "web/src/insight.test.ts",
+    "web/src/usageView.ts",
+    "web/src/components/Glance.tsx",
+    "web/src/components/Strip.tsx",
+    "web/src/components/Usage.tsx",
+    "web/src/components/Charts.tsx",
+    "web/src/styles.css",
     "web/src/traffic.ts"
   ]
 }

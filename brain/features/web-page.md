@@ -7,6 +7,11 @@ browser's back button and a
 bookmark work. The token, which also travels in the hash, is read only from
 a hash that does not start with `#/`.
 
+Pages and sign-in notices share the available width up to 2160 pixels.
+Overview groups providers with usage under CLI usage, links to Quota,
+and keeps providers without readings in compact rows. Changing a provider's
+weighting leaves the other meters and daily charts in place.
+
 The sidebar opens with Overview, then groups its places under headings, each
 a labelled group for a screen reader. **CLIs** has one link per CLI in use, or per CLI
 remuda knows while none is, with
@@ -289,15 +294,16 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   later), which `serve` runs on demand (`usage::spend`: found on `PATH` or in
   `~/.local/bin`, 10 seconds at most, one answer kept a minute): spend,
   tokens, output tokens and sessions, of which one is picked to drive the
-  daily chart and the ranked list under it. Both split by model, CLI or login,
-  and sessions by CLI only, since the export does not say how it counts one
-  that used two models or logins. The first six entries by spend have a colour
-  each, kept whatever is picked, and the rest are one series (`insight.ts`).
-  Hover or focus a legend entry to follow its colour through the bars and
-  the corresponding rows in the ranking. Moving the pointer away restores
-  the highlight on the entry with keyboard focus. Switching a series off
-  removes it from the bars and the scale. The figures and the list still
-  count it. The hidden amount appears beside Show all. Tokens and cost by kind (new input, cache write, cache read,
+  daily chart and breakdown. The chart starts with CLI lines and can
+  switch to stacked bars. Model, CLI and login group the chart and table
+  independently. The table also groups by day, most recent first. Sessions
+  support CLI and day because the export does not say how to divide a
+  session across models or logins. The first six entries by spend have a
+  colour each and the rest form one series (`insight.ts`). Hover or focus
+  a legend entry to highlight its series and matching rows when the table
+  uses the same grouping. Moving the pointer away restores keyboard focus.
+  Hiding a series removes it from the chart and scale. The full totals
+  and table still include it. Show all lists the hidden amount. Tokens and cost by kind (new input, cache write, cache read,
   output) have their own card, and a model its own view. The figure and the
   split are kept in `localStorage` (`usageView.ts`). remuda prices nothing: every dollar is TokenGauge's, at
   each month's prices, so the page and the panel agree. A row TokenGauge has
@@ -315,9 +321,9 @@ Three tabs, each filtered by a CLI and a login, the first two by a range (7,
   tokens, the success rate (canceled requests aside), cache hit, latency,
   requests per minute, tokens per day per model, outcomes and the models that
   failed most, requests per day by outcome, and the split by login.
-  The ring counts every request, including cancellations. Pick an outcome
-  beside it to rescale the daily bars to that outcome alone. The ring and
-  totals keep the full breakdown for the current filters.
+  Select Requests for daily outcomes or Tokens for daily model usage.
+  Selecting a legend row isolates that series while the totals keep
+  all requests for the current filters, including cancellations.
 - **Value** is what a week of each login bought: the API dollars it spent per
   percent of its weekly allowance, week by week, with a chart of the whole,
   priced closed weeks that saw use once there are two and how the last such
@@ -523,7 +529,13 @@ Escape dismisses Usage and Quota readouts even when focus is elsewhere
 (`Charts.tsx` `onChartDismiss`). A stack shows the sum of the visible
 series for that day.
 Hiding a series changes that sum while the figures above still include it.
-Under reduced motion the charts appear without a transition.
+Usage, model detail and Value share the line and bar controls. Quota uses
+the same line renderer with steps for recorded limits and dashes for
+projections. On entry the chart draws from left to right. A refresh
+retains series by ID and moves changed points. Daily and weekly trends
+match overlapping dates when a new sample shifts the range. Overview
+and table sparklines use the same updates. Reduced motion skips both
+the initial draw and the movement.
 Models and token rates take a fixed categorical palette (`--c1` to `--c7`, validated for both
 themes), CLIs their brand colour, outcomes the status colours, each with a
 legend or labelled values.
@@ -711,8 +723,11 @@ stays disabled until a password and a host name are set. It shows the addresses 
 button; for each address it listens on, what is wrong (not up yet, taken by
 another program, closed by a firewall, with the command that opens it); the
 password form and how many browsers are signed in; the host names; and the
-machine's addresses to tick, `0.0.0.0` last. It says there that plain http
-outside Tailscale carries the password in clear. A change that would cut off
+machine's addresses grouped by interface, `0.0.0.0` last. **How devices
+connect** offers a reverse proxy on the same machine or direct HTTP.
+Selecting direct HTTP reveals the choices without opening an address.
+Returning to the reverse proxy clears additional addresses. The page warns
+that HTTP sends passwords in clear text unless the network encrypts them. A change that would cut off
 the browser making it asks for a second click (`remote.ts` `cutsOff`).
 
 Opened from another machine, the page first shows the host and a password form. The sidebar then has Sign out,
@@ -761,6 +776,9 @@ the switch updates only that key and never starts a sign-in. The server
 checks its current value before storing a login.
 
 ## Sources
+
+- [Chart rendering](../../web/src/components/Charts.tsx), [geometry](../../web/src/plot.ts), [plot tests](../../web/src/plot.test.ts), [usage](../../web/src/components/Usage.tsx) and [breakdown tests](../../web/src/insight.test.ts)
+- [Overview figures](../../web/src/components/Glance.tsx), [limits](../../web/src/components/Strip.tsx) and [remote settings tests](../../web/src/remote.test.ts)
 
 - [Login search](../../web/src/components/Find.tsx), [row movement](../../web/src/motion.ts), [priority and schedules](../../web/src/components/AutoMode.tsx) and [config tests](../../web/src/config.test.ts)
 - [Activity filters](../../web/src/log.ts) and [log tests](../../web/src/log.test.ts)
