@@ -25,6 +25,16 @@ export function onChartDismiss(figure: HTMLElement, dismiss: () => void) {
   });
 }
 
+export function observeChart(element: () => HTMLElement, resize: (width: number) => void, dismiss: () => void, min: number) {
+  onMount(() => {
+    const figure = element();
+    const seen = new ResizeObserver(([e]) => resize(Math.max(min, Math.round(e.contentRect.width))));
+    seen.observe(figure);
+    onCleanup(() => seen.disconnect());
+    onChartDismiss(figure, dismiss);
+  });
+}
+
 function Frame(props: {
   w: number;
   onWidth: (w: number) => void;
@@ -59,12 +69,7 @@ function Frame(props: {
     return [short(props.dates[i]), ...(parts.length ? parts : [props.format(0)])].join(', ');
   };
   let figure!: HTMLElement;
-  onMount(() => {
-    const seen = new ResizeObserver(([e]) => props.onWidth(Math.max(240, Math.round(e.contentRect.width))));
-    seen.observe(figure);
-    onCleanup(() => seen.disconnect());
-    onChartDismiss(figure, () => picked.select(null));
-  });
+  observeChart(() => figure, props.onWidth, () => picked.select(null), 240);
   const ticks = () => [0, 0.5, 1].map((f) => f * props.max);
   const roomy = () => !!props.band && plotW() / Math.max(1, props.dates.length) >= DATE_W;
   const ends = () => {
