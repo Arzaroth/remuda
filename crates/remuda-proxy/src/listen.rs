@@ -236,7 +236,17 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
     if !peer.is_loopback() && !stream.encrypted() && !matches!(backend.tls(peer), Ok(None)) {
         return refuse(stream, 400, None, "Use HTTPS on this proxy port");
     }
-    let format = if head.path == "/v1/models"
+    let hop = head.path.strip_prefix("/mesh/v1");
+    let format = if let Some(path) = hop {
+        match path {
+            "/gemini/count" | "/gemini/json" | "/gemini/content" => Some(Format::Gemini),
+            "/v1/messages"
+            | "/v1/messages/count_tokens"
+            | "/v1/chat/completions"
+            | "/v1/responses" => format_of(path),
+            _ => None,
+        }
+    } else if head.path == "/v1/models"
         && head.header("anthropic-version").is_none()
         && (head.header("x-goog-api-key").is_some() || head.header("x-goog-api-client").is_some())
     {
@@ -257,6 +267,31 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
     {
         return;
     }
+    if let Some(path) = hop {
+        if !peer.is_loopback() && !stream.encrypted() {
+            return refuse(stream, 403, format, "mesh requires HTTPS");
+        }
+        let Some(mesh) = backend.mesh().filter(|m| m.allowed(&key)) else {
+            return refuse(stream, 403, format, "peer access denied");
+        };
+        if path == "/capabilities" && head.method == "GET" {
+            let Some(info) = mesh.capabilities(&key) else {
+                return refuse(stream, 403, format, "peer access denied");
+            };
+            return close_with(stream, &Response::json(200, info), LINGER);
+        }
+        if head.method != "POST" || format.is_none() {
+            return refuse(stream, 404, format, "unknown mesh method");
+        }
+    }
+    let gateway = peer.is_loopback() && hop.is_none() && key.scope.is_none();
+    let models = || {
+        let mut ids = forward::model_ids(backend, key.scope.as_ref());
+        if gateway && let Some(mesh) = backend.mesh() {
+            mesh.models(&mut ids);
+        }
+        ids
+    };
     match (head.method.as_str(), head.path.as_str(), format) {
         ("POST", "/remuda/v1/login", _) => {
             if !peer.is_loopback() && !stream.encrypted() {
@@ -289,7 +324,7 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
             return close_with(stream, &response, LINGER);
         }
         ("GET", path, Some(Format::Gemini)) => {
-            let list = forward::gemini_models(backend, key.scope.as_ref());
+            let list = forward::gemini_models(models());
             let model = crate::http::model_path(path).unwrap_or_default();
             let body = if model.is_empty() {
                 json!({"models":list})
@@ -309,7 +344,7 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
         }
         ("GET", "/v1/models" | "/models", _) => {
             let anthropic = head.header("anthropic-version").is_some();
-            let body = forward::models(backend, anthropic, key.scope.as_ref()).to_string();
+            let body = forward::models(models(), anthropic).to_string();
             let _ = write_head(&mut stream, 200, "application/json", Some(body.len()), &[])
                 .and_then(|()| stream.write_all(body.as_bytes()));
         }
@@ -336,7 +371,9 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
                     );
                 }
             };
-            let count_tokens = if format == Format::Gemini {
+            let count_tokens = if let Some(path) = hop {
+                matches!(path, "/gemini/count" | "/v1/messages/count_tokens")
+            } else if format == Format::Gemini {
                 let Some(count) = gemini_method(path, &mut body) else {
                     return refuse(stream, 404, Some(format), "unknown Gemini method or model");
                 };
@@ -348,13 +385,42 @@ fn answer(backend: &impl Backend, mut stream: impl Connection, peer: IpAddr, dea
                 format,
                 count_tokens,
                 head: &head,
-                json_stream: format == Format::Gemini && body["stream"] == true && !sse,
+                json_stream: format == Format::Gemini
+                    && body["stream"] == true
+                    && hop.map_or(!sse, |p| p == "/gemini/json"),
                 body,
                 at,
                 started,
                 key,
             };
-            if let Err(e) = forward::forward(backend, call, &mut stream) {
+            if hop.is_some()
+                && let Some(mesh) = backend.mesh()
+                && let Some(model) = call.body["model"].as_str()
+                && let Some(reason) = mesh.decline(
+                    &call.key,
+                    model,
+                    head.header("x-remuda-check-quota") == Some("1"),
+                )
+            {
+                let (status, code) = match reason {
+                    crate::mesh::Decline::Quota => (429, "quota"),
+                    crate::mesh::Decline::Unavailable => (503, "unavailable"),
+                };
+                return close_with(
+                    stream,
+                    &Response::json(status, error_body(Some(format), status, code))
+                        .with("X-Remuda-Declined", code.into()),
+                    LINGER,
+                );
+            }
+            let routed = if gateway {
+                backend
+                    .mesh()
+                    .and_then(|mesh| mesh.dispatch(crate::mesh::Request::new(&call), &mut stream))
+            } else {
+                None
+            };
+            if let Err(e) = routed.unwrap_or_else(|| forward::forward(backend, call, &mut stream)) {
                 let body = error_body(Some(format), e.status, &e.message);
                 let mut response = Response::json(e.status, body);
                 if let Some(seconds) = e.retry_after_secs {
