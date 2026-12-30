@@ -1,4 +1,5 @@
 use super::App;
+use crate::proxy::settings::{Key, registration};
 use crate::{fsx, pkce, routing, watch};
 use anyhow::{Context, Result, bail, ensure};
 use remuda_proxy::{
@@ -29,7 +30,7 @@ struct Settings {
     peers: BTreeMap<String, Peer>,
     order: Vec<String>,
     fallback: Fallback,
-    incoming: BTreeMap<String, bool>,
+    incoming: BTreeMap<String, Grant>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
@@ -55,7 +56,18 @@ impl Default for Settings {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+struct Grant {
+    registration: String,
+    share: bool,
+}
+
 impl Settings {
+    fn permission(&self, key: &Key) -> Option<bool> {
+        let grant = self.incoming.get(&key.id)?;
+        (!key.relogin && grant.registration == registration(key)).then_some(grant.share)
+    }
+
     fn validate(&self) -> Result<()> {
         ensure!(self.peers.len() <= 16, "pair at most 16 peers");
         for (name, p) in &self.peers {
@@ -225,11 +237,20 @@ impl App {
                     let id = text("id")?;
                     if body["allow"] == true {
                         let proxy = self.proxy_file().read()?;
-                        ensure!(
-                            proxy.keys.iter().any(|k| k.id == id && !k.relogin),
-                            "choose a proxy key without sign-in permission"
+                        let key = proxy
+                            .keys
+                            .iter()
+                            .find(|k| k.id == id && !k.relogin)
+                            .context("choose a proxy key without sign-in permission")?;
+                        cfg.incoming
+                            .retain(|id, _| proxy.keys.iter().any(|k| k.id == *id));
+                        cfg.incoming.insert(
+                            id.into(),
+                            Grant {
+                                registration: registration(key),
+                                share: body["share"] == true,
+                            },
                         );
-                        cfg.incoming.insert(id.into(), body["share"] == true);
                     } else {
                         cfg.incoming.remove(id);
                     }
@@ -248,14 +269,44 @@ impl App {
                 &serde_json::to_value(&cfg)?,
             )?;
         }
+        let incoming: BTreeMap<_, _> = self
+            .proxy_file()
+            .read()?
+            .keys
+            .into_iter()
+            .filter_map(|k| cfg.permission(&k).map(|share| (k.id, share)))
+            .collect();
         let cache = self.mesh.samples.lock().unwrap();
-        let peers:Vec<_>=cfg.peers.iter().map(|(name,p)|{
-            let sample=cache.get(&p.registration).filter(|s|s.at.elapsed()<Duration::from_secs(60));
-            json!({"name":name,"url":p.origin,"pinned":p.pin.is_some(),"ms":sample.map(|s|s.latency),"error":sample.and_then(|s|s.result.as_ref().err()),"capabilities":sample.and_then(|s|s.result.as_ref().ok())})
-        }).collect();
-        Ok(
-            json!({"version":cfg.version,"peers":peers,"order":cfg.order,"fallback":cfg.fallback,"incoming":cfg.incoming,"log":*self.mesh.log.lock().unwrap()}),
-        )
+        let peers: Vec<_> = cfg
+            .peers
+            .iter()
+            .map(|(name, p)| {
+                let sample = cache
+                    .get(&p.registration)
+                    .filter(|s| s.at.elapsed() < Duration::from_secs(60));
+                json!({
+                    "name":name, "url":p.origin, "pinned":p.pin.is_some(),
+                    "ms":sample.map(|s|s.latency),
+                    "error":sample.and_then(|s|s.result.as_ref().err()),
+                    "capabilities":sample.and_then(|s|s.result.as_ref().ok())
+                })
+            })
+            .collect();
+        Ok(json!({
+            "version":cfg.version,"peers":peers,"order":cfg.order,
+            "fallback":cfg.fallback,"incoming":incoming,"log":*self.mesh.log.lock().unwrap()
+        }))
+    }
+
+    pub(super) fn peer_permission(&self, id: &str) -> Result<Option<bool>> {
+        let cfg = self.mesh_settings()?;
+        Ok(self
+            .proxy_file()
+            .read()?
+            .keys
+            .iter()
+            .find(|k| k.id == id)
+            .and_then(|k| cfg.permission(k)))
     }
 
     fn can_serve(&self, model: &str) -> bool {
@@ -292,12 +343,11 @@ impl App {
 
 impl Mesh for App {
     fn allowed(&self, key: &Access) -> bool {
-        self.mesh_settings()
-            .is_ok_and(|cfg| cfg.incoming.contains_key(&key.id))
+        matches!(self.peer_permission(&key.id), Ok(Some(_)))
     }
     fn capabilities(&self, key: &Access) -> Option<Value> {
         let cfg = self.mesh_settings().ok()?;
-        let share = *cfg.incoming.get(&key.id)?;
+        let share = self.peer_permission(&key.id).ok()??;
         let mut caps = Capabilities {
             protocol: 1,
             version: env!("CARGO_PKG_VERSION").into(),

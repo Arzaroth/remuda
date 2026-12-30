@@ -233,7 +233,7 @@ struct Local {
     renewals: std::collections::BTreeSet<String>,
 }
 
-fn registration(key: &Key) -> String {
+pub(crate) fn registration(key: &Key) -> String {
     inferfolio::credentials::digest(
         serde_json::json!([key.id, key.created, key.key, key.scope])
             .to_string()

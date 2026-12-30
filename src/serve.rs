@@ -1320,6 +1320,9 @@ impl App {
             ("POST", "/api/proxy/keys/relogin") => {
                 let id = text("id").context("id is required")?;
                 let allow = body["allow"].as_bool().context("allow must be a boolean")?;
+                if allow && self.peer_permission(id)?.is_some() {
+                    bail!("remove incoming mesh access before allowing remote sign-in");
+                }
                 self.proxy_file().edit(|settings| {
                     let key = settings
                         .keys
