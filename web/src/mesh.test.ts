@@ -27,4 +27,21 @@ describe('mesh priority', () => {
       expect(preview(order, enabled, 'stream')[0]).toMatch(/No replay/);
     }
   });
+
+  it('only skips local preflight failures if another destination follows', () => {
+    for (const reason of ['quota', 'unavailable']) {
+      const enabled = { ...fallback, [reason]: true };
+      const attempt = ['This machine attempts the request without preflight.'];
+      expect(preview(['local'], enabled, reason)).toEqual(attempt);
+      expect(preview(order, enabled, reason, 'local')).toEqual(attempt);
+      expect(preview(['local', 'server'], enabled, reason).at(-1)).toBe('server handles the request.');
+    }
+  });
+
+  it('stops at a failed final peer even when fallback is enabled', () => {
+    const enabled = { ...fallback, quota: true, unavailable: true };
+    for (const reason of ['offline', 'connection', 'quota', 'unavailable']) {
+      expect(preview(['server'], enabled, reason).at(-1)).toBe('Stopped.');
+    }
+  });
 });
