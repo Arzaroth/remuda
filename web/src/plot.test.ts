@@ -17,6 +17,21 @@ describe('plot updates', () => {
     expect(transition(old, next)!(0.5)).toEqual([[0, 3], [10, 3], [20, 2]]);
   });
 
+  it('reverses an axis change from the displayed frame', () => {
+    const expanded: Plot = { ...old, points: [[0, 30], [10, 50], [20, 20]] };
+    const displayed = transition(old, expanded)!(0.05);
+    const reverse = transition({ ...expanded, points: displayed }, old)!;
+    expect(reverse(0)).toEqual(displayed);
+    expect(reverse(0.5)[1]).toEqual([10, 6.125]);
+    expect(reverse(1)).toEqual(old.points);
+  });
+
+  it('snaps when an outgoing date is still collapsing', () => {
+    const next: Plot = { dates: ['b', 'c', 'd'], points: [[0, 5], [10, 2], [20, 8]] };
+    const displayed = transition(old, next)!(0.25);
+    expect(transition({ ...next, points: displayed }, next)).toBeUndefined();
+  });
+
   it('extends the last segment when a new week arrives', () => {
     const next: Plot = { dates: ['a', 'b', 'c', 'd'], points: [...old.points, [30, 4]] };
     const at = transition(old, next)!;
