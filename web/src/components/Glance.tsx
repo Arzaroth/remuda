@@ -33,6 +33,7 @@ export function GlanceRange() {
 
 function Tell(props: {
   label: string;
+  dates: string[];
   figure?: Figure;
   value: string;
   note?: string;
@@ -54,7 +55,7 @@ function Tell(props: {
       <b>{props.value}</b>
       <small classList={{ delta: !!props.figure && 'by' in props.figure.change }}>{detail()}</small>
       <Show when={props.figure}>
-        {(f) => <Spark values={f().trend} span={props.span} />}
+        {(f) => <Spark dates={props.dates} values={f().trend} span={props.span} />}
       </Show>
     </a>
   );
@@ -125,7 +126,7 @@ export function Glance() {
   return (
     <section class="glance" aria-label={`The last ${within()}`}>
       <div class="glance-row">
-        <Tell
+        <Tell dates={p().days}
           label="Spend"
           figure={figure('spend')}
           value={said(() => {
@@ -136,8 +137,8 @@ export function Glance() {
           to={{ page: 'usage', tab: 'spend' }}
           measure="spend"
         />
-        <Tell label="Tokens" figure={figure('tokens')} value={said(() => compact(spent()!.tokens.value!))} note={noteOf('tokens')} to={{ page: 'usage', tab: 'spend' }} measure="tokens" />
-        <Tell
+        <Tell dates={p().days} label="Tokens" figure={figure('tokens')} value={said(() => compact(spent()!.tokens.value!))} note={noteOf('tokens')} to={{ page: 'usage', tab: 'spend' }} measure="tokens" />
+        <Tell dates={p().days}
           label="Input from cache"
           figure={figure('cache')}
           value={said(() => (spent()!.cache.value === null ? '-' : percent(spent()!.cache.value!)))}
@@ -146,7 +147,7 @@ export function Glance() {
           to={{ page: 'usage', tab: 'spend' }}
           measure="tokens"
         />
-        <Tell
+        <Tell dates={p().days}
           label="Proxy requests"
           figure={proxyNote() ? undefined : asks()!}
           value={failed() || !requests() ? '-' : never() || asks()!.value === 0 ? 'None' : compact(asks()!.value!)}

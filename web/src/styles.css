@@ -885,7 +885,9 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .chart .grid { stroke: var(--rule); stroke-width: 1; }
 .chart .axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.chart .area { opacity: 0.1; }
+.chart .trace { transition: opacity .16s; }
+.chart .trace.faded { opacity: .16; }
+.chart .trace-fill.ahead { opacity: .35; }
 .inspectable svg { cursor: crosshair; }
 .inspectable:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-s); }
 .inspectable .grid { stroke-dasharray: 3 4; stroke: var(--rule-strong); opacity: .7; }
@@ -898,12 +900,10 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .inspectable .chart-tip b { display: flex; justify-content: space-between; font-size: 13px; }
 .inspectable .chart-tip b:not(:last-child) { border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
 @media (prefers-reduced-motion: no-preference) {
-  .day-stack { animation: grow-bars .38s cubic-bezier(.2,.8,.25,1) backwards; }
-  @keyframes grow-bars { from { transform: scaleY(0); } }
-  .day-stack .bar { transition: y .28s, height .28s, opacity .18s; }
+  .split-bar span, .segments .segment { transition: flex-grow .36s; }
+  .day-stack .bar { transition: x .36s, y .36s, height .36s, opacity .18s; }
   .inspectable .chart-tip { animation: reveal-tip .14s ease-out; }
   @keyframes reveal-tip { from { opacity: 0; transform: translateY(3px); } }
-  .inspectable .line, .inspectable .area { animation: trace-in .48s cubic-bezier(.22,.7,.25,1); }
 }
 .chart .grid.faint { opacity: 0.45; }
 .chart .line.ahead { stroke-dasharray: 6 5; }
@@ -912,7 +912,6 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .chart .now-dot { stroke: var(--panel); stroke-width: 2; }
 .chart .refill { fill: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pool { container-type: inline-size; }
-.pool-area.ahead { opacity: .46; }
 .pool-future { fill: var(--brand); opacity: .04; }
 .pool-halo { fill: var(--brand); opacity: .2; }
 .pool-chart .chart-tip i { background: var(--brand); }
@@ -932,10 +931,9 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .pool-left span { width: clamp(36px, 9cqw, 112px); height: 6px; background: var(--track); border-radius: 3px; }
 .pool-left i { display: block; border-radius: inherit; background: var(--brand); height: 100%; max-width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
-  .pool-chart .pool-area { animation: trace-in .48s cubic-bezier(.22,.7,.25,1); }
   .pool-dial .dial-fill { animation: fill-dial .7s ease-out; transition: stroke-dashoffset .45s; }
   @keyframes fill-dial { from { stroke-dashoffset: 100; } }
-  .pool-left i { transform-origin: left center; animation: extend .4s ease-out; }
+  .pool-left i { transition: width .36s; }
   .pool-halo { animation: signal-now 1.1s ease-out; transform-box: fill-box; transform-origin: center; }
   @keyframes signal-now { from { transform: scale(.4); opacity: .6; } 60% { transform: scale(1.7); opacity: .08; } }
 }
@@ -1178,7 +1176,8 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
   .v-compare, .v-history { scroll-margin-top: 68px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .v-fill, .v-draw i { transform-origin: left center; animation: extend .4s cubic-bezier(.22,.7,.25,1); }
+  .v-fill, .v-draw i { transition: width .36s; }
+  .v-scale i { transition: left .36s; }
   @keyframes extend { from { transform: scaleX(0); } }
   .v-compare-row { transition: background-color .16s; }
   .v-filters summary::before { transition: transform .18s; }

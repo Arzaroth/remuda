@@ -1,10 +1,11 @@
-import { createMemo, createSignal, createUniqueId, For, Show } from 'solid-js';
+import { createMemo, createSignal, createUniqueId, For, Index, Show } from 'solid-js';
 import { brand } from '../brand';
 import { plural } from '../format';
 import { money } from '../spend';
 import { now, store } from '../state';
 import { remember, remembered } from '../storage';
 import {
+  accountKey,
   arrange,
   change,
   changed,
@@ -30,7 +31,7 @@ import {
   type ValueAnswer,
   type Week,
 } from '../value';
-import { LineChart } from './Charts';
+import { ChartRows, Trend } from './Charts';
 import { ProviderIcon } from './ProviderIcon';
 
 const iso = (ms: number) => {
@@ -115,33 +116,33 @@ function ModelValue(props: { weeks: Week[]; rows: ModelRate[] }) {
             </tr>
           </thead>
           <tbody>
-            <For each={rows()}>
+            <ChartRows each={rows()} by={(item) => item.model}>
               {(r) => (
                 <tr>
                   <td>
-                    {r.model}
-                    <small class="v-compact">{money(r.usd)} in {plural(r.count, 'interval')}</small>
-                    <Show when={rough(r)}>{(note) => <small>{note()}</small>}</Show>
+                    {r().model}
+                    <small class="v-compact">{money(r().usd)} in {plural(r().count, 'interval')}</small>
+                    <Show when={rough(r())}>{(note) => <small>{note()}</small>}</Show>
                   </td>
-                  <Show when={r.perDollar != null} fallback={<td class="u-note" colSpan={reference() ? 3 : 2}>Not enough data</td>}>
+                  <Show when={r().perDollar != null} fallback={<td class="u-note" colSpan={reference() ? 3 : 2}>Not enough data</td>}>
                     <td>
                       <div class="v-draw">
-                        <span class="v-track" aria-hidden="true"><i style={{ width: `${(100 * r.perDollar!) / largest()}%` }} /></span>
-                        <span class="v-pct">{share(r.perDollar!)}</span>
+                        <span class="v-track" aria-hidden="true"><i style={{ width: `${(100 * r().perDollar!) / largest()}%` }} /></span>
+                        <span class="v-pct">{share(r().perDollar!)}</span>
                       </div>
                     </td>
                     <Show when={reference()}>
-                      {(ref) => <td>{r === ref() ? 'Baseline' : factor(r.perDollar! / ref().perDollar!)}</td>}
+                      {(ref) => <td>{r() === ref() ? 'Baseline' : factor(r().perDollar! / ref().perDollar!)}</td>}
                     </Show>
-                    <td>{r.perDollar! > 0 ? money(1 / r.perDollar!) : '-'}</td>
+                    <td>{r().perDollar! > 0 ? money(1 / r().perDollar!) : '-'}</td>
                   </Show>
                   <td class="v-spend">
-                    {money(r.usd)}
-                    <small>{plural(r.count, 'interval')}</small>
+                    {money(r().usd)}
+                    <small>{plural(r().count, 'interval')}</small>
                   </td>
                 </tr>
               )}
-            </For>
+            </ChartRows>
           </tbody>
         </table>
       </div>
@@ -207,31 +208,31 @@ function Comparison(props: { rows: Shown[]; id: string; order: Order; onOrder: (
         <span><i />Individual week</span>
         <span><i />Average weighted by quota used</span>
       </p>
-      <For each={rows()}>
+      <ChartRows each={rows()} by={(item) => accountKey(item.plan)}>
         {(r, i) => (
           <button type="button" class="v-compare-row" onClick={() => jump(`${props.id}-${i()}`)} aria-controls={`${props.id}-${i()}`}>
-            <ProviderIcon provider={r.plan.provider} size={22} />
+            <ProviderIcon provider={r().plan.provider} size={22} />
             <span class="v-identity">
-              <strong><span class="sr">{r.plan.provider} </span>{r.plan.login}</strong>
-              <small>{r.label} · {day(r.weeks[0].openedAt)} to {r.weeks.at(-1)!.open ? 'now' : day(r.weeks.at(-1)!.endsAt)}</small>
+              <strong><span class="sr">{r().plan.provider} </span>{r().plan.login}</strong>
+              <small>{r().label} · {day(r().weeks[0].openedAt)} to {r().weeks.at(-1)!.open ? 'now' : day(r().weeks.at(-1)!.endsAt)}</small>
             </span>
             <span class="v-scale" aria-hidden="true">
-              <Show when={r.value !== null}>
-                <span class="v-fill" style={{ width: position(r.value!) }} />
-                <For each={r.points}>
-                  {(p) => <i style={{ left: position(p.value) }} title={`${day(p.at)} · ${money(p.value)} per 1%`} />}
-                </For>
-                <i class="v-average" style={{ left: position(r.value!) }} />
+              <Show when={r().value !== null}>
+                <span class="v-fill" style={{ width: position(r().value!) }} />
+                <ChartRows each={r().points} by={(point) => point.at}>
+                  {(p) => <i style={{ left: position(p().value) }} title={`${day(p().at)} · ${money(p().value)} per 1%`} />}
+                </ChartRows>
+                <i class="v-average" style={{ left: position(r().value!) }} />
               </Show>
             </span>
             <span class="v-amount">
-              <strong>{r.value === null ? 'No rate' : money(r.value)}</strong>
-              <small>{weeksText(r.points.length)}</small>
+              <strong>{r().value === null ? 'No rate' : money(r().value!)}</strong>
+              <small>{weeksText(r().points.length)}</small>
             </span>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
           </button>
         )}
-      </For>
+      </ChartRows>
       <p class="v-note">Higher values mean more API spend for the same share of quota. Select a row for its history.</p>
       <details class="v-method">
         <summary>Which weeks count?</summary>
@@ -390,11 +391,12 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
         <Show when={!view().shown.length}>
           <p class="note">No week left with these filters.</p>
         </Show>
-        <For each={view().shown}>
-          {({ plan: p, periods, weeks, hidden }, i) => {
-            const multiple = periods.length > 1;
-            const models = () => p.provider === 'claude' && !scoped() && periods.some((r) => !mixed(r.plan.weeks[0]));
-            const summaries = createMemo(() => periods.map(({ plan, weeks }) => ({
+        <ChartRows each={view().shown} by={(item) => accountKey(item.plan)}>
+          {(item, i) => {
+            const p = () => item().plan;
+            const multiple = () => item().periods.length > 1;
+            const models = () => p().provider === 'claude' && !scoped() && item().periods.some((r) => !mixed(r.plan.weeks[0]));
+            const summaries = createMemo(() => item().periods.map(({ plan, weeks }) => ({
               plan, weeks,
               ratio: change(weeks),
               rows: models() && !mixed(plan.weeks[0]) ? modelRates(weeks) : null,
@@ -403,10 +405,10 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
             return (
               <section class="u-card v-history" tabIndex={-1} id={`${comparison}-${i()}`}>
                 <h3 class="u-plan">
-                  <ProviderIcon provider={p.provider} size={20} />
-                  <span>{p.login}</span>
-                  <small class="u-sub">{planLabel(p)}</small>
-                  <Show when={measured().get(p)}>
+                  <ProviderIcon provider={p().provider} size={20} />
+                  <span>{p().login}</span>
+                  <small class="u-sub">{planLabel(p())}</small>
+                  <Show when={measured().get(p())}>
                     {(w) => (
                       <small class="u-sub" title="The advertised weight and the weight measured over the last four whole weeks on this plan">
                         Weight {factor(w().advertised)} advertised, {factor(w().measured)} measured
@@ -414,47 +416,47 @@ export function Value(props: { answer: ValueAnswer; provider: string | null; log
                     )}
                   </Show>
                 </h3>
-                <For each={summaries()}>
-                  {({ plan, weeks, ratio, rows, charted }) => (
-                    <Show when={ratio != null || rows !== null || charted.length > 1}>
-                      <Show when={multiple || ratio != null}>
+                <Index each={summaries()}>
+                  {(part) => (
+                    <Show when={part().ratio != null || part().rows !== null || part().charted.length > 1}>
+                      <Show when={multiple() || part().ratio != null}>
                         <p class="v-period">
-                          <Show when={multiple}>
-                            {planLabel(plan)} · {day(weeks[0].openedAt)} to {weeks.at(-1)!.open ? 'now' : day(weeks.at(-1)!.endsAt)}
+                          <Show when={multiple()}>
+                            {planLabel(part().plan)} · {day(part().weeks[0].openedAt)} to {part().weeks.at(-1)!.open ? 'now' : day(part().weeks.at(-1)!.endsAt)}
                           </Show>
-                          <Show when={ratio != null}><span>Last week: {changeText(ratio!)}</span></Show>
+                          <Show when={part().ratio != null}><span>Last week: {changeText(part().ratio!)}</span></Show>
                         </p>
                       </Show>
-                      <Show when={rows}>
+                      <Show when={part().rows}>
                         {(rates) => (
                           <Show when={rates().length} fallback={<p class="v-note">No matching hourly spend and weekly readings for this period.</p>}>
-                            <ModelValue weeks={weeks} rows={rates()} />
+                            <ModelValue weeks={part().weeks} rows={rates()} />
                           </Show>
                         )}
                       </Show>
-                      <Show when={charted.length > 1}>
-                        <LineChart
-                          dates={charted.map((w) => iso(w.openedAt))}
-                          series={[{ id: p.login, label: 'Per 1%', color: brand(p.provider), values: charted.map((w) => w.usdPerPercent!) }]}
+                      <Show when={part().charted.length > 1}>
+                        <Trend title="API value per 1%"
+                          dates={part().charted.map((w) => iso(w.openedAt))}
+                          series={[{ id: p().login, label: 'Per 1%', color: brand(p().provider), values: part().charted.map((w) => w.usdPerPercent!) }]}
                           format={money}
-                          label={`API dollars per percent of ${p.login}'s week on ${planLabel(plan)}`}
+                          label={`API dollars per percent of ${p().login}'s week on ${planLabel(part().plan)}`}
                         />
                       </Show>
                     </Show>
                   )}
-                </For>
+                </Index>
                 <Show when={models()}>
-                  <SyncLag weeks={weeks} until={props.answer.matchedUntil} />
+                  <SyncLag weeks={item().weeks} until={props.answer.matchedUntil} />
                 </Show>
-                <div class="v-scroll"><WeeklyTable weeks={weeks} showPlan={multiple} /></div>
+                <div class="v-scroll"><WeeklyTable weeks={item().weeks} showPlan={multiple()} /></div>
                 <button class="u-link v-return" onClick={() => jump(comparison)}>Back to comparison</button>
-                <Show when={hidden}>
-                  <p class="v-hidden">{weeksText(hidden)} hidden by the filters</p>
+                <Show when={item().hidden}>
+                  <p class="v-hidden">{weeksText(item().hidden)} hidden by the filters</p>
                 </Show>
               </section>
             );
           }}
-        </For>
+        </ChartRows>
         <Show when={view().empty.length || view().gone.length}>
           <p class="v-hidden">
             <Show when={view().empty.length}>No week left to show for {names(view().empty)}. </Show>
