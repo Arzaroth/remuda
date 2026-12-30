@@ -15,6 +15,7 @@ import { Live } from './components/Live';
 import { Health } from './components/Health';
 import { Log } from './components/Log';
 import { Routing } from './components/Routing';
+import { Mesh } from './components/Mesh';
 import { Proxy } from './components/Proxy';
 import { Quota } from './components/Quota';
 import { ProviderIcon } from './components/ProviderIcon';
@@ -165,6 +166,7 @@ export function App() {
                     <Proxy />
                   </div>
                 </Match>
+                <Match when={route().page === 'mesh'}><Mesh /></Match>
                 <Match when={route().page === 'remote'}>
                   <div class="page">
                     <Remote />

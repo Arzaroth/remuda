@@ -72,7 +72,7 @@ export function Proxy() {
         <div>
           <h1>API proxy</h1>
           <p>
-            Unrestricted keys use the provider’s global login. Use <a href="#/routing">Routing</a> to limit a key to specific aliases and accounts.
+            Unrestricted keys use the provider’s global login unless the local <a href="#/mesh">proxy mesh</a> forwards the request. Use <a href="#/routing">Routing</a> to limit a key to specific aliases and accounts.
           </p>
         </div>
         <button
