@@ -728,8 +728,13 @@ destinations. **Routes** reorders destinations with a drag handle or arrow
 buttons. Expand **+** to inspect the peer’s own order. Its choices apply
 only to tools on that peer. The diagram tracks each moving destination
 and respects reduced motion. Save the draft to change live priority.
+If a refresh changes the displayed order during a drag, the editor cancels
+the drag. Retrying a failed refresh keeps unsaved edits. A successful
+refresh clears the read error and leaves any save error visible.
 The [simulator](../../web/src/mesh.ts) sends no traffic and uses hypothetical
-logins. See [the editor](../../web/src/components/Mesh.tsx), [simulation
+logins. Like the [dispatcher](../../src/serve/mesh.rs), it attempts local
+execution without a preflight check when this machine comes last.
+See [the editor](../../web/src/components/Mesh.tsx), [simulation
 tests](../../web/src/mesh.test.ts) and [proxy mesh](proxy.md#proxy-mesh).
 
 ## Remote access
