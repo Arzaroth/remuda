@@ -1,4 +1,4 @@
-import { iso, split, total, type Split, type Tokens } from './spend';
+import { iso, lastDays, split, total, type Split, type Tokens } from './spend';
 
 export type Outcome = 'ok' | 'failed' | 'canceled';
 
@@ -80,3 +80,9 @@ export const tps = (t: Tally) => (t.generatingMs > 0 ? t.generated / (t.generati
 export const averageLatency = (t: Tally) => (t.requests > 0 ? t.latencyMs / t.requests : null);
 
 export const dayOf = (at: number) => iso(new Date(at));
+
+export function requestWindow(answer: RequestsAnswer, days: number, at: number) {
+  const dates = lastDays(days, at);
+  const included = new Set(dates);
+  return { dates, rows: answer.rows.filter((r) => included.has(dayOf(r.at))) };
+}

@@ -44,6 +44,7 @@ import {
 import {
   averageLatency,
   dayOf,
+  requestWindow,
   successRate,
   tally,
   tallyBy,
@@ -372,9 +373,9 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
   );
 }
 
-function Requests(props: { answer: RequestsAnswer; days: number; provider: string | null; login: string | null; key: string | null }) {
+function Requests(props: { answer: ReturnType<typeof requestWindow>; provider: string | null; login: string | null; key: string | null }) {
   const key = () => props.key;
-  const range = createMemo(() => lastDays(props.days, now()), undefined, { equals: (a, b) => !!a && a[0] === b[0] && a.length === b.length });
+  const range = () => props.answer.dates;
   const rows = createMemo(() =>
     props.answer.rows.filter(
       (r) =>
@@ -417,7 +418,7 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
   const lines = createMemo(() => tokens() ? trend() : activity());
   const isolated = () => lines().find((s) => s.id === selected());
   const visible = createMemo(() => isolated() ? [isolated()!] : lines());
-  const minutes = () => props.days * 24 * 60;
+  const minutes = () => range().length * 24 * 60;
   const rate = () => successRate(t());
   const hit = () => cacheHit(t().tokens);
   const speed = () => tps(t());
@@ -453,7 +454,7 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
           <Show when={isolated()}><button class="u-link" onClick={() => setSelected(null)}>Show all</button></Show>
         </div>
         <Trend title={tokens() ? 'Tokens by model' : 'Daily outcomes'} dates={range()} series={visible()} format={compact}
-          label={`${tokens() ? 'Tokens per day per model' : 'Requests per day by outcome'} over ${props.days} days`} whole />
+          label={`${tokens() ? 'Tokens per day per model' : 'Requests per day by outcome'} over ${range().length} days`} whole />
       </section>
       <section class="u-card u-performance">
         <div class="u-stats">
@@ -537,8 +538,12 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
   const [login, setLogin] = createSignal<string | null>(null);
   const [key, setKey] = createSignal<string | null>(null);
   const [spend, setSpend] = createSignal<SpendAnswer | null>(null);
-  const [requests, setRequests] = createSignal<RequestsAnswer | null>(null);
+  const [requestLog, setRequests] = createSignal<RequestsAnswer | null>(null);
   const [answered, setAnswered] = createSignal({ spend: days(), requests: days() });
+  const requests = createMemo(() => {
+    const log = requestLog();
+    return log && requestWindow(log, answered().requests, now());
+  });
   const [value, setValue] = createSignal<ValueAnswer | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let fetches = 0;
@@ -552,7 +557,7 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
         api<SpendAnswer>('/api/usage/spend', { days: d }).then((r) => land(() => (setSpend(r), setAnswered((a) => ({ ...a, spend: d })))), done);
       else if (tab === 'value') api<ValueAnswer>('/api/usage/value', {}).then((r) => land(() => setValue(r)), done);
       else
-        api<RequestsAnswer>('/api/usage/requests', { days: d }).then((r) => land(() => (setRequests(r), setAnswered((a) => ({ ...a, requests: d })))), done);
+        api<RequestsAnswer>('/api/usage/requests', { days: d + 1 }).then((r) => land(() => (setRequests(r), setAnswered((a) => ({ ...a, requests: d })))), done);
     }),
   );
   const waiting = () =>
@@ -648,7 +653,7 @@ export function Usage(props: { tab: 'spend' | 'requests' | 'value' }) {
         </Show>
       </Show>
       <Show when={props.tab === 'requests'}>
-        <Show when={requests()}>{(a) => <Requests answer={a()} days={answered().requests} provider={provider()} login={login()} key={key()} />}</Show>
+        <Show when={requests()}>{(a) => <Requests answer={a()} provider={provider()} login={login()} key={key()} />}</Show>
       </Show>
       <Show when={props.tab === 'value'}>
         <Show when={value()} fallback={<p class="note">Asking TokenGauge…</p>}>
