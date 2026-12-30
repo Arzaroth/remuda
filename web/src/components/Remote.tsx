@@ -192,7 +192,7 @@ export function Remote() {
           <Show when={direct()}>
             <p class="http-warning">HTTP sends the password and page in plain text. Use an encrypted network such as Tailscale or put HTTPS in front.</p>
             <Show when={!r().listen.length}>
-              <p class="muted small" role="status">Only this machine can connect until you select an address.</p>
+              <p class="muted small" role="status">Select an address to allow direct connections. Access through a reverse proxy is unchanged.</p>
             </Show>
             <div class="addresses">
               <For each={[...interfaces().keys()]}>
