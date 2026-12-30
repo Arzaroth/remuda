@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { api } from '../api';
 import { store } from '../state';
 import { moved, preview, type Settings } from '../mesh';
@@ -14,7 +14,8 @@ const checks = [
 export function Mesh() {
   const [data, setData] = createSignal<Settings>();
   const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal('');
+  const [readError, setReadError] = createSignal('');
+  const [actionError, setActionError] = createSignal('');
   const [peers, setPeers] = createSignal(false);
   const [draft, setDraft] = createSignal<Pick<Settings, 'order' | 'fallback' | 'version'>>();
   const route = () => draft() ?? data()!;
@@ -29,13 +30,18 @@ export function Mesh() {
       const result = await api<Settings>('/api/mesh', action ? { version: route().version, ...action } : {});
       if (seq !== generation) return false;
       setData(result);
+      setReadError('');
       if (action) {
         setDraft(undefined);
-        setError('');
+        setActionError('');
       }
       return true;
     } catch (e) {
-      if (generation === seq) setError((e as Error).message);
+      if (generation === seq) {
+        const message = (e as Error).message;
+        if (action) setActionError(message);
+        else setReadError(message);
+      }
       return false;
     } finally {
       if (action) setBusy(false);
@@ -79,13 +85,21 @@ export function Mesh() {
       <Show when={store.s!.remote.here}>
         <p>Open the local page to manage the mesh.</p>
       </Show>
-      <Show when={error()}>
+      <Show when={readError()}>
         <div class="note" role="alert">
-          {error()}{' '}
+          {readError()}{' '}
+          <button class="linkish" disabled={busy()} onClick={() => void fetchState()}>
+            Retry
+          </button>
+        </div>
+      </Show>
+      <Show when={actionError()}>
+        <div class="note" role="alert">
+          {actionError()}{' '}
           <button
             class="linkish"
             onClick={() => {
-              setError('');
+              setActionError('');
               setDraft(undefined);
               void fetchState();
             }}
@@ -389,7 +403,7 @@ function Board(
 ) {
   let board!: HTMLDivElement, source!: HTMLDivElement, targets!: HTMLDivElement, links!: SVGSVGElement;
   let frame = 0;
-  let drag: { row: HTMLElement; from: number; to: number; y: number; pointer: number } | undefined;
+  let drag: { order: string[]; row: HTMLElement; from: number; to: number; y: number; pointer: number } | undefined;
   const rows = () => Array.from(targets.children) as HTMLElement[];
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   function draw() {
@@ -462,7 +476,7 @@ function Board(
     const row = rows()[from];
     targets.setPointerCapture(e.pointerId);
     for (const el of rows()) el.getAnimations().forEach((a) => a.cancel());
-    drag = { from, to: from, row, y: e.clientY, pointer: e.pointerId };
+    drag = { order: props.order, from, to: from, row, y: e.clientY, pointer: e.pointerId };
     row.classList.add('dragging');
   }
   function track(e: PointerEvent) {
@@ -482,12 +496,28 @@ function Board(
     drag.to = to;
     draw();
   }
-  function finish(e: PointerEvent) {
-    if (!drag || e.pointerId !== drag.pointer) return;
-    const { row, from, to } = drag;
+  function clearDrag() {
+    if (!drag) return;
+    const { row, pointer } = drag;
     drag = undefined;
     row.classList.remove('dragging');
     for (const el of rows()) el.classList.remove('above', 'below');
+    if (targets.hasPointerCapture(pointer)) targets.releasePointerCapture(pointer);
+  }
+  createEffect(() => {
+    const order = props.order;
+    if (drag && (drag.order.length !== order.length || drag.order.some((name, i) => order[i] !== name))) {
+      drag.row.style.transform = '';
+      clearDrag();
+    }
+    queueMicrotask(() => {
+      if (board.isConnected) draw();
+    });
+  });
+  function finish(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const { from, to } = drag;
+    clearDrag();
     move(from, e.type === 'pointerup' ? to : from);
   }
   return (

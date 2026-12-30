@@ -38,12 +38,14 @@ export function preview(order: string[], fallback: Fallback, scenario: string, l
   const eligible = order.filter((n) => !login || n === login);
   for (const [i, name] of eligible.entries()) {
     const target = name === 'local' ? 'This machine' : name;
+    const more = name !== order.at(-1);
     if (name !== 'local' && (scenario === 'offline' || (i === 0 && scenario === 'connection'))) {
       steps.push(target + ' unreachable');
-      if (fallback.connection) continue;
+      if (more && fallback.connection) continue;
     } else if (i === 0 && (scenario === 'quota' || scenario === 'unavailable')) {
+      if (!more && name === 'local') return [...steps, 'This machine attempts the request without preflight.'];
       steps.push(target + (scenario === 'quota' ? ' out of quota' : ' unavailable'));
-      if (fallback[scenario]) continue;
+      if (more && fallback[scenario]) continue;
     } else if (scenario === 'stream') {
       steps.push(target + ' interrupted the stream. No replay.');
     } else {
