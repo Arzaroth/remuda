@@ -95,3 +95,9 @@ it('adds sessions up per CLI alone', () => {
   expect(splitFor('sessions', 'model')).toBe('cli');
   expect(splitFor('output', 'login')).toBe('login');
 });
+
+it('groups daily totals across CLIs with the most recent date first', () => {
+  const daily = ranking(rows, 'day', 'spend');
+  expect(daily.map(({ id, value }) => [id, value])).toEqual([[days[1], 2], [days[0], 10]]);
+  expect(daily[0].share).toBeCloseTo(2 / 12);
+});
