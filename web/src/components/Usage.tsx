@@ -132,7 +132,7 @@ function ModelDetail(props: { model: string; rows: SpendRow[]; days: string[]; c
         <Stat label="Per 1M tokens" value={tokens() > 0 && !s().unpriced ? money((s().usd / tokens()) * 1e6) : '-'} />
         <Stat label="Cache hit" value={hit() === null ? '-' : percent(hit()!)} />
       </div>
-      <Trend title="Daily cost" dates={props.days} series={series()} format={money} label={`Daily cost of ${props.model}`} />
+      <Trend title="Daily cost" dates={props.days} series={series()} format={money} label={`Daily cost of ${props.model} over ${props.days.length} days`} />
       <div class="u-two">
         <div>
           <h3>Cost by type</h3>
@@ -173,7 +173,7 @@ function Figures(props: { measure: Measure; sessions: boolean }) {
 function Spend(props: { answer: SpendAnswer; days: number; provider: string | null; login: string | null }) {
   const [model, setModel] = createSignal<string | null>(null);
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
-  const range = createMemo(() => lastDays(props.days, now()), undefined, { equals: (a, b) => a[0] === b[0] && a.length === b.length });
+  const range = createMemo(() => lastDays(props.days, now()), undefined, { equals: (a, b) => !!a && a[0] === b[0] && a.length === b.length });
   const all = createMemo(() => {
     const wanted = new Set(range());
     return (props.answer.export?.rows ?? []).filter((r) => wanted.has(r.date));
@@ -276,7 +276,7 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
               </Show>
             }
             dates={range()} series={left().shown} highlight={lit()} format={written}
-            label={`${label()} per day by ${NOUN[split()]}`}
+            label={`${label()} per day by ${NOUN[split()]} over ${props.days} days`}
             axis={shows() === 'spend' ? axisMoney : undefined} whole={shows() !== 'spend'} />
         </section>
         <div class="u-two">
@@ -374,7 +374,7 @@ function Spend(props: { answer: SpendAnswer; days: number; provider: string | nu
 
 function Requests(props: { answer: RequestsAnswer; days: number; provider: string | null; login: string | null; key: string | null }) {
   const key = () => props.key;
-  const range = createMemo(() => lastDays(props.days, now()), undefined, { equals: (a, b) => a[0] === b[0] && a.length === b.length });
+  const range = createMemo(() => lastDays(props.days, now()), undefined, { equals: (a, b) => !!a && a[0] === b[0] && a.length === b.length });
   const rows = createMemo(() =>
     props.answer.rows.filter(
       (r) =>
@@ -453,7 +453,7 @@ function Requests(props: { answer: RequestsAnswer; days: number; provider: strin
           <Show when={isolated()}><button class="u-link" onClick={() => setSelected(null)}>Show all</button></Show>
         </div>
         <Trend title={tokens() ? 'Tokens by model' : 'Daily outcomes'} dates={range()} series={visible()} format={compact}
-          label={tokens() ? 'Tokens per day per model' : 'Requests per day by outcome'} whole />
+          label={`${tokens() ? 'Tokens per day per model' : 'Requests per day by outcome'} over ${props.days} days`} whole />
       </section>
       <section class="u-card u-performance">
         <div class="u-stats">

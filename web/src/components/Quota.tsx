@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { brand } from '../brand';
 import { DAY, HOUR } from '../format';
 import { createInspection } from '../inspection';
@@ -8,7 +8,7 @@ import { go } from '../route';
 import { burn, capacity, hourAfter, inspectionRange, inspectionTimes, knownFrom, localReset, logins, offerAt, pick, project, recorded, remaining, resetProvider, shares, steady, usual, weekly, withHistory, type Login, type Point, type Refill } from '../quota';
 import { inUse } from '../windows';
 import { weighted, Weighting, windows } from './Strip';
-import { ChartRows, observeChart, reveal, Trace } from './Charts';
+import { ChartRows, drawOnChange, observeChart, Trace } from './Charts';
 import { Chips } from './Chips';
 import { ProviderIcon } from './ProviderIcon';
 
@@ -72,6 +72,7 @@ function valueAt(points: Point[], t: number): number | null {
 }
 
 function PoolChart(props: {
+  offset: number;
   from: number;
   to: number;
   now: number;
@@ -101,7 +102,7 @@ function PoolChart(props: {
   const was = createMemo(() => (props.step ? held(props.was) : props.was));
   const plot = (ps: Point[]): Point[] => ps.map(([t, v]) => [x(t), y(v)]);
   let data!: SVGGElement;
-  onMount(() => reveal(data));
+  drawOnChange(() => data, () => props.offset);
   const clip = `pool-${Math.random().toString(36).slice(2)}`;
   const days = createMemo(() => {
     const out: number[] = [];
@@ -200,10 +201,12 @@ function PoolChart(props: {
             </>
           )}
         </For>
-        <g ref={data} clip-path={`url(#${clip})`}>
-          <Trace points={plot(was())} baseline={y(0)} color={props.color} />
-          <Trace points={plot(props.ahead)} baseline={y(0)} color={props.color} variant="ahead" />
-          <Trace points={plot(props.alt ?? [])} color={props.color} variant="alt" />
+        <g clip-path={`url(#${clip})`}>
+          <g ref={data}>
+            <Trace points={plot(was())} baseline={y(0)} color={props.color} />
+            <Trace points={plot(props.ahead)} baseline={y(0)} color={props.color} variant="ahead" />
+            <Trace points={plot(props.alt ?? [])} color={props.color} variant="alt" />
+          </g>
         </g>
         <Show when={props.now >= props.from && props.now <= props.to}>
           <line class="now" x1={x(props.now)} x2={x(props.now)} y1={PAD.top - 8} y2={PAD.top + plotH} />
@@ -479,6 +482,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
           when={props.prefs.view === 'remaining'}
           fallback={
             <PoolChart
+              offset={props.offset}
               from={from()}
               to={to()}
               now={t()}
@@ -494,6 +498,7 @@ function Pool(props: { id: string; name: string; prefs: Prefs; offset: number; s
           }
         >
           <PoolChart
+            offset={props.offset}
             from={from()}
             to={to()}
             now={t()}

@@ -37,11 +37,14 @@ export function observeChart(element: () => HTMLElement, resize: (width: number)
   });
 }
 
-export function reveal(node: SVGElement) {
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-    node.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }], {
+export function drawOnChange(element: () => SVGElement, identity: () => string | number) {
+  createEffect(on(createMemo(identity), () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const animation = element().animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }], {
       duration: 760, easing: 'cubic-bezier(.27,.55,.31,1)',
     });
+    onCleanup(() => animation.cancel());
+  }));
 }
 
 function Frame(props: {
@@ -97,7 +100,7 @@ function Frame(props: {
   const anchor = (i: number) => (roomy() ? 'middle' : i === 0 ? 'start' : i === props.dates.length - 1 ? 'end' : 'middle');
   let svg!: SVGSVGElement;
   let data!: SVGGElement;
-  createEffect(on(() => props.label, () => reveal(data)));
+  drawOnChange(() => data, () => props.label);
   const move = (e: PointerEvent) => {
     const box = svg.getBoundingClientRect();
     const at = ((e.clientX - box.left) / box.width) * props.w;
@@ -354,7 +357,7 @@ export function StackedBars(props: ChartProps) {
           };
           return (
             <g class="day-stack">
-              <Index each={parts()}>
+              <ChartRows each={parts()} by={(p) => p.s.id}>
                 {(p) => (
                   <rect
                     class="bar"
@@ -367,7 +370,7 @@ export function StackedBars(props: ChartProps) {
                     style={{ fill: p().s.color }}
                   />
                 )}
-              </Index>
+              </ChartRows>
             </g>
           );
         }}
@@ -384,23 +387,23 @@ export function SplitBar(props: { parts: Part[]; label: string }) {
   return (
     <div class="split" role="group" aria-label={props.label}>
       <div class="split-bar">
-        <Index each={props.parts.filter((p) => p.value > 0)}>
+        <ChartRows each={props.parts.filter((p) => p.value > 0)} by={(p) => p.label}>
           {(p) => <span title={`${p().label}: ${p().shown}`} style={{ 'flex-grow': p().value, background: p().color }} />}
-        </Index>
+        </ChartRows>
         <Show when={sum() === 0}>
           <span class="none" />
         </Show>
       </div>
       <ul class="legend">
-        <For each={props.parts}>
+        <Index each={props.parts}>
           {(p) => (
             <li>
-              <i style={{ background: p.color }} />
-              {p.label}
-              <b>{p.shown}</b>
+              <i style={{ background: p().color }} />
+              {p().label}
+              <b>{p().shown}</b>
             </li>
           )}
-        </For>
+        </Index>
       </ul>
     </div>
   );

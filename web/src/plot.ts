@@ -2,7 +2,7 @@ export type Point = [number, number];
 export type Plot = { points: Point[]; dates?: string[] };
 
 export function samePlot(a: Plot, b: Plot) {
-  return a.points.length === b.points.length &&
+  return !!a && a.points.length === b.points.length &&
     a.points.every(([x, y], i) => x === b.points[i][0] && Object.is(y, b.points[i][1]) && a.dates?.[i] === b.dates?.[i]);
 }
 
