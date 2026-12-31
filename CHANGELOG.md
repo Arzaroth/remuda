@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.60.1] - 2026-12-31
+
 ### Fixed
 
 - Claude Code can reuse cached prompts on Codex across turns when it sends a
