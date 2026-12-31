@@ -4,9 +4,11 @@
 
 ### Fixed
 
-- Claude Code can reuse cached prompts on Codex across turns in the same
-  session. The proxy also marks reusable prefixes when translating Chat,
-  Responses and Gemini requests to Claude.
+- Claude Code can reuse cached prompts on Codex across turns when it sends a
+  session UUID. The proxy forwards only that UUID from Claude Code's user metadata.
+- The proxy now marks the system prompt and conversation for caching when
+  translating Chat, Responses and Gemini requests to Claude. Native Messages
+  requests keep their existing cache settings.
 
 ## [0.60.0] - 2026-12-31
 

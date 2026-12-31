@@ -710,8 +710,15 @@ renews it immediately unless active refresh is off or a session holds it.
 If the login needs a new sign-in, the error names the command to run on
 the server. Any format reaches any CLI:
 remuda translates where the CLI's endpoint speaks another, so Claude Code runs
-on a Codex login with `--model gpt-5` and an OpenAI SDK on a Claude login. It
-listens on `127.0.0.1` unless "Reachable from other machines" is switched on,
+on a Codex login with `--model gpt-5` and an OpenAI SDK on a Claude login.
+
+For [prompt caching](brain/features/proxy.md#prompt-caching), remuda forwards
+the session UUID from Claude Code's JSON user metadata to Codex. The device
+and account IDs stay private. When translating Chat, Responses or Gemini
+requests to Claude, remuda marks the system prompt and conversation for reuse.
+Native Messages requests keep the client's cache settings.
+
+The proxy listens on `127.0.0.1` unless "Reachable from other machines" is switched on,
 which listens on every interface and shows the LAN address in the base URLs.
 By default, keys and requests travel over plain HTTP. Configure HTTPS before
 enabling access from other machines. When ufw or firewalld blocks the port,
