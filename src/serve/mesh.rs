@@ -9,7 +9,7 @@ use remuda_proxy::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::Write;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -203,6 +203,7 @@ impl App {
                 cfg.version == text("version")?,
                 "mesh settings changed, reload first"
             );
+            let mut granting = None;
             match action {
                 "pair" => {
                     let name = text("name")?.to_owned();
@@ -249,6 +250,7 @@ impl App {
                             .context("choose a proxy key without sign-in permission")?;
                         cfg.incoming
                             .retain(|id, _| proxy.keys.iter().any(|k| k.id == *id));
+                        granting = Some(id);
                         cfg.incoming.insert(
                             id.into(),
                             Grant {
@@ -263,16 +265,7 @@ impl App {
                 _ => bail!("unknown mesh action"),
             }
             cfg.validate()?;
-            let _guard = self.store.lock()?;
-            ensure!(
-                self.mesh_settings()?.version == cfg.version,
-                "mesh settings changed, reload first"
-            );
-            cfg.version = pkce::uuid()?;
-            fsx::write_json(
-                &self.store.root().join(".mesh.json"),
-                &serde_json::to_value(&cfg)?,
-            )?;
+            self.save_mesh(&mut cfg, granting)?;
         }
         let incoming: BTreeMap<_, _> = self
             .proxy_file()
@@ -301,6 +294,29 @@ impl App {
             "version":cfg.version,"peers":peers,"order":cfg.order,
             "fallback":cfg.fallback,"incoming":incoming,"log":*self.mesh.log.lock().unwrap()
         }))
+    }
+
+    fn save_mesh(&self, cfg: &mut Settings, granting: Option<&str>) -> Result<()> {
+        let _guard = self.store.lock()?;
+        ensure!(
+            self.mesh_settings()?.version == cfg.version,
+            "mesh settings changed, reload first"
+        );
+        if let Some(id) = granting {
+            let proxy = self.proxy_file().read()?;
+            ensure!(
+                proxy
+                    .keys
+                    .iter()
+                    .any(|k| k.id == id && cfg.permission(k).is_some()),
+                "proxy key changed, reload first"
+            );
+        }
+        cfg.version = pkce::uuid()?;
+        fsx::write_json(
+            &self.store.root().join(".mesh.json"),
+            &serde_json::to_value(&*cfg)?,
+        )
     }
 
     pub(super) fn peer_permission(&self, id: &str) -> Result<Option<bool>> {
@@ -400,6 +416,7 @@ impl Mesh for App {
         if !cfg.order.iter().any(|n| n == "local") {
             local.clear()
         }
+        let mut seen: HashSet<_> = local.iter().map(|(_, name)| name.clone()).collect();
         for name in cfg.order {
             if let Some(c) = cfg.peers.get(&name).and_then(|p| self.mesh.report(p)) {
                 for (id, m) in c
@@ -407,7 +424,7 @@ impl Mesh for App {
                     .into_iter()
                     .chain(c.aliases.into_iter().map(|a| ("remuda".into(), a)))
                 {
-                    if !local.iter().any(|(_, present)| *present == m) {
+                    if seen.insert(m.clone()) {
                         local.push((id, m))
                     }
                 }
