@@ -231,7 +231,8 @@ and [opening tests](../../src/planned.rs).
 
 [Mesh settings](../../src/serve/mesh.rs) are machine-local and excluded from
 exports. Saving checks the version again under the store lock. Incoming
-permissions bind the key’s registration including its scope. Replacing a
+permissions bind the key’s registration including its scope. The same lock
+protects the final check of the registration and sign-in flag. Replacing a
 key invalidates that grant. See the [mesh tests](../../src/serve/mesh/tests.rs).
 
 ## Sources

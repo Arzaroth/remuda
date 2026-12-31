@@ -223,8 +223,9 @@ export. Configure each host before using it for protected work.
 
 [Proxy mesh](proxy.md#proxy-mesh) leaves scoped clients on this machine.
 Its optional quota check uses [the same freshness rules](../../src/routing/mod.rs)
-for the identified active login and ignores extra model windows and past
-resets. A missing reading does not establish exhaustion. See the
+for the identified active login and ignores past resets. It uses
+[auto mode’s window selection](../../src/auto.rs), so extra limits count
+only when there are no account windows. A missing reading does not establish exhaustion. See the
 [preflight tests](../../src/serve/mesh/tests.rs).
 
 ## Sources

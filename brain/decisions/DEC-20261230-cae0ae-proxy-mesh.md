@@ -4,7 +4,7 @@
 
 **Status** active
 
-**Who** The maintainer requested a localhost gateway, manual peers, one hop, capability discovery and configurable fallback. The implementing agent chose the permission boundary, wire paths and cache limits.
+**Who** The maintainer requested a localhost gateway, manual peers, one hop, capability discovery and configurable fallback. The implementing agent chose the permission boundary, wire paths, cache limits and the 120 second idle timeout.
 
 **When** 2026-12-30
 
@@ -12,7 +12,7 @@
 
 **Why** A stable client endpoint supports both independent logins and a single credential owner. Keeping account selection on the executing host preserves scope, attribution and refresh ownership. An interrupted or ambiguous request may have spent tokens already.
 
-**Where** `crates/remuda-proxy/src/lib.rs#Backend.mesh` `crates/remuda-proxy/src/listen.rs#answer` `crates/remuda-proxy/src/mesh.rs#Mesh` `crates/remuda-proxy/src/forward.rs#model_ids` `src/serve.rs#watch` `src/serve/mesh.rs#mesh_api` `src/serve/mesh.rs#dispatch` `src/serve/mesh/transport.rs#send` `src/watch.rs#origin` `src/watch/pin.rs#config` `src/proxy/settings.rs#registration` `src/routing/mod.rs#exhausted` `web/src/App.tsx` `web/src/hash.ts#parse` `web/src/components/Sidebar.tsx` `web/src/components/Proxy.tsx` `web/src/components/Mesh.tsx#Board` `web/src/components/mesh.css` `web/src/mesh.ts#preview` `brain/impact.json`
+**Where** `crates/remuda-proxy/src/lib.rs#Backend.mesh` `crates/remuda-proxy/src/listen.rs#answer` `crates/remuda-proxy/src/mesh.rs#Mesh` `crates/remuda-proxy/src/forward.rs#model_ids` `src/serve.rs#watch` `src/serve/mesh.rs#mesh_api` `src/serve/mesh.rs#dispatch` `src/serve/mesh/transport.rs#send` `src/watch.rs#origin` `src/watch/pin.rs#config` `src/proxy/settings.rs#registration` `src/routing/mod.rs#exhausted` `src/auto.rs#counted` `web/src/App.tsx` `web/src/hash.ts#parse` `web/src/components/Sidebar.tsx` `web/src/components/Proxy.tsx` `web/src/components/Mesh.tsx#Board` `web/src/components/mesh.css` `web/src/mesh.ts#preview` `brain/impact.json`
 
 **Tests** `src/serve/mesh/tests.rs#the_first_event_arrives_before_the_provider_finishes_and_a_peer_never_relays` `src/serve/mesh/tests.rs#a_truncated_reply_or_canceled_client_cannot_replay_locally` `src/serve/mesh/tests.rs#refusal_requires_opt_in_and_explicit_preflight_evidence` `web/src/mesh.test.ts` `web/src/hash.test.ts`
 
@@ -22,4 +22,4 @@
 
 **Alternatives** A central gateway requires changing client endpoints on outages. Copying rotating refresh credentials risks losing sessions. Transitive routing adds loops and obscures which machine executed a request.
 
-**Consequences** The gateway can skip unsupported destinations using reports cached for 60 seconds with a 20 second refresh interval. Stale reports are unknown. A connection failure can mark a peer offline for ten seconds. Only the executing host records provider usage. Local fallback needs a local login. An older binary ignores the mesh and executes locally, so stop the listener before downgrading if local execution is forbidden.
+**Consequences** The gateway can skip unsupported destinations using reports cached for 60 seconds with a 20 second refresh interval. Stale reports are unknown. A connection failure can mark a peer offline for ten seconds. The gateway bounds the wait for peer headers and each read individually so active streams can continue while stalled peers release listener slots. Only the executing host records provider usage. Local fallback needs a local login. An older binary ignores the mesh and executes locally, so stop the listener before downgrading if local execution is forbidden.

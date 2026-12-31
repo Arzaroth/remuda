@@ -176,10 +176,11 @@ Only a connection failure before submission or an explicit preflight
 `X-Remuda-Declined` response can advance, subject to the selected switches.
 The executing proxy strips that header from provider replies. Forward
 response bytes as read, flushing each chunk. A failed client write drops
-the peer response. A silent upstream can still delay cancellation until
-its next write. [Tests](../../src/serve/mesh/tests.rs) hold the last SSE
+the peer response. The gateway waits up to 120 seconds for response headers
+and for each read. A timeout after sending ends the attempt without replay.
+[Tests](../../src/serve/mesh/tests.rs) hold the last SSE
 event until the tool receives the first and exercise pin rotation, dropped
-requests, client cancellation, truncated replies and local failover.
+requests, client cancellation, idle and active streams, truncated replies and local failover.
 
 ## Scoped keys (`scoped.rs`)
 

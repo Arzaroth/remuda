@@ -96,6 +96,8 @@ refusal, for example when a previously available login disappears.
 Both switches start off. Scoped peers evaluate their own policy and
 return its result. Authentication errors, certificate failures, raw upstream
 429 or 503 responses, uncertain sends and partial output never trigger replay.
+After sending a request, the gateway stops if the peer stays silent for
+120 seconds. Each chunk restarts that wait.
 
 The [gateway](../../src/serve/mesh.rs) logs the most recent 40 destination
 events in memory. The executing machine owns provider usage. Local fallback
