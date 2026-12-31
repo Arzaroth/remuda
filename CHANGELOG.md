@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-31
+
 ### Added
 
 - **Proxy mesh** keeps tools on localhost while Remuda selects a paired
