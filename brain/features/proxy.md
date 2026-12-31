@@ -103,6 +103,9 @@ The [gateway](../../src/serve/mesh.rs) logs the most recent 40 destination
 events in memory. The executing machine owns provider usage. Local fallback
 needs an independently signed-in login. A remote-only order limits mesh
 traffic from local unrestricted clients. Older binaries ignore that order.
+For remote-only use, turn **API proxy** off before downgrading and leave
+it off on older versions. [Startup](../../src/serve.rs) restores the saved
+setting even after a service stop.
 See the [integration tests](../../src/serve/mesh/tests.rs).
 
 ## Which login answers

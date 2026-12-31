@@ -12,6 +12,15 @@
   Each machine uses its own provider logins. Connection failures before
   sending a request allow fallback by default. You can also enable fallback
   for quota and availability checks. Interrupted streams are never replayed.
+  Remuda stores peer keys, certificate pins, route order, fallback settings
+  and incoming grants in the local store's private `.mesh.json` file.
+
+### Before downgrading
+
+- **Remote-only gateways** must have **API proxy** switched **Off** before
+  downgrading. Keep it off while running an older version. Older versions
+  ignore mesh routes and can execute requests locally. Stopping the service
+  alone leaves the saved setting unchanged.
 
 ### Changed
 

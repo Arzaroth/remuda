@@ -695,9 +695,14 @@ alias `claude-opus-5-5` and a key whose only alias, and fallback, it is.
 Claude Code needs only the base URL and the key: its background requests for
 other models are answered by Opus.
 
-With an unrestricted key, [Proxy mesh](#keep-tools-on-localhost-with-proxy-mesh)
-can send a local request to a paired machine. On the machine that answers,
-the model name selects the CLI (`claude-*` Claude Code,
+With an unrestricted local key, [Proxy mesh](#keep-tools-on-localhost-with-proxy-mesh)
+can send a request to a paired machine. If the key used to pair that machine
+is scoped, the peer resolves the requested alias or its configured fallback.
+The key and alias policies select an allowed account, which may differ from
+the active login.
+
+When the key on the machine that answers is unrestricted, the model name
+selects the CLI (`claude-*` Claude Code,
 `gpt-*` Codex, `grok-*`, `kimi-*`, `glm-*`, or `provider/model`, which opencode
 Go needs). The proxy uses that CLI's active login, so `remuda use`
 switches the proxy too. When its access token expires, the next request
@@ -817,9 +822,12 @@ in the older version still takes effect.
 A peer sees each request sent to it and executes it directly. Credentials
 for the provider stay there. Connection failures allow fallback by default.
 Quota and provider declines before execution are opt-in. The gateway never
-replays a partial reply. Older versions ignore the route and run requests
-locally. If you require remote-only execution, stop the proxy before
-downgrading. See [proxy mesh](brain/features/proxy.md#proxy-mesh).
+replays a partial reply. See [proxy mesh](brain/features/proxy.md#proxy-mesh).
+
+**Before downgrading a remote-only gateway**, switch **API proxy** to
+**Off** in the local console and keep it off while running the older
+version. Stopping the service alone leaves the saved setting unchanged.
+On restart, older versions ignore mesh routes and can run requests locally.
 
 ## How a switch works
 
