@@ -303,10 +303,13 @@ mod tests {
     #[test]
     fn claude_codes_own_requests_pass_untouched() {
         let mut server = mockito::Server::new();
+        let request = json!({"model": "claude-haiku-4-5", "system": "mine", "messages": [
+            {"role":"user","content":[{"type":"text","text":"hello","cache_control":{"type":"ephemeral","ttl":"1h"}}]}
+        ]});
         let upstream = server
             .mock("POST", "/v1/messages")
             .match_query(Matcher::Any)
-            .match_body(Matcher::PartialJson(json!({"system": "mine"})))
+            .match_body(Matcher::Json(request.clone()))
             .with_body("{}")
             .create();
         let (_tmp, claude) = signed_in_claude(&server, HOUR);
@@ -315,9 +318,38 @@ mod tests {
             p.port,
             "/v1/messages",
             &format!("x-api-key: {KEY}\r\nUser-Agent: claude-cli/2.1.304 (external, cli)\r\n"),
-            &json!({"model": "claude-haiku-4-5", "system": "mine", "messages": []}),
+            &request,
         );
         assert_eq!(status, 200);
+        upstream.assert();
+    }
+
+    #[test]
+    fn native_messages_keep_their_own_cache_breakpoints() {
+        let mut server = mockito::Server::new();
+        let marked = json!({"type":"text","text":"prefix","cache_control":{"type":"ephemeral"}});
+        let request = json!({"model":"claude-x","system":[marked, marked],
+            "messages":[{"role":"user","content":[marked, marked, {"type":"text","text":"new"}]}]});
+        let mut expected = request.clone();
+        expected["system"] = json!([
+            {"type":"text","text":"You are Claude Code, Anthropic's official CLI for Claude."},
+            marked, marked
+        ]);
+        let upstream = server
+            .mock("POST", "/v1/messages")
+            .match_query(Matcher::Any)
+            .match_body(Matcher::Json(expected))
+            .with_body("{}")
+            .create();
+        let (_tmp, claude) = signed_in_claude(&server, HOUR);
+        let p = run(vec![Box::new(claude)]);
+        let (status, _, body) = post(
+            p.port,
+            "/v1/messages",
+            &format!("x-api-key: {KEY}\r\n"),
+            &request,
+        );
+        assert_eq!(status, 200, "{body}");
         upstream.assert();
     }
 
@@ -431,6 +463,75 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         assert!(body.contains(r#""content":"hello""#), "{body}");
         assert!(body.trim_end().ends_with("data: [DONE]"), "{body}");
         upstream.assert();
+    }
+
+    #[test]
+    fn claude_caches_translated_prefixes_and_reports_reads_separately() {
+        let mut server = mockito::Server::new();
+        let cached = CLAUDE_HELLO.replace(
+            r#""input_tokens":3"#,
+            r#""input_tokens":3,"cache_read_input_tokens":5000,"cache_creation_input_tokens":200"#,
+        );
+        let upstream = server
+            .mock("POST", "/v1/messages")
+            .match_query(Matcher::Any)
+            .match_request(|req| {
+                let body: Value = serde_json::from_slice(req.body().unwrap()).unwrap();
+                let mark = json!({"type":"ephemeral"});
+                body["system"][1]["text"] == "rules"
+                    && body["system"][1]["cache_control"] == mark
+                    && body["messages"][0]["content"][0]["text"] == "hi"
+                    && body["messages"][0]["content"][0]["cache_control"] == mark
+                    && body.to_string().matches("cache_control").count() == 2
+            })
+            .with_header("content-type", "text/event-stream")
+            .with_body(cached)
+            .expect(3)
+            .create();
+        let (_tmp, claude) = signed_in_claude(&server, HOUR);
+        let p = run(vec![Box::new(claude)]);
+        let ask = |path, request| {
+            let (status, _, body) = post(p.port, path, &format!("x-api-key: {KEY}\r\n"), &request);
+            assert_eq!(status, 200, "{body}");
+            serde_json::from_str::<Value>(&body).unwrap()
+        };
+        let chat = ask(
+            "/v1/chat/completions",
+            json!({"model":"claude-x","messages":[
+            {"role":"system","content":"rules"},{"role":"user","content":"hi"}]}),
+        );
+        assert_eq!(chat["usage"]["prompt_tokens"], 5203);
+        assert_eq!(
+            chat["usage"]["prompt_tokens_details"]["cached_tokens"],
+            5000
+        );
+        let responses = ask(
+            "/v1/responses",
+            json!({"model":"claude-x","instructions":"rules","input":"hi"}),
+        );
+        assert_eq!(responses["usage"]["input_tokens"], 5203);
+        assert_eq!(
+            responses["usage"]["input_tokens_details"]["cached_tokens"],
+            5000
+        );
+        let gemini = ask(
+            "/v1beta/models/claude-x:generateContent",
+            json!({
+                "systemInstruction":{"parts":[{"text":"rules"}]},
+                "contents":[{"parts":[{"text":"hi"}]}]
+            }),
+        );
+        assert_eq!(gemini["usageMetadata"]["promptTokenCount"], 5203);
+        assert_eq!(gemini["usageMetadata"]["cachedContentTokenCount"], 5000);
+        upstream.assert();
+        let requests = recorded(&p);
+        assert_eq!(requests.len(), 3);
+        for r in requests {
+            assert_eq!(
+                (r.tokens.input, r.tokens.cache_read, r.tokens.cache_write_5m),
+                (3, 5000, 200)
+            );
+        }
     }
 
     #[test]
@@ -784,6 +885,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             .create();
         let messages = server
             .mock("POST", "/anthropic/v1/messages")
+            .match_request(|req| !req.utf8_lossy_body().unwrap().contains("cache_control"))
             .match_header("x-api-key", "zk-1")
             .match_header("anthropic-version", "2023-06-01")
             .with_body(CLAUDE_HELLO)
@@ -1002,6 +1104,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
     fn gemini_uses_the_upstream_token_counter_without_generating() {
         let mut server = mockito::Server::new();
         let upstream = server.mock("POST","/v1/messages/count_tokens")
+            .match_request(|req| !req.utf8_lossy_body().unwrap().contains("cache_control"))
             .match_query(Matcher::UrlEncoded("beta".into(),"true".into()))
             .match_body(Matcher::PartialJson(json!({"model":"claude-x","messages":[{"role":"user","content":[{"type":"text","text":"test"}]}]})))
             .with_body(r#"{"input_tokens":13}"#).expect(2).create();

@@ -251,3 +251,24 @@ impl Inference for ApiKey {
         })
     }
 }
+
+#[test]
+fn cache_marks_skip_thinking_empty_text_and_nested_content() {
+    for candidate in [
+        json!({"type":"text","text":"prefix"}),
+        json!({"type":"image","source":{}}),
+        json!({"type":"tool_use","id":"call"}),
+        json!({"type":"tool_result","content":[{"type":"text","text":"result"}]}),
+    ] {
+        let mut blocks = [
+            json!({"type":"text","text":"earlier"}),
+            candidate.clone(),
+            json!({"type":"thinking","thinking":"private"}),
+            json!({"type":"text","text":""}),
+        ];
+        let mut expected = blocks.clone();
+        expected[1]["cache_control"] = json!({"type":"ephemeral"});
+        mark_last_cacheable(blocks.iter_mut());
+        assert_eq!(blocks, expected);
+    }
+}
