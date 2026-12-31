@@ -686,6 +686,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn client_labels_and_session_digests_exclude_header_values() {
+        let mut head = Head {
+            method: "POST".into(),
+            path: "/".into(),
+            rest: vec![],
+            headers: vec![("user-agent".into(), "custom/private".into())],
+        };
+        assert_eq!(client_attribution(&head, None), None);
+        head.headers[0].1 = "Codex_cli_rs/private".into();
+        head.headers
+            .push(("Thread-Id".into(), "private-session".into()));
+        let attr = client_attribution(&head, Some("review")).unwrap();
+        assert_eq!(attr.application.as_deref(), Some("Codex"));
+        assert_eq!(attr.alias.as_deref(), Some("review"));
+        assert_eq!(attr.session_digest, Some(session_digest("private-session")));
+        assert!(!serde_json::to_string(&attr).unwrap().contains("private"));
+    }
+
+    #[test]
     fn betas_are_joined_once_each() {
         assert_eq!(
             merged_betas(Some("a,b"), Some("b, c")).as_deref(),

@@ -75,6 +75,13 @@ impl Backend for Host {
             }),
         })
     }
+    fn journal(&self, attempt: Attempt, entry: inferfolio::usage::requests::Entry) {
+        assert_eq!(
+            entry.attribution.and_then(|a| a.alias).as_deref(),
+            self.scoped.then_some("review")
+        );
+        self.attempted(attempt, entry.request);
+    }
     fn attempted(&self, attempt: Attempt, request: Request) {
         self.told.send((attempt, request)).unwrap();
     }
