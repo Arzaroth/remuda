@@ -63,7 +63,7 @@ pub(super) fn client() -> Option<&'static reqwest::blocking::Client> {
 
 /// Client headers the upstream reads, sent on when the upstream does not set
 /// its own.
-const PASSED: &[&str] = &[
+pub(super) const PASSED: &[&str] = &[
     "anthropic-version",
     "openai-beta",
     "accept",
@@ -577,13 +577,10 @@ const KEPT_BODY: usize = 8 << 20;
 
 /// The models of every provider with an active login, in the shape the
 /// client asked for.
-fn model_ids<'a>(
-    backend: &'a impl Backend,
-    scope: Option<&'a Scope>,
-) -> Vec<(&'static str, &'a str)> {
+pub(super) fn model_ids(backend: &impl Backend, scope: Option<&Scope>) -> Vec<(String, String)> {
     let mut ids = Vec::new();
     if let Some(scope) = scope {
-        ids.extend(scope.aliases.iter().map(|a| ("remuda", a.as_str())));
+        ids.extend(scope.aliases.iter().map(|a| ("remuda".into(), a.clone())));
     } else {
         for p in backend.providers() {
             let live = matches!(p.live(), Ok(Some(_)));
@@ -592,7 +589,7 @@ fn model_ids<'a>(
             }
             for m in route::models(p.id()) {
                 if !p.formats(route::bare(m)).is_empty() {
-                    ids.push((p.id(), *m));
+                    ids.push((p.id().into(), (*m).into()));
                 }
             }
         }
@@ -600,9 +597,8 @@ fn model_ids<'a>(
     ids
 }
 
-pub fn gemini_models(backend: &impl Backend, scope: Option<&Scope>) -> Vec<Value> {
-    model_ids(backend, scope)
-        .into_iter()
+pub fn gemini_models(ids: Vec<(String, String)>) -> Vec<Value> {
+    ids.into_iter()
         .map(|(_, id)| {
             json!({
                 "name":format!("models/{id}"),"displayName":id,
@@ -612,8 +608,7 @@ pub fn gemini_models(backend: &impl Backend, scope: Option<&Scope>) -> Vec<Value
         .collect()
 }
 
-pub fn models(backend: &impl Backend, anthropic: bool, scope: Option<&Scope>) -> Value {
-    let ids = model_ids(backend, scope);
+pub fn models(ids: Vec<(String, String)>, anthropic: bool) -> Value {
     if anthropic {
         let data: Vec<Value> = ids
             .iter()

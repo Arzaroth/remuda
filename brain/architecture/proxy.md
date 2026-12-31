@@ -151,6 +151,37 @@ each address it listens on besides loopback. The places are
 `Places::etc`, `Places::search`, `Places::route` and `Places::lan_address`:
 a temporary directory, none, a missing file and no address in tests.
 
+## One-hop dispatch
+
+[DEC-20261230-cae0ae](../decisions/DEC-20261230-cae0ae-proxy-mesh.md)
+keeps the [library hook](../../crates/remuda-proxy/src/mesh.rs) optional.
+The [listener](../../crates/remuda-proxy/src/listen.rs) authenticates first.
+Only unrestricted loopback inference and model lists consult the gateway.
+The separate mesh paths require HTTPS off loopback and an incoming grant.
+They never re-enter dispatch. Gemini methods are normalized once. Only
+the executing instance translates formats and records provider usage.
+
+[Remuda](../../src/serve/mesh.rs) fetches authenticated
+`GET /mesh/v1/capabilities` at pairing and on a background cycle with a
+20 second pause. Reports cover the protocol and version, streaming, client
+formats, live provider IDs and sample models or scoped aliases. Destination
+names need a separate grant. Reports expire after 60 seconds. A failed
+connection can suppress further attempts for ten seconds. An unknown
+capability allows trying the peer, which always rechecks authorization.
+
+The [transport](../../src/serve/mesh/transport.rs) sends the original
+inference request to a fixed `/mesh/v1` path with the peer key and selected
+client headers. It disables redirects, automatic retries and system proxies.
+Only a connection failure before submission or an explicit preflight
+`X-Remuda-Declined` response can advance, subject to the selected switches.
+The executing proxy strips that header from provider replies. Forward
+response bytes as read, flushing each chunk. A failed client write drops
+the peer response. The gateway waits up to 120 seconds for response headers
+and for each read. A timeout after sending ends the attempt without replay.
+[Tests](../../src/serve/mesh/tests.rs) hold the last SSE
+event until the tool receives the first and exercise pin rotation, dropped
+requests, client cancellation, idle and active streams, truncated replies and local failover.
+
 ## Scoped keys (`scoped.rs`)
 
 `settings::File` keeps scoped credentials in `scopedKeys` alongside the

@@ -8,6 +8,7 @@ mod forward;
 pub mod http;
 mod journal;
 mod listen;
+pub mod mesh;
 mod ping;
 mod provider;
 pub mod route;
@@ -89,6 +90,10 @@ pub struct Attempt {
 /// The host supplies a stable set of providers. Authentication runs on
 /// every request and returns a key identifier suitable for the journal.
 pub trait Backend: Send + Sync {
+    fn mesh(&self) -> Option<&dyn mesh::Mesh> {
+        None
+    }
+
     type Provider: Provider + ?Sized;
     fn tls(&self, _peer: std::net::IpAddr) -> anyhow::Result<Option<tls::Files>> {
         Ok(None)

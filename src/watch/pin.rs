@@ -12,7 +12,7 @@ struct Pin {
     provider: Arc<CryptoProvider>,
 }
 
-pub(super) fn config(fingerprint: &str) -> anyhow::Result<ClientConfig> {
+pub(crate) fn config(fingerprint: &str) -> anyhow::Result<ClientConfig> {
     anyhow::ensure!(
         fingerprint.len() == 64 && fingerprint.bytes().all(|b| b.is_ascii_hexdigit()),
         "expected the full 64-digit SHA-256 fingerprint from the server"

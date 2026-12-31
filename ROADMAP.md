@@ -24,43 +24,13 @@ beside it as an optional field. What is left:
   ([brain/features/run.md](brain/features/run.md)), and an API key handed to
   its CLI in the environment.
 
-## Hub and satellites
+## Proxy mesh
 
-Every account is signed in on one machine only, the hub, which runs remuda.
-Other machines, the satellites, point to it. A satellite may run remuda as
-well, only to apply that setup: the local remuda connects to the hub and takes
-what it needs. It is meant for a direct LAN or a tailnet (Tailscale, NetBird),
-never the open internet.
-
-Two ways to do it, which do not keep the same rules:
-
-- **The hub hands over credentials.** A satellite fetches the active login's
-  credential file and writes it into its CLI's files. Then a satellite's CLI
-  refreshes on its own and rotates the refresh token behind the hub's back,
-  which breaks "never lose a refresh token". It only holds if satellites get
-  an access token and no refresh token, and fetch a new one from the hub
-  before it expires, and Claude Code and Codex have to cope with a credential
-  that has no refresh token.
-- **The hub proxies the API.** The satellite's CLI talks to the hub
-  (`ANTHROPIC_BASE_URL`, Codex's base URL setting) and the hub adds the active
-  login's token to each request. Tokens never leave the hub, and switching on
-  the hub switches every satellite at once. Then remuda runs an HTTP proxy that
-  streams responses, and it has to check that each CLI still works when its
-  base URL is changed while signed in with OAuth.
-
-Either way, the hub listens beyond `127.0.0.1`, which the page refuses to do
-today: it needs a bind address the user chooses, a pairing step that gives each
-satellite its own token (revocable, never on a command line), and, on a plain
-LAN with no tailnet, TLS or a warning that traffic is in clear.
-
-The proxy exists ([brain/features/proxy.md](brain/features/proxy.md)):
-it spends the active login of whichever CLI a model names, with per-client
-keys made on the page, and can listen on every interface, warning that
-traffic is in clear and showing the firewall commands that open its port. It
-translates between formats, so any client reaches any provider. What the
-second way still needs is TLS, a satellite-side remuda that sets its
-CLIs up, and a choice of LAN interface on a machine with several: today the
-address shown and the ufw rule follow the default route.
+[One-hop proxy routing](brain/features/proxy.md#proxy-mesh) lets a machine
+with all provider logins serve others. Each gateway can instead combine
+several peers with its own local logins. Pairing is manual. Possible future
+work includes session affinity and load balancing across independent peers.
+Provider credential synchronization remains outside the mesh.
 
 ## Another machine: what is left
 

@@ -351,6 +351,13 @@ pub struct Inputs {
 }
 
 impl Inputs {
+    pub fn exhausted(&self, name: &str) -> bool {
+        let Some(reading) = self.figures.as_ref().ok().and_then(|map| map.get(name)) else {
+            return false;
+        };
+        matches!(auto::current(reading, self.now.timestamp()), Figures::Known(ws) if auto::counted(&ws).any(|w| w.used >= 100))
+    }
+
     pub fn retain(&mut self, eligible: impl Fn(&Account) -> bool) {
         self.accounts.retain(eligible);
     }
@@ -759,6 +766,38 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
         assert!(configured(&e.store).is_err());
         assert!(load(&e.store).is_err());
+    }
+
+    #[test]
+    fn mesh_quota_uses_extra_limits_only_when_they_stand_alone() {
+        let e = env(&OFFLINE);
+        let mut inputs = Inputs::read(
+            &e.store,
+            "claude",
+            &e.tmp.path().join("config.toml"),
+            &e.tmp.path().join("usage.json"),
+        )
+        .unwrap();
+        let extra = auto::Window {
+            title: "monthly".into(),
+            minutes: None,
+            used: 100,
+            resets_at: None,
+            planned_at: None,
+            extra: true,
+        };
+        let account = auto::Window {
+            extra: false,
+            used: 50,
+            ..extra.clone()
+        };
+        inputs.figures = Ok(BTreeMap::from([
+            ("only".into(), Figures::Known(vec![extra.clone()])),
+            ("mixed".into(), Figures::Known(vec![extra, account])),
+        ]));
+        assert!(inputs.exhausted("only"));
+        assert!(!inputs.exhausted("mixed"));
+        assert!(!inputs.exhausted("missing"));
     }
 
     #[test]

@@ -84,7 +84,7 @@ pub fn next_start(s: &Schedule, now: &Zoned) -> Option<Zoned> {
 
 /// The account's own windows; a model's or a feature's limit only when the
 /// account has no other, as Codex's monthly one.
-fn counted(windows: &[Window]) -> impl Iterator<Item = &Window> {
+pub(crate) fn counted(windows: &[Window]) -> impl Iterator<Item = &Window> {
     let account = windows.iter().any(|w| !w.extra);
     windows.iter().filter(move |w| !account || !w.extra)
 }

@@ -57,6 +57,7 @@ const PLACES: Record<Exclude<Route['page'], 'cli'>, string> = {
   quota: 'Quota',
   routing: 'Routing',
   proxy: 'API proxy',
+  mesh: 'Proxy mesh',
   remote: 'Remote access',
   log: 'Log',
   status: 'Status',
@@ -161,6 +162,9 @@ export function Sidebar(props: { onAdd: () => void }) {
               <span class="nav-dot" classList={{ good: !!s().proxy?.enabled }} />
               <span class="sr">{s().proxy?.enabled ? 'on' : 'off'}</span>
             </PlaceLink>
+          </Show>
+          <Show when={s().proxy && !s().remote.here}>
+            <PlaceLink to={{ page: 'mesh' }} icon="M2 8h4v4H2zM14 2h4v4h-4zM14 14h4v4h-4zM6 10c6 0 2-6 8-6M6 10c6 0 2 6 8 6" />
           </Show>
           <PlaceLink to={{ page: 'remote' }} icon="M3 4h14v9H3zM7 17h6M10 13v4">
             <span class="nav-dot" classList={{ good: s().remote.on }} />
