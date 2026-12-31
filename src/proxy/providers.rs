@@ -54,6 +54,31 @@ impl Inference for Claude {
     fn shape(&self, _format: Format, body: &mut Value, user_agent: Option<&str>) -> Result<()> {
         remuda_proxy::claude::shape(body, user_agent)
     }
+
+    fn cache_prompt(&self, body: &mut Value, _session_id: Option<&str>, _upstream: &mut Upstream) {
+        if let Some(system) = body.get_mut("system").and_then(Value::as_array_mut) {
+            mark_last_cacheable(system.iter_mut());
+        }
+        if let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) {
+            mark_last_cacheable(
+                messages
+                    .iter_mut()
+                    .filter_map(|m| m["content"].as_array_mut())
+                    .flatten(),
+            );
+        }
+    }
+}
+
+fn mark_last_cacheable<'a>(mut blocks: impl DoubleEndedIterator<Item = &'a mut Value>) {
+    let block = blocks.rfind(|block| match block["type"].as_str() {
+        Some("text") => block["text"].as_str().is_some_and(|text| !text.is_empty()),
+        Some("image" | "tool_use" | "tool_result") => true,
+        _ => false,
+    });
+    if let Some(block) = block {
+        block["cache_control"] = json!({"type": "ephemeral"});
+    }
 }
 
 impl Inference for Codex {
