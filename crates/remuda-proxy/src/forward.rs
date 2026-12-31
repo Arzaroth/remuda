@@ -376,9 +376,18 @@ fn exchange<P: Provider + ?Sized>(
     }
     let streamed = call.body.get("stream").and_then(Value::as_bool) == Some(true);
     let collect = !translated && streamed && !asked_stream && target == Format::Responses;
-    let upstream = p
+    let mut upstream = p
         .upstream(&creds, target, &model)
         .ok_or_else(|| refuse(503, format!("the active {} login holds no token", p.name())))?;
+    if !call.count_tokens
+        && let Some((_, conversation)) = &translation
+    {
+        p.cache_prompt(
+            &mut call.body,
+            conversation.session_id.as_deref(),
+            &mut upstream,
+        );
+    }
     let mut url = upstream.url;
     if call.count_tokens {
         let (path, query) = url

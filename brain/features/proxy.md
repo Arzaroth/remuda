@@ -152,6 +152,18 @@ loses Claude's thinking on the turn after a tool call; and `count_tokens`
 works only on a provider that takes Anthropic requests. A request that Codex gets without
 `stream: true` is streamed from Codex all the same and answered whole.
 
+### Prompt caching
+
+When Claude Code sends a session UUID in its JSON user metadata, Remuda
+passes that UUID to Codex so repeated turns can reuse the prompt. The device
+and account identifiers stay out of the translated request.
+
+For Chat, Responses and Gemini requests translated to Claude, Remuda marks
+the system prompt and conversation for [ephemeral caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+Short prefixes may fall below the model's minimum. Cache writes can cost
+more than ordinary input and hits can reduce the cost of later turns.
+Native Messages clients keep their own cache settings.
+
 ## Access keys
 
 The card makes keys (`rmd-` and 32 random bytes), shows one masked with a
@@ -262,6 +274,7 @@ never holds a key, a token or anything a request said.
 
 ## Sources
 
+- [Prompt cache adapters](../../src/proxy/providers.rs) and [mock cache and usage tests](../../src/proxy/mod.rs)
 - [src/proxy/](../../src/proxy/), [src/serve/traffic.rs](../../src/serve/traffic.rs), [its tests](../../src/serve/traffic/tests.rs)
 - [Attempts of one request](../../crates/remuda-proxy/tests/attempts.rs)
 - [web/src/components/Proxy.tsx](../../web/src/components/Proxy.tsx)

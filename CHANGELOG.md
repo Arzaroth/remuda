@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code can reuse cached prompts on Codex across turns in the same
+  session. The proxy also marks reusable prefixes when translating Chat,
+  Responses and Gemini requests to Claude.
+
 ## [0.60.0] - 2026-12-31
 
 ### Added

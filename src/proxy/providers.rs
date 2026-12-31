@@ -28,6 +28,9 @@ pub trait Inference: Provider {
     fn shape(&self, _format: Format, _body: &mut Value, _user_agent: Option<&str>) -> Result<()> {
         Ok(())
     }
+    /// Configure prompt caching for a translated generation request.
+    fn cache_prompt(&self, _body: &mut Value, _session_id: Option<&str>, _upstream: &mut Upstream) {
+    }
 }
 
 impl Inference for Cursor {}
@@ -50,6 +53,31 @@ impl Inference for Claude {
 
     fn shape(&self, _format: Format, body: &mut Value, user_agent: Option<&str>) -> Result<()> {
         remuda_proxy::claude::shape(body, user_agent)
+    }
+
+    fn cache_prompt(&self, body: &mut Value, _session_id: Option<&str>, _upstream: &mut Upstream) {
+        if let Some(system) = body.get_mut("system").and_then(Value::as_array_mut) {
+            mark_last_cacheable(system.iter_mut());
+        }
+        if let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) {
+            mark_last_cacheable(
+                messages
+                    .iter_mut()
+                    .filter_map(|m| m["content"].as_array_mut())
+                    .flatten(),
+            );
+        }
+    }
+}
+
+fn mark_last_cacheable<'a>(mut blocks: impl DoubleEndedIterator<Item = &'a mut Value>) {
+    let block = blocks.rfind(|block| match block["type"].as_str() {
+        Some("text") => block["text"].as_str().is_some_and(|text| !text.is_empty()),
+        Some("image" | "tool_use" | "tool_result") => true,
+        _ => false,
+    });
+    if let Some(block) = block {
+        block["cache_control"] = json!({"type": "ephemeral"});
     }
 }
 
@@ -102,6 +130,21 @@ impl Inference for Codex {
             fields.remove(drop);
         }
         Ok(())
+    }
+
+    fn cache_prompt(&self, body: &mut Value, session_id: Option<&str>, upstream: &mut Upstream) {
+        let Some(id) = session_id else { return };
+        upstream.headers.push(("session-id", id.to_owned()));
+        if let Some(text) = body["instructions"].as_str().filter(|s| !s.is_empty()) {
+            let developer = json!({
+                "type": "message", "role": "developer",
+                "content": [{"type": "input_text", "text": text}]
+            });
+            if let Some(input) = body["input"].as_array_mut() {
+                input.insert(0, developer);
+                body["instructions"] = json!("");
+            }
+        }
     }
 }
 
@@ -206,5 +249,26 @@ impl Inference for ApiKey {
             url: format!("{}{path}", self.api_base()),
             headers,
         })
+    }
+}
+
+#[test]
+fn cache_marks_skip_thinking_empty_text_and_nested_content() {
+    for candidate in [
+        json!({"type":"text","text":"prefix"}),
+        json!({"type":"image","source":{}}),
+        json!({"type":"tool_use","id":"call"}),
+        json!({"type":"tool_result","content":[{"type":"text","text":"result"}]}),
+    ] {
+        let mut blocks = [
+            json!({"type":"text","text":"earlier"}),
+            candidate.clone(),
+            json!({"type":"thinking","thinking":"private"}),
+            json!({"type":"text","text":""}),
+        ];
+        let mut expected = blocks.clone();
+        expected[1]["cache_control"] = json!({"type":"ephemeral"});
+        mark_last_cacheable(blocks.iter_mut());
+        assert_eq!(blocks, expected);
     }
 }
