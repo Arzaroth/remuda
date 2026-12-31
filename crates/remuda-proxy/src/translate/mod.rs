@@ -117,6 +117,7 @@ impl Effort {
 /// A request, whatever format it came in.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Conversation {
+    pub session_id: Option<String>,
     pub model: String,
     pub system: Vec<String>,
     pub turns: Vec<Turn>,

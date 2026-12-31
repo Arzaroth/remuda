@@ -49,6 +49,9 @@ impl remuda_proxy::Provider for dyn Inference + '_ {
     fn shape(&self, format: Format, body: &mut Value, user_agent: Option<&str>) -> Result<()> {
         Inference::shape(self, format, body, user_agent)
     }
+    fn cache_prompt(&self, body: &mut Value, session_id: Option<&str>, upstream: &mut Upstream) {
+        Inference::cache_prompt(self, body, session_id, upstream);
+    }
 }
 
 pub fn ping(p: &dyn Inference, creds: &Value) -> Result<&'static str> {

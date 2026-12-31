@@ -360,7 +360,20 @@ fn responses(body: &Map<String, Value>, c: &mut Conversation) -> Result<()> {
     Ok(())
 }
 
+fn claude_code_session(body: &Map<String, Value>) -> Option<String> {
+    let user = body.get("metadata")?.get("user_id")?.as_str()?;
+    let metadata: Value = serde_json::from_str(user).ok()?;
+    let id = metadata.get("session_id")?.as_str()?;
+    let valid = id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        });
+    valid.then(|| id.to_owned())
+}
+
 fn messages(body: &Map<String, Value>, c: &mut Conversation) -> Result<()> {
+    c.session_id = claude_code_session(body);
     c.max_tokens = body.get("max_tokens").and_then(Value::as_u64);
     c.stop = stops(body.get("stop_sequences"));
     match body.get("system") {

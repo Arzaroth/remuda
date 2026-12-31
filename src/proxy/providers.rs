@@ -28,6 +28,9 @@ pub trait Inference: Provider {
     fn shape(&self, _format: Format, _body: &mut Value, _user_agent: Option<&str>) -> Result<()> {
         Ok(())
     }
+    /// Configure prompt caching for a translated generation request.
+    fn cache_prompt(&self, _body: &mut Value, _session_id: Option<&str>, _upstream: &mut Upstream) {
+    }
 }
 
 impl Inference for Cursor {}
@@ -102,6 +105,21 @@ impl Inference for Codex {
             fields.remove(drop);
         }
         Ok(())
+    }
+
+    fn cache_prompt(&self, body: &mut Value, session_id: Option<&str>, upstream: &mut Upstream) {
+        let Some(id) = session_id else { return };
+        upstream.headers.push(("session-id", id.to_owned()));
+        if let Some(text) = body["instructions"].as_str().filter(|s| !s.is_empty()) {
+            let developer = json!({
+                "type": "message", "role": "developer",
+                "content": [{"type": "input_text", "text": text}]
+            });
+            if let Some(input) = body["input"].as_array_mut() {
+                input.insert(0, developer);
+                body["instructions"] = json!("");
+            }
+        }
     }
 }
 

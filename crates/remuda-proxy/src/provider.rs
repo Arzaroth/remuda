@@ -79,4 +79,7 @@ pub trait Provider {
     fn shape(&self, _format: Format, _body: &mut Value, _user_agent: Option<&str>) -> Result<()> {
         Ok(())
     }
+    /// Configure prompt caching for a translated generation request.
+    fn cache_prompt(&self, _body: &mut Value, _session_id: Option<&str>, _upstream: &mut Upstream) {
+    }
 }
