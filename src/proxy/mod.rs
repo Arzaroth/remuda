@@ -460,6 +460,87 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         );
     }
 
+    const SESSION: &str = "af21312e-3837-41bb-b709-a0d37a95327d";
+
+    fn claude_code_request(model: &str) -> Value {
+        let user = json!({"device_id": "private-device", "account_uuid": "private-account",
+                          "session_id": SESSION, "cc_entrypoint": "sdk-cli"});
+        json!({"model": model, "max_tokens": 100, "metadata": {"user_id": user.to_string()},
+               "system": [{"type":"text","text":"first"}, {"type":"text","text":"second"}],
+               "messages": [{"role":"user","content":"hi"}]})
+    }
+
+    #[test]
+    fn codex_caches_only_the_session_and_translated_prompt() {
+        let mut server = mockito::Server::new();
+        let upstream = server.mock("POST", "/responses")
+            .match_header("session-id", SESSION)
+            .match_header("thread-id", Matcher::Missing)
+            .match_header("session_id", Matcher::Missing)
+            .match_request(|req| {
+                let body: Value = serde_json::from_slice(req.body().unwrap()).unwrap();
+                body["instructions"] == ""
+                    && body["input"][0] == json!({"type":"message","role":"developer",
+                        "content":[{"type":"input_text","text":"first\n\nsecond"}]})
+                    && body["input"][1]["role"] == "user"
+                    && !body.to_string().contains("private-")
+                    && body.get("metadata").is_none()
+            })
+            .with_body("data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":5010,\"input_tokens_details\":{\"cached_tokens\":5000},\"output_tokens\":1}}}\n\n")
+            .expect(2).create();
+        let (_tmp, codex) = signed_in_codex(&server);
+        let p = run(vec![Box::new(codex)]);
+        let mut request = claude_code_request("gpt-5");
+        for _ in 0..2 {
+            let (status, _, body) = post(
+                p.port,
+                "/v1/messages",
+                &format!("x-api-key: {KEY}\r\nsession-id: ignored\r\nthread-id: ignored\r\n"),
+                &request,
+            );
+            assert_eq!(status, 200, "{body}");
+            let body: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body["usage"]["input_tokens"], 10);
+            assert_eq!(body["usage"]["cache_read_input_tokens"], 5000);
+            request["messages"] = json!([{"role":"user","content":"hi"},
+                {"role":"assistant","content":"hey"},{"role":"user","content":"again"}]);
+        }
+        upstream.assert();
+    }
+
+    #[test]
+    fn invalid_session_metadata_is_ignored() {
+        let mut server = mockito::Server::new();
+        let upstream = server
+            .mock("POST", "/responses")
+            .match_header("session-id", Matcher::Missing)
+            .match_body(Matcher::PartialJson(
+                json!({"instructions":"first\n\nsecond"}),
+            ))
+            .with_body("data: {\"type\":\"response.completed\",\"response\":{}}\n\n")
+            .expect(4)
+            .create();
+        let (_tmp, codex) = signed_in_codex(&server);
+        let p = run(vec![Box::new(codex)]);
+        for user in [
+            "not JSON",
+            "{}",
+            r#"{"session_id":"bad\r\nX-Test: 1"}"#,
+            r#"{"session_id":"not-a-uuid"}"#,
+        ] {
+            let mut request = claude_code_request("gpt-5");
+            request["metadata"]["user_id"] = json!(user);
+            let (status, _, body) = post(
+                p.port,
+                "/v1/messages",
+                &format!("x-api-key: {KEY}\r\n"),
+                &request,
+            );
+            assert_eq!(status, 200, "{body}");
+        }
+        upstream.assert();
+    }
+
     #[test]
     fn claude_code_reaches_codex_through_translation() {
         let mut server = mockito::Server::new();
@@ -822,6 +903,14 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
     #[test]
     fn opencode_sends_each_family_to_its_makers_path() {
         let mut server = mockito::Server::new();
+        let translated = server
+            .mock("POST", "/openai/v1/responses")
+            .match_header("session-id", Matcher::Missing)
+            .match_body(Matcher::PartialJson(
+                json!({"instructions":"first\n\nsecond"}),
+            ))
+            .with_body("data: {\"type\":\"response.completed\",\"response\":{}}\n\n")
+            .create();
         let mocks = [
             server
                 .mock("POST", "/anthropic/v1/messages")
@@ -846,6 +935,14 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             .inferring_at(&server.url());
         let p = run(vec![Box::new(opencode)]);
         let auth = format!("Authorization: Bearer {KEY}\r\n");
+        let (status, _, body) = post(
+            p.port,
+            "/v1/messages",
+            &auth,
+            &claude_code_request("opencode/gpt-5"),
+        );
+        assert_eq!(status, 200, "{body}");
+        translated.assert();
         let send = |path: &str, model: &str| post(p.port, path, &auth, &json!({"model": model})).0;
         assert_eq!(send("/v1/messages", "opencode/claude-sonnet-4-5"), 200);
         assert_eq!(send("/v1/responses", "opencode/gpt-5"), 200);
@@ -861,6 +958,10 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         let mut server = mockito::Server::new();
         let upstream = server
             .mock("POST", "/responses")
+            .match_header("session_id", "s-1")
+            .match_body(Matcher::PartialJson(
+                json!({"input":"hi","instructions":"native"}),
+            ))
             .match_request(|req| {
                 let body: Value = serde_json::from_slice(req.body().unwrap()).unwrap();
                 [
@@ -890,7 +991,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             p.port,
             "/v1/responses",
             &format!("Authorization: Bearer {KEY}\r\nsession_id: s-1\r\n"),
-            &json!({"model": "gpt-5", "input": "hi", "stream": true, "temperature": 1, "top_p": 1,
+            &json!({"model": "gpt-5", "input": "hi", "instructions": "native", "stream": true, "temperature": 1, "top_p": 1,
                     "max_output_tokens": 9, "previous_response_id": "r0", "stream_options": {}}),
         );
         assert_eq!(status, 200, "{body}");
