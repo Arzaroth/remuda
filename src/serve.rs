@@ -1839,6 +1839,11 @@ impl proxy::Backend for App {
         self.traffic.note(attempt, &request);
         self.record(request);
     }
+
+    fn journal(&self, attempt: proxy::Attempt, entry: inferfolio::usage::requests::Entry) {
+        self.traffic.note(attempt, &entry.request);
+        let _ = inferfolio::usage::requests::append_entry(self.store.root(), &entry);
+    }
 }
 
 #[cfg(test)]

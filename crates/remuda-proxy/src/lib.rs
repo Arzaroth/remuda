@@ -165,6 +165,9 @@ pub trait Backend: Send + Sync {
     fn attempted(&self, _attempt: Attempt, request: inferfolio::usage::requests::Request) {
         self.record(request);
     }
+    fn journal(&self, attempt: Attempt, entry: inferfolio::usage::requests::Entry) {
+        self.attempted(attempt, entry.request);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
