@@ -7,6 +7,9 @@
 - **Proxy mesh** keeps tools on localhost while Remuda selects a paired
   machine or executes locally. Inspect capabilities and shared routes,
   reorder peers, simulate failures and stream responses through one hop.
+  Each machine uses its own provider logins. Connection failures before
+  sending a request allow fallback by default. You can also enable fallback
+  for quota and availability checks. Interrupted streams are never replayed.
 
 ### Changed
 
@@ -18,6 +21,11 @@
   between outcomes and token usage, or isolate one series.
 - Remote access groups addresses by interface and distinguishes direct
   HTTP from a reverse proxy on the same machine.
+
+### Fixed
+
+- Proxy request totals use the same local dates as the daily chart.
+- Charts resume from the visible values when an update interrupts an animation.
 
 ## [0.59.0] - 2026-12-29
 
