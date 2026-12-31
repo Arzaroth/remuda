@@ -15,8 +15,10 @@
 | Planned quota resets | [web-page.md](web-page.md#planned-resets) | `reset plan`, `reset list`, `reset cancel`, Quota |
 | Keep-warm | [keep-warm.md](keep-warm.md) | `serve`, `auto`, `[warm]` in `config.toml` |
 | The local page | [web-page.md](web-page.md) | `serve`, `open`, the service |
+| Daily charts, spend breakdowns and proxy requests | [Usage](web-page.md#usage) | The page's Usage view |
 | The page from other machines | [web-page.md](web-page.md#remote-access) | `remote`, the page's Remote access view |
 | API proxy and self-signed HTTPS for OpenAI, Anthropic and Gemini clients | [proxy.md](proxy.md) | `serve`, `proxy-https`, the page's API proxy card |
+| Peer discovery, route ordering and local fallback | [Proxy mesh](proxy.md#proxy-mesh) | [The local mesh editor](web-page.md#proxy-mesh) |
 | The log | [log.md](log.md) | `log`, the page's Log |
 | The doctor | [doctor.md](doctor.md) | `doctor`, the page's Status |
 | Running without switching, and pins | [run.md](run.md) | `run`, `pin`, `shell-init`, `remuda claude <name>` |

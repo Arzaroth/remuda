@@ -470,7 +470,9 @@ for up to an hour. Each login's actual limits still apply.
 Its Usage tab shows what was spent, per CLI, model and login, priced by
 TokenGauge (0.52 or later, which remuda runs for it), and what the API proxy
 answered: requests, outcomes, speed, latency and tokens per model, login and
-key. Spend is put to a login from what remuda records as it switches and runs
+key. Switch the daily chart between lines and stacked bars. You can group
+the Spend table by model, CLI, login or day independently of the chart.
+Spend is put to a login from what remuda records as it switches and runs
 CLIs, so it starts from when you install this version.
 Its Value view turns that into what a week of each login bought: API dollars
 per percent of the weekly allowance, week by week, so a plan whose limits were
@@ -693,9 +695,16 @@ alias `claude-opus-5-5` and a key whose only alias, and fallback, it is.
 Claude Code needs only the base URL and the key: its background requests for
 other models are answered by Opus.
 
-With an unrestricted key, the model name picks the CLI whose login answers (`claude-*` Claude Code,
+With an unrestricted local key, [Proxy mesh](#keep-tools-on-localhost-with-proxy-mesh)
+can send a request to a paired machine. If the key used to pair that machine
+is scoped, the peer resolves the requested alias or its configured fallback.
+The key and alias policies select an allowed account, which may differ from
+the active login.
+
+When the key on the machine that answers is unrestricted, the model name
+selects the CLI (`claude-*` Claude Code,
 `gpt-*` Codex, `grok-*`, `kimi-*`, `glm-*`, or `provider/model`, which opencode
-Go needs), and the request spends that CLI's active login: `remuda use`
+Go needs). The proxy uses that CLI's active login, so `remuda use`
 switches the proxy too. When its access token expires, the next request
 renews it immediately unless active refresh is off or a session holds it.
 If the login needs a new sign-in, the error names the command to run on
@@ -814,6 +823,11 @@ A peer sees each request sent to it and executes it directly. Credentials
 for the provider stay there. Connection failures allow fallback by default.
 Quota and provider declines before execution are opt-in. The gateway never
 replays a partial reply. See [proxy mesh](brain/features/proxy.md#proxy-mesh).
+
+**Before downgrading a remote-only gateway**, switch **API proxy** to
+**Off** in the local console and keep it off while running the older
+version. Stopping the service alone leaves the saved setting unchanged.
+On restart, older versions ignore mesh routes and can run requests locally.
 
 ## How a switch works
 
@@ -941,6 +955,7 @@ copilot/<name>.json       {"key": ...}, a GitHub token
 .proxy.json               proxy keys, port and HTTP listener settings
 .proxy.local.json         certificate paths, HTTPS listener settings, public URL and renewal grants
 .proxy-tls/               generated certificates and private keys, one directory per generation
+.mesh.json                private peer keys, certificate pins, route order, fallback and incoming grants
 .watch.json               watched machines, proxy keys, optional pins and last results
 .sign-in-notices.json     last desktop reminder for each local login
 .dirs.json                where the last interactive command found each
