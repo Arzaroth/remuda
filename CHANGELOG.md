@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- TokenGauge can identify the selected proxy alias, recognized client and matching session across fallback attempts.
+
 ### Fixed
 
 - Claude Code can reuse cached prompts on Codex across turns in the same

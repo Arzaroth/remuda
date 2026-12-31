@@ -435,6 +435,16 @@ input fresh, as the store format counts it: the decoders' input includes
 cached tokens, so the cache reads and writes are taken out. A cache write
 counts as the 5-minute kind.
 
+## Usage attribution
+
+Each billed attempt retains its selected scoped alias alongside the resolved
+provider, model and login. A known client gets a fixed application label.
+For session matching the journal carries a digest of the first nonempty
+`session_id`, `session-id` or `thread-id` header. Raw headers and arbitrary
+user agents stay out of attribution. Older journal readers ignore these fields.
+See [forwarding](../../crates/remuda-proxy/src/forward.rs) and
+[retry tests](../../crates/remuda-proxy/tests/attempts.rs).
+
 ## Sources
 
 - [Cache policies and block tests](../../src/proxy/providers.rs) and [mock endpoint tests](../../src/proxy/mod.rs) `codex_caches_only_the_session_and_translated_prompt` and `claude_caches_translated_prefixes_and_reports_reads_separately`
