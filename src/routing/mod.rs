@@ -769,6 +769,38 @@ mod tests {
     }
 
     #[test]
+    fn mesh_quota_uses_extra_limits_only_when_they_stand_alone() {
+        let e = env(&OFFLINE);
+        let mut inputs = Inputs::read(
+            &e.store,
+            "claude",
+            &e.tmp.path().join("config.toml"),
+            &e.tmp.path().join("usage.json"),
+        )
+        .unwrap();
+        let extra = auto::Window {
+            title: "monthly".into(),
+            minutes: None,
+            used: 100,
+            resets_at: None,
+            planned_at: None,
+            extra: true,
+        };
+        let account = auto::Window {
+            extra: false,
+            used: 50,
+            ..extra.clone()
+        };
+        inputs.figures = Ok(BTreeMap::from([
+            ("only".into(), Figures::Known(vec![extra.clone()])),
+            ("mixed".into(), Figures::Known(vec![extra, account])),
+        ]));
+        assert!(inputs.exhausted("only"));
+        assert!(!inputs.exhausted("mixed"));
+        assert!(!inputs.exhausted("missing"));
+    }
+
+    #[test]
     fn quota_for_a_previous_occupant_is_not_reused_by_a_new_grant() {
         let e = env(&OFFLINE);
         e.stored("team", "replacement", HOUR);

@@ -34,6 +34,7 @@ describe('mesh priority', () => {
       const attempt = ['This machine attempts the request without preflight.'];
       expect(preview(['local'], enabled, reason)).toEqual(attempt);
       expect(preview(order, enabled, reason, 'local')).toEqual(attempt);
+      expect(preview(['local', 'server'], fallback, reason)).toEqual(['This machine attempts the request.']);
       expect(preview(['local', 'server'], enabled, reason).at(-1)).toBe('server handles the request.');
     }
   });

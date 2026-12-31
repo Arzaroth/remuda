@@ -260,6 +260,9 @@ fn capabilities_are_scoped_and_settings_are_private_and_versioned() {
         .unwrap();
     assert!(report.accepts("build"));
     assert!(!report.accepts("claude-x"));
+    let mut ids = vec![("local".into(), "build".into())];
+    gateway.app.models(&mut ids);
+    assert_eq!(ids, [("local".into(), "build".into())]);
     assert_eq!(
         gateway.save(json!({"action":"remove","name":"remote"}))["order"],
         json!(["local"])
@@ -298,6 +301,36 @@ fn replacing_a_key_or_enabling_sign_in_cannot_inherit_a_mesh_grant() {
         200
     );
     assert!(peer.app.mesh_api(&json!({"action":"permission","id":peer.key.id,"allow":true,"version":peer.app.mesh_settings().unwrap().version})).is_err());
+}
+
+#[test]
+fn a_pending_grant_cannot_survive_a_concurrent_sign_in_change() {
+    let peer = Node::new(&OFFLINE, false);
+    let id = &peer.key.id;
+    let mut pending = peer.app.mesh_settings().unwrap();
+    pending.incoming.insert(
+        id.clone(),
+        Grant {
+            registration: registration(&peer.key),
+            share: true,
+        },
+    );
+    let relogin = |allow: bool| {
+        assert_eq!(
+            call(
+                &peer.app,
+                "POST",
+                "/api/proxy/keys/relogin",
+                json!({"id":id,"allow":allow})
+            )
+            .0,
+            200
+        );
+    };
+    relogin(true);
+    assert!(peer.app.save_mesh(&mut pending, Some(id)).is_err());
+    relogin(false);
+    assert_eq!(peer.app.peer_permission(id).unwrap(), None);
 }
 
 #[test]
@@ -345,6 +378,26 @@ fn a_truncated_reply_or_canceled_client_cannot_replay_locally() {
         )
         .unwrap();
         drop(accept());
+        let mut silent = accept();
+        assert_eq!(silent.read(&mut [0]).unwrap(), 0);
+        let mut idle = accept();
+        write!(
+            idle,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: start\n\n"
+        )
+        .unwrap();
+        assert_eq!(idle.read(&mut [0]).unwrap(), 0);
+        let mut active = accept();
+        write!(
+            active,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
+        )
+        .unwrap();
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(500));
+            active.write_all(b"data: alive\n\n").unwrap();
+        }
+        drop(active);
         write!(accept(),"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nContent-Type: text/event-stream\r\n\r\ndata: partial\n\n").unwrap();
         let mut stream = accept();
         write!(
@@ -367,6 +420,16 @@ fn a_truncated_reply_or_canceled_client_cannot_replay_locally() {
     gateway.save(json!({"action":"pair","url":origin,"key":"rmd-test","name":"remote"}));
     gateway.route(&["remote", "local"], true, true, true);
     assert_eq!(gateway.request().status(), 502);
+    assert_eq!(gateway.request().status(), 502);
+    assert_eq!(gateway.request().text().unwrap(), "data: start\n\n");
+    assert_eq!(
+        gateway.save(json!({}))["log"][0]["outcome"],
+        "Interrupted. No replay."
+    );
+    assert_eq!(
+        gateway.request().text().unwrap(),
+        "data: alive\n\n".repeat(5)
+    );
     let mut partial = gateway.request();
     let mut text = String::new();
     assert!(partial.read_to_string(&mut text).is_err());
