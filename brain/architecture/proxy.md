@@ -218,7 +218,7 @@ shares the result of an in-progress renewal among requests for that provider.
 A later request can retry after a transient failure. The server takes the
 store lock, checks the current login and uses
 the core active refresh path with zero grace. The engine rereads the login and
-rejects a still-expired credential. It then asks the provider for its side of the request through three
+rejects a still-expired credential. It then asks the provider for its side of the request through four
 `Provider` methods:
 
 | Method | Says |
@@ -226,6 +226,7 @@ rejects a still-expired credential. It then asks the provider for its side of th
 | `formats(model)` | The formats the endpoint takes for that model |
 | `upstream(creds, format, model)` | Its URL and headers, token included |
 | `shape(format, body, user_agent)` | Edits the body to what the endpoint accepts, or refuses it |
+| `cache_prompt(body, session_id, upstream)` | Lets the provider configure caching after shaping a translated generation request |
 
 What each provider sends:
 
@@ -260,7 +261,8 @@ provider's, each once, and `anthropic-version` defaults to `2023-06-01`. Of
 the client's other headers only `anthropic-version`, `openai-beta`, `accept`
 and the session headers Codex and its kind send (`session_id`, `session-id`,
 `thread-id`, `version`, `x-client-request-id`) are passed on, and never over
-one the provider sets.
+one the provider sets. Translation drops these client headers. A provider can
+set its own session header from the translated conversation.
 `count_tokens` goes to the provider's messages URL with `/count_tokens`
 added, or answers 501.
 
@@ -332,6 +334,24 @@ scoped catalogue. See [the decision](../decisions/DEC-20261228-b90069-gemini-cli
 
 When the client's format is not one the provider takes, `forward` sends the
 provider's first format instead and puts `translate` on both sides.
+
+The [provider hook](../../src/proxy/providers.rs) runs only on translated
+generation requests. Token counts and native formats bypass it. By default
+it leaves the request alone.
+
+- [Codex](../decisions/DEC-20261231-745c7c-codex-prompt-cache.md) sends
+  `session-id` when the [Messages parser](../../crates/remuda-proxy/src/translate/parse.rs)
+  finds a hyphenated UUID in the `session_id` field of the JSON string
+  `metadata.user_id`. Only this field survives. With that session, nonempty
+  system text becomes the first developer message in `input` and
+  `instructions` stays empty. Invalid or absent IDs leave the request alone.
+- [Claude](../decisions/DEC-20261231-04554e-claude-prompt-cache.md) marks
+  the last eligible system block and the last eligible message block with
+  ephemeral `cache_control`. The search skips thinking and empty text and
+  stops at the outer tool result. The translation builds fresh blocks, so
+  there are at most two marks. Chat, Responses and Gemini count both reads
+  and writes in total input and report only reads as cached. The journal
+  also records the write count separately.
 
 - **Request**: `parse` reads the client's body into a `Conversation` (system
   text, user and assistant turns of `Part`s: text, images, tool calls, tool
@@ -417,6 +437,7 @@ counts as the 5-minute kind.
 
 ## Sources
 
+- [Cache policies and block tests](../../src/proxy/providers.rs) and [mock endpoint tests](../../src/proxy/mod.rs) `codex_caches_only_the_session_and_translated_prompt` and `claude_caches_translated_prefixes_and_reports_reads_separately`
 - [src/proxy/mod.rs](../../src/proxy/mod.rs)
 - [Library and backend](../../crates/remuda-proxy/src/lib.rs)
 - [Provider interface](../../crates/remuda-proxy/src/provider.rs)
