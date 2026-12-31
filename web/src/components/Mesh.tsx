@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { api } from '../api';
 import { store } from '../state';
-import { moved, preview, type Settings } from '../mesh';
+import { moved, preview, type Peer, type Settings } from '../mesh';
 import './mesh.css';
 
 const label = (name: string) => (name === 'local' ? 'This machine' : name);
@@ -22,9 +22,11 @@ export function Mesh() {
   const proxy = () => store.s!.proxy;
   const peer = (name: string) => data()?.peers.find((p) => p.name === name);
   let generation = 0;
+  let reading = false;
   async function fetchState(action?: Record<string, unknown>) {
-    if (busy() || store.s!.remote.here) return false;
+    if (busy() || (!action && reading) || store.s!.remote.here) return false;
     const seq = ++generation;
+    reading = !action;
     if (action) setBusy(true);
     try {
       const result = await api<Settings>('/api/mesh', action ? { version: route().version, ...action } : {});
@@ -44,6 +46,7 @@ export function Mesh() {
       }
       return false;
     } finally {
+      if (seq === generation) reading = false;
       if (action) setBusy(false);
     }
   }
@@ -56,12 +59,16 @@ export function Mesh() {
     setDraft({ version: route().version, order, fallback });
   const [login, setLogin] = createSignal('');
   const [scenario, setScenario] = createSignal('healthy');
-  const [pairing, setPairing] = createSignal<string>();
-  const [removing, setRemoving] = createSignal('');
-  const pair = async (e: SubmitEvent & { currentTarget: HTMLFormElement }) => {
+  const [pairing, setPairing] = createSignal<{ version: string; peer?: Peer }>();
+  const [removing, setRemoving] = createSignal<{ version: string; name: string }>();
+  const startPair = (peer?: Peer) => {
+    setRemoving(undefined);
+    setPairing({ version: data()!.version, peer });
+  };
+  const pair = async (e: SubmitEvent & { currentTarget: HTMLFormElement }, version: string, replace: boolean) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    if (await fetchState({ action: 'pair', replace: !!pairing(), ...Object.fromEntries(form) })) {
+    if (await fetchState({ action: 'pair', replace, version, ...Object.fromEntries(form) })) {
       setPairing(undefined);
       setPeers(false);
     }
@@ -101,6 +108,8 @@ export function Mesh() {
             onClick={() => {
               setActionError('');
               setDraft(undefined);
+              setRemoving(undefined);
+              setPairing(undefined);
               void fetchState();
             }}
           >
@@ -121,7 +130,7 @@ export function Mesh() {
               <section>
                 <div class="mesh-line">
                   <h2>Paired machines</h2>
-                  <button class="btn go" onClick={() => setPairing('')}>
+                  <button class="btn go" onClick={() => startPair()}>
                     Add peer
                   </button>
                 </div>
@@ -130,6 +139,7 @@ export function Mesh() {
                   {(name) => {
                     const p = () => peer(name)!;
                     const cap = () => p().capabilities;
+                    const last = () => data()!.order.length === 1 && data()!.order[0] === name;
                     return (
                       <div class="mesh-rule">
                         <div class="mesh-line">
@@ -156,26 +166,33 @@ export function Mesh() {
                           )}
                         </Show>
                         <div class="mesh-line">
-                          <button class="btn" onClick={() => setPairing(name)}>
+                          <button class="btn" onClick={() => startPair(p())}>
                             Replace key
                           </button>
                           <Show
-                            when={removing() === name}
+                            when={removing()?.name === name}
                             fallback={
-                              <button class="btn" onClick={() => setRemoving(name)}>
+                              <button
+                                class="btn"
+                                disabled={busy() || last()}
+                                onClick={() => {
+                                  setPairing(undefined);
+                                  setRemoving({ version: data()!.version, name });
+                                }}
+                              >
                                 Remove
                               </button>
                             }
                           >
-                            <button class="btn" onClick={() => setRemoving('')}>
+                            <button class="btn" onClick={() => setRemoving(undefined)}>
                               Cancel
                             </button>
                             <button
                               class="btn danger"
-                              disabled={busy()}
+                              disabled={busy() || last()}
                               onClick={async () => {
-                                if (await fetchState({ action: 'remove', name })) {
-                                  setRemoving('');
+                                if (await fetchState({ action: 'remove', ...removing()! })) {
+                                  setRemoving(undefined);
                                   setPairing(undefined);
                                   if (login() === name) setLogin('');
                                 }
@@ -185,17 +202,20 @@ export function Mesh() {
                             </button>
                           </Show>
                         </div>
+                        <Show when={last()}>
+                          <p>Save another destination in Routes before removing this peer.</p>
+                        </Show>
                       </div>
                     );
                   }}
                 </For>
-                <Show when={pairing() === undefined ? undefined : pairing() || '+'} keyed>
+                <Show when={pairing()} keyed>
                   {(target) => (
-                    <form class="mesh-rule" onSubmit={pair}>
-                      <h3>{pairing() ? 'Replace peer credentials' : 'Add a peer'}</h3>
+                    <form class="mesh-rule" onSubmit={(e) => pair(e, target.version, !!target.peer)}>
+                      <h3>{target.peer ? 'Replace peer credentials' : 'Add a peer'}</h3>
                       <label>
                         Name
-                        <input name="name" required readOnly={!!pairing()} value={target === '+' ? '' : target} />
+                        <input name="name" required readOnly={!!target.peer} value={target.peer?.name ?? ''} />
                       </label>
                       <label>
                         Proxy URL
@@ -204,7 +224,7 @@ export function Mesh() {
                           required
                           type="url"
                           placeholder="https://server.example:8317"
-                          value={peer(target)?.url ?? ''}
+                          value={target.peer?.url ?? ''}
                         />
                       </label>
                       <label>
@@ -213,7 +233,7 @@ export function Mesh() {
                       </label>
                       <label>
                         SHA-256 fingerprint for a self-signed certificate
-                        <input name="pin" required={!!peer(target)?.pinned} />
+                        <input name="pin" required={!!target.peer?.pinned} />
                       </label>
                       <p>
                         Verify the fingerprint on the peer. Pairing a new peer puts it first and sends matching requests
@@ -224,7 +244,7 @@ export function Mesh() {
                           Cancel
                         </button>
                         <button class="btn go" disabled={busy()}>
-                          {pairing() ? 'Verify and replace' : 'Pair and prefer'}
+                          {target.peer ? 'Verify and replace' : 'Pair and prefer'}
                         </button>
                       </div>
                     </form>
@@ -293,7 +313,7 @@ export function Mesh() {
                     if (name === '') return;
                     if (name === '+') {
                       setPeers(true);
-                      setPairing('');
+                      startPair();
                     } else edit([...route().order, name]);
                   }}
                 >

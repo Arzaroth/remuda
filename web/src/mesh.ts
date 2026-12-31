@@ -44,6 +44,7 @@ export function preview(order: string[], fallback: Fallback, scenario: string, l
       if (more && fallback.connection) continue;
     } else if (i === 0 && (scenario === 'quota' || scenario === 'unavailable')) {
       if (!more && name === 'local') return [...steps, 'This machine attempts the request without preflight.'];
+      if (name === 'local' && !fallback[scenario]) return [...steps, 'This machine attempts the request.'];
       steps.push(target + (scenario === 'quota' ? ' out of quota' : ' unavailable'));
       if (more && fallback[scenario]) continue;
     } else if (scenario === 'stream') {
