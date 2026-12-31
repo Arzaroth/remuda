@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
 pub(super) const OFFLINE: &str = "Connection failed";
+const PEER_IDLE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 120 });
 pub(super) enum Failure {
     Skip(&'static str),
     Stop(&'static str),
@@ -46,7 +47,7 @@ impl Peer {
             .http1_only()
             .redirect(Policy::none())
             .retry(reqwest::retry::never())
-            .timeout(None)
+            .timeout(PEER_IDLE)
             .connect_timeout(Duration::from_secs(3));
         if let Some(pin) = &self.pin {
             ensure!(self.origin.starts_with("https://"), "pin requires HTTPS");
