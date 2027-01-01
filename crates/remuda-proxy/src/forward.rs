@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use inferfolio::usage::requests::Request;
+use inferfolio::usage::requests::{Attribution, Entry, session_digest};
 use serde_json::{Value, json};
 
 use super::journal::Trace;
@@ -210,7 +210,7 @@ pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Resu
         };
         std::mem::take(&mut held).report(backend, id, next.is_ok());
         let (target, choice) = next?;
-        let done = attempt(backend, call.clone(), out, Some(choice));
+        let done = attempt(backend, call.clone(), out, Some((choice, alias)));
         if !done.retry || attempted.len() >= 15 {
             done.note.report(backend, id, false);
             return done.result;
@@ -223,12 +223,12 @@ pub fn forward(backend: &impl Backend, call: Call, out: &mut impl Write) -> Resu
 
 /// The record of an attempt, held until it is known whether another follows.
 #[derive(Default)]
-struct Note(Option<(Request, Duration)>);
+struct Note(Option<(Entry, Duration)>);
 
 impl Note {
     fn report(self, backend: &impl Backend, call: u64, moved_on: bool) {
         if let Some((request, took)) = self.0 {
-            backend.attempted(
+            backend.journal(
                 Attempt {
                     call,
                     moved_on,
@@ -246,12 +246,43 @@ struct Done {
     note: Note,
 }
 
+fn client_attribution(head: &Head, alias: Option<&str>) -> Option<Attribution> {
+    let agent = head
+        .header("user-agent")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let application = [
+        ("t3-code", "T3 Code"),
+        ("t3code", "T3 Code"),
+        ("claude-cli", "Claude Code"),
+        ("claude-code", "Claude Code"),
+        ("codex", "Codex"),
+        ("kimi", "Kimi"),
+        ("grok", "Grok"),
+        ("opencode", "OpenCode"),
+        ("open-code-review", "OCR"),
+    ]
+    .into_iter()
+    .find_map(|(prefix, name)| agent.starts_with(prefix).then(|| name.to_owned()));
+    let session_digest = ["session_id", "session-id", "thread-id"]
+        .into_iter()
+        .find_map(|key| head.header(key).map(str::trim).filter(|s| !s.is_empty()))
+        .map(session_digest);
+    (alias.is_some() || application.is_some() || session_digest.is_some()).then(|| Attribution {
+        alias: alias.map(str::to_owned),
+        application,
+        session_digest,
+    })
+}
+
 fn attempt<B: Backend>(
     backend: &B,
     call: Call,
     out: &mut impl Write,
-    choice: Option<Selection<'_, B::Provider>>,
+    scoped: Option<(Selection<'_, B::Provider>, &str)>,
 ) -> Done {
+    let attribution = client_attribution(call.head, scoped.as_ref().map(|(_, alias)| *alias));
+    let choice = scoped.map(|(choice, _)| choice);
     let began = Instant::now();
     let mut trace = Trace::new(
         call.at,
@@ -265,7 +296,15 @@ fn attempt<B: Backend>(
     let note = (!counting)
         .then(|| trace.request(result.as_ref().err().map(|r| r.status)))
         .flatten()
-        .map(|request| (request, began.elapsed()));
+        .map(|request| {
+            (
+                Entry {
+                    request,
+                    attribution,
+                },
+                began.elapsed(),
+            )
+        });
     Done {
         result,
         retry,
@@ -645,6 +684,25 @@ pub fn models(ids: Vec<(String, String)>, anthropic: bool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_labels_and_session_digests_exclude_header_values() {
+        let mut head = Head {
+            method: "POST".into(),
+            path: "/".into(),
+            rest: vec![],
+            headers: vec![("user-agent".into(), "custom/private".into())],
+        };
+        assert_eq!(client_attribution(&head, None), None);
+        head.headers[0].1 = "Codex_cli_rs/private".into();
+        head.headers
+            .push(("Thread-Id".into(), "private-session".into()));
+        let attr = client_attribution(&head, Some("review")).unwrap();
+        assert_eq!(attr.application.as_deref(), Some("Codex"));
+        assert_eq!(attr.alias.as_deref(), Some("review"));
+        assert_eq!(attr.session_digest, Some(session_digest("private-session")));
+        assert!(!serde_json::to_string(&attr).unwrap().contains("private"));
+    }
 
     #[test]
     fn betas_are_joined_once_each() {

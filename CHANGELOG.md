@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- TokenGauge can identify the selected proxy alias, recognized client and matching session across fallback attempts.
+
 ## [0.60.1] - 2026-12-31
 
 ### Fixed
